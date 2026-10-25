@@ -1,3 +1,20 @@
+(() => {
+  // Periodic Auto-Scroll to bottom every 5 seconds if enabled
+  setInterval(() => {
+    if (localStorage.getItem("gemini_bridge_autoscroll") === "true") {
+      const scrollContainer =
+        document.querySelector("ms-autoscroll-container") ||
+        document.querySelector(".chat-view-container") ||
+        document.querySelector(".chat-container") ||
+        document.scrollingElement;
+      if (scrollContainer) {
+        scrollContainer.scrollTop = scrollContainer.scrollHeight;
+      }
+      window.scrollTo(0, document.body.scrollHeight);
+    }
+  }, 5000);
+})();
+
 import { hasExecutableCommands } from "./dom/commandDetector";
 import { buildExportJson } from "./dom/jsonExporter";
 import { extractCandidatesFromClosureResponse, parseTurnsFromRequest } from "./dom/networkParser";

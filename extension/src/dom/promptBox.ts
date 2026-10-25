@@ -3,7 +3,7 @@ import type { PromptBoxStatus } from "../types";
 import { setAngularValue, sleep, waitFor } from "./angular";
 
 const PROMPT_TEXTAREA_SELECTORS =
-  'ms-prompt-box textarea[formcontrolname="promptText"], ms-prompt-box textarea.textarea, textarea[aria-label*="prompt" i]';
+  'ms-prompt-box textarea[formcontrolname="promptText"], ms-prompt-box textarea.textarea, textarea[aria-label*="prompt" i], ms-prompt-box [contenteditable="true"], div.ql-editor[contenteditable="true"]';
 
 const SPINNER_SELECTORS = "mat-progress-spinner, mat-spinner, .mat-mdc-progress-spinner, .spinner";
 

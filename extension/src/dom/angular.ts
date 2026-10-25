@@ -31,17 +31,23 @@ export const waitForEl = <T extends HTMLElement = HTMLElement>(
 /**
  * Invokes Angular Ivy's native value setter pipeline to ensure two-way bindings update.
  */
-export const setAngularValue = (el: HTMLInputElement | HTMLTextAreaElement, val: string): void => {
+export const setAngularValue = (el: HTMLElement, val: string): void => {
   el.focus();
-  el.select?.();
-  const proto =
-    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    el.select?.();
+    const proto =
+      el instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
 
-  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-  if (setter) {
-    setter.call(el, val);
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    if (setter) {
+      setter.call(el, val);
+    } else {
+      el.value = val;
+    }
   } else {
-    el.value = val;
+    el.textContent = val;
   }
 
   el.dispatchEvent(new Event("focus", { bubbles: true }));

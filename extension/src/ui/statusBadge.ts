@@ -226,6 +226,20 @@ export class StatusBadgeManager {
     exportBtn.innerText = "📥 JSON";
     exportBtn.title = "Export current chat history as Google AI Studio JSON to clipboard";
 
+    // Auto-Scroll Button (every 5s)
+    const isAutoScrollActive = localStorage.getItem("gemini_bridge_autoscroll") === "true";
+    const autoScrollBtn = ensureBadgeButton(
+      badge,
+      "gemini-bridge-autoscroll-btn",
+      () => {
+        localStorage.setItem("gemini_bridge_autoscroll", String(!isAutoScrollActive));
+        this.render();
+      },
+      isAutoScrollActive ? "border:1px solid #81c784;background:rgba(46,125,50,0.25);" : ""
+    );
+    autoScrollBtn.innerText = isAutoScrollActive ? "📜 AutoScroll (ON)" : "📜 AutoScroll (OFF)";
+    autoScrollBtn.title = "Toggle periodic auto-scrolling to bottom of chat every 5 seconds";
+
     // Manual Review Send Button
     const sendBtn = badge.querySelector<HTMLButtonElement>("#gemini-bridge-send-btn");
     if (this.isSendPending) {

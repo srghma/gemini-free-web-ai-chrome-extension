@@ -62,4 +62,6 @@ User will initiate tasks by writing to this chat tab. When the task is finished,
    - Phase 1 (Investigate): Identify the bug and relevant files.
    - Phase 2 (Diagnose): Run minimal commands to reproduce the failure.
    - Phase 3 (Patch): Apply targeted modifications to the affected source files.
-   - Phase 4 (Verify): Re-run tests, builds, or checks to confirm the fix works.`;
+   - Phase 4 (Verify): Re-run tests, builds, or checks to confirm the fix works.
+
+Dont use function calls api, use the api described above.`;
