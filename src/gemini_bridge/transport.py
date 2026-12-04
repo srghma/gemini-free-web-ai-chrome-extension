@@ -1,11 +1,13 @@
 import asyncio
-from datetime import datetime
 import fcntl
 import os
-from pathlib import Path
 import struct
+from datetime import datetime
+from pathlib import Path
+
 from rich.console import Console
 from rich.markup import escape
+
 from .models import state
 
 HOST = "127.0.0.1"
@@ -17,6 +19,7 @@ RAW_LOG_FILE_PATH = Path.home() / "projects" / "gemini-free-web-ai" / "bridge_we
 
 console = Console()
 
+
 class WatcherLock:
     def __init__(self, lock_path: Path):
         self.lock_path = lock_path
@@ -24,7 +27,7 @@ class WatcherLock:
 
     def acquire(self) -> bool:
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = open(self.lock_path, "a+")
+        self._file = open(self.lock_path, "a+")  # noqa: SIM115
         try:
             fcntl.flock(self._file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             self._file.seek(0)
@@ -52,6 +55,7 @@ class WatcherLock:
                 pass
             self._file = None
 
+
 def log_to_file(entry: str):
     try:
         LOG_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -60,6 +64,7 @@ def log_to_file(entry: str):
             f.flush()
     except Exception as e:
         state.add_log(f"[red]Log write error: {escape(str(e))}[/red]")
+
 
 def log_raw_ws(direction: str, tab_id: str, message: str):
     try:
@@ -70,6 +75,7 @@ def log_raw_ws(direction: str, tab_id: str, message: str):
             f.flush()
     except Exception:
         pass
+
 
 def make_ws_frame(message: str, opcode: int = 0x81) -> bytes:
     data = message.encode("utf-8")
@@ -85,6 +91,7 @@ def make_ws_frame(message: str, opcode: int = 0x81) -> bytes:
         frame.extend(struct.pack("!Q", length))
     frame.extend(data)
     return bytes(frame)
+
 
 async def read_ws_frame(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> str | None:
     """Reads complete WebSocket messages, handling fragmentation (continuation frames)."""

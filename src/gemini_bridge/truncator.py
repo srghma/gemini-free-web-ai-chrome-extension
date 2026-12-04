@@ -1,10 +1,11 @@
+import contextlib
 from datetime import datetime
-import os
 from pathlib import Path
 
 MAX_PROMPT_OUTPUT_CHARS = 8000
 TMP_LOGS_DIR = Path("/tmp/gemini_bridge_logs")
 MAX_KEPT_LOGS = 20
+
 
 def save_and_truncate_output(lang: str, output: str, tab_id: str = "") -> str:
     if not output:
@@ -45,6 +46,7 @@ def save_and_truncate_output(lang: str, output: str, tab_id: str = "") -> str:
     )
     return truncated_msg
 
+
 def _prune_old_logs(log_dir: Path, max_files: int):
     try:
         files = sorted(
@@ -53,9 +55,7 @@ def _prune_old_logs(log_dir: Path, max_files: int):
         )
         while len(files) > max_files:
             oldest = files.pop(0)
-            try:
+            with contextlib.suppress(OSError):
                 oldest.unlink(missing_ok=True)
-            except OSError:
-                pass
     except Exception:
         pass

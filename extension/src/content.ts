@@ -1,24 +1,7 @@
-(() => {
-  // Periodic Auto-Scroll to bottom every 5 seconds if enabled
-  setInterval(() => {
-    if (localStorage.getItem("gemini_bridge_autoscroll") === "true") {
-      const scrollContainer =
-        document.querySelector("ms-autoscroll-container") ||
-        document.querySelector(".chat-view-container") ||
-        document.querySelector(".chat-container") ||
-        document.scrollingElement;
-      if (scrollContainer) {
-        scrollContainer.scrollTop = scrollContainer.scrollHeight;
-      }
-      window.scrollTo(0, document.body.scrollHeight);
-    }
-  }, 5000);
-})();
-
+import { TARGET_CONTENT } from "./config";
 import { hasExecutableCommands } from "./dom/commandDetector";
 import { buildExportJson } from "./dom/jsonExporter";
 import { extractCandidatesFromClosureResponse, parseTurnsFromRequest } from "./dom/networkParser";
-import { ensurePresetSelected } from "./dom/preset";
 import { getPromptBoxStatus, submitPrompt } from "./dom/promptBox";
 import { clickVariantChoice, detectPreferenceVote } from "./dom/variantDetector";
 import type { AutomationMode, ExtractedTurn, PreferenceVoteData } from "./types";
@@ -140,7 +123,6 @@ import { BridgeWebSocket } from "./ws/client";
     if (newMode === "auto") dispatchPendingManual();
   });
 
-  // 1. Network generation started (pure XHR stream active)
   window.addEventListener("gemini_generation_start", ((e: Event) => {
     const ce = e as CustomEvent<{ model?: string; payload?: unknown }>;
     currentModel = ce.detail?.model || currentModel;
@@ -160,7 +142,6 @@ import { BridgeWebSocket } from "./ws/client";
     sendChatUpdate({ isPrinting: true, isStreaming: true });
   }) as EventListener);
 
-  // 2. Network generation completed (pure XHR stream ended)
   window.addEventListener("gemini_generation_end", ((e: Event) => {
     const ce = e as CustomEvent<{
       model?: string;
@@ -180,6 +161,16 @@ import { BridgeWebSocket } from "./ws/client";
     statusBadge.setReady("Generation Error");
     updateBadgeUI();
     sendChatUpdate({ isPrinting: false, isStreaming: false });
+  });
+
+  statusBadge.onCopyPrompt(() => {
+    navigator.clipboard
+      .writeText(TARGET_CONTENT)
+      .then(() => {
+        statusBadge.setReady("Copied System Prompt");
+        setTimeout(() => updateBadgeUI(), 1500);
+      })
+      .catch(() => console.log("[Bridge System Instruction]:\n", TARGET_CONTENT));
   });
 
   statusBadge.onExport(() => {
@@ -247,8 +238,4 @@ import { BridgeWebSocket } from "./ws/client";
   });
 
   updateBadgeUI();
-
-  ensurePresetSelected().catch((err) => {
-    console.warn("[Bridge] Preset sync deferred:", err);
-  });
 })();

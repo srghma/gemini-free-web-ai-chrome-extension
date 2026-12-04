@@ -1,23 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "gemini-free-web-ai"
 version = "0.2.0"
 description = "Local daemon bridge for Google AI Studio"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = [
-    "rich>=13.7.0",
-    "readchar>=4.0.5",
-    "pygments>=2.17.0",
-]
+dependencies = ["rich>=13.7.0", "readchar>=4.0.5", "pygments>=2.17.0"]
 
 [project.optional-dependencies]
-test = [
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.23.0",
-]
+test = ["pytest>=8.0.0", "pytest-asyncio>=0.23.0"]
+dev = ["ruff>=0.15.0"]
 
 [project.scripts]
 gemini-bridge = "gemini_bridge.server:main_cli"
+lean-beam-ctl = "gemini_bridge.lean_beam_ctl:main"
+lean-lsp = "gemini_bridge.lean_lsp_cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/gemini_bridge"]
@@ -25,3 +25,11 @@ packages = ["src/gemini_bridge"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]

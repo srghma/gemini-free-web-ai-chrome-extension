@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from rich.console import Group
 from rich.markup import escape
 from rich.panel import Panel
@@ -8,6 +9,7 @@ from rich.text import Text
 
 from ..models import ChatTurn, PreferenceVote, TabSession
 from .console import console
+
 
 def render_turn_panels(turn: ChatTurn) -> list[Panel]:
     panels: list[Panel] = []
@@ -45,14 +47,15 @@ def render_turn_panels(turn: ChatTurn) -> list[Panel]:
         for cb in turn.code_blocks:
             lang = (cb.language or "bash").lower()
             syntax = Syntax(cb.code, lang, theme="monokai", line_numbers=True, word_wrap=True)
-            panels.append(
-                Panel(syntax, title=f"⚡ PAYLOAD: {lang.upper()}", border_style="yellow")
-            )
+            panels.append(Panel(syntax, title=f"⚡ PAYLOAD: {lang.upper()}", border_style="yellow"))
 
     return panels
 
+
 def render_preference_vote_panel(vote: PreferenceVote) -> Panel:
-    v_title = "[bold yellow blink]⚖️ A/B PREFERENCE VOTE PENDING - ACTION REQUIRED[/bold yellow blink]"
+    v_title = (
+        "[bold yellow blink]⚖️ A/B PREFERENCE VOTE PENDING - ACTION REQUIRED[/bold yellow blink]"
+    )
     v_lines = [
         f"[bold yellow]{vote.question}[/bold yellow]",
         "[bold cyan]Press [v] followed by [1] or [2] to select candidate:[/bold cyan]\n",
@@ -68,6 +71,7 @@ def render_preference_vote_panel(vote: PreferenceVote) -> Panel:
 
     return Panel(Text.from_markup("\n".join(v_lines)), title=v_title, border_style="yellow")
 
+
 def slice_visible_lines(rendered_lines: list, inner_height: int, offset: int) -> list:
     total_lines = len(rendered_lines)
     if total_lines <= inner_height:
@@ -77,6 +81,7 @@ def slice_visible_lines(rendered_lines: list, inner_height: int, offset: int) ->
     start = max(0, total_lines - inner_height - offset)
     end = max(0, total_lines - offset)
     return rendered_lines[start:end]
+
 
 def render_chat_view(selected_tab: TabSession | None, width: int, height: int) -> Panel:
     if not selected_tab or (not selected_tab.turns and not selected_tab.pending_variant_choice):
@@ -124,7 +129,9 @@ def render_chat_view(selected_tab: TabSession | None, width: int, height: int) -
         status_tag = f"[bold green]▼ Follow Bottom[/bold green] ({total_lines} lines)"
     else:
         pct = int(((max_offset - offset) / max_offset) * 100) if max_offset > 0 else 100
-        status_tag = f"[bold yellow]▲ Scrolled +{offset}/{max_offset} ({pct}%) [G to bottom][/bold yellow]"
+        status_tag = (
+            f"[bold yellow]▲ Scrolled +{offset}/{max_offset} ({pct}%) [G to bottom][/bold yellow]"
+        )
 
     title = f"[bold cyan]{escape(selected_tab.title)}[/bold cyan] │ 📂 [yellow]{cwd_disp}[/yellow] │ {status_tag}"
 

@@ -114,15 +114,4 @@
 
     origSend.call(this, body);
   };
-
-  window.addEventListener("gemini_trigger_export_json", () => {
-    window.dispatchEvent(
-      new CustomEvent("gemini_export_json_data", {
-        detail: {
-          model: latestRequestModel,
-          requestPayload: latestRequestPayload,
-        },
-      })
-    );
-  });
 })();

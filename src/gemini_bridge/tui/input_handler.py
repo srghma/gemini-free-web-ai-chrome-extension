@@ -1,15 +1,17 @@
 import asyncio
-from contextlib import contextmanager
 import json
 import os
 import select
 import sys
 import termios
 import tty
+from contextlib import contextmanager
+
 from rich.markup import escape
 
 from ..models import ServerState
 from ..transport import make_ws_frame
+
 
 def get_char_nonblocking(fd: int, timeout: float = 0.2) -> str | None:
     try:
@@ -19,6 +21,7 @@ def get_char_nonblocking(fd: int, timeout: float = 0.2) -> str | None:
     except Exception:
         pass
     return None
+
 
 @contextmanager
 def terminal_raw_mode(fd: int):
@@ -47,6 +50,7 @@ def terminal_raw_mode(fd: int):
                     termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
             except Exception:
                 pass
+
 
 async def key_listener(state: ServerState, render_event: asyncio.Event):
     from ..orchestrator import apply_user_variant_choice
@@ -97,7 +101,9 @@ async def key_listener(state: ServerState, render_event: asyncio.Event):
             if ch in ("v", "V"):
                 if cur_tab and cur_tab.pending_variant_choice:
                     state.awaiting_vote_selection = True
-                    state.add_log("⚖️ [bold yellow]Select variant: press [1] for Option 1, [2] for Option 2[/bold yellow]")
+                    state.add_log(
+                        "⚖️ [bold yellow]Select variant: press [1] for Option 1, [2] for Option 2[/bold yellow]"
+                    )
                 else:
                     state.add_log("[dim]No pending variant vote on current tab[/dim]")
                 render_event.set()

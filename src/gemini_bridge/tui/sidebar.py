@@ -1,5 +1,6 @@
 import asyncio
 import time
+
 from rich.console import Group
 from rich.markup import escape
 from rich.panel import Panel
@@ -7,6 +8,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..models import ServerState, TabSession
+
 
 def render_header(state: ServerState, execution_queue: asyncio.Queue) -> Panel:
     active_count = len(state.tabs)
@@ -17,6 +19,7 @@ def render_header(state: ServerState, execution_queue: asyncio.Queue) -> Panel:
         f"│ Done: [green]{state.tasks_completed}[/green] │ Fail: [red]{state.tasks_failed}[/red]"
     )
     return Panel(Text.from_markup(header_content), border_style="cyan")
+
 
 def render_tabs_bar(state: ServerState) -> Panel:
     tab_list = state.tab_list
@@ -41,14 +44,13 @@ def render_tabs_bar(state: ServerState) -> Panel:
     tabs_table.add_row(*tab_cells)
     return Panel(tabs_table, title="[bold]Active Chrome Tabs[/bold]", border_style="dim")
 
+
 def render_active_task(state: ServerState, selected_tab: TabSession | None) -> Panel:
     cur_task = state.current_executing_task
     if cur_task:
         task_tab = escape(f"[{cur_task['tab_id']}]")
         step_str = (
-            f"({cur_task.get('idx', 1)}/{cur_task.get('total', 1)}) "
-            if "total" in cur_task
-            else ""
+            f"({cur_task.get('idx', 1)}/{cur_task.get('total', 1)}) " if "total" in cur_task else ""
         )
         elapsed = time.time() - cur_task["start"]
         exec_lines = [
@@ -65,13 +67,18 @@ def render_active_task(state: ServerState, selected_tab: TabSession | None) -> P
         exec_banner = "\n".join(exec_lines)
         border_style = "yellow"
     elif selected_tab and selected_tab.pending_variant_choice:
-        exec_banner = "[bold yellow blink]⚖️ Awaiting Variant Selection (Press v then 1/2)[/bold yellow blink]"
+        exec_banner = (
+            "[bold yellow blink]⚖️ Awaiting Variant Selection (Press v then 1/2)[/bold yellow blink]"
+        )
         border_style = "yellow"
     else:
         exec_banner = "[dim]Queue idle - waiting for tasks[/dim]"
         border_style = "dim"
 
-    return Panel(Text.from_markup(exec_banner), title="[bold]Active Task[/bold]", border_style=border_style)
+    return Panel(
+        Text.from_markup(exec_banner), title="[bold]Active Task[/bold]", border_style=border_style
+    )
+
 
 def render_composer_preview(selected_tab: TabSession | None) -> Panel:
     if selected_tab and selected_tab.prompt_text:
@@ -80,16 +87,24 @@ def render_composer_preview(selected_tab: TabSession | None) -> Panel:
             if len(selected_tab.prompt_text) > 120
             else selected_tab.prompt_text
         )
-        composer_content = Text(f"✍️ ({len(selected_tab.prompt_text)} chars): {p_text}", style="italic cyan")
+        composer_content = Text(
+            f"✍️ ({len(selected_tab.prompt_text)} chars): {p_text}", style="italic cyan"
+        )
     else:
         composer_content = Text("Prompt box empty", style="dim italic")
 
-    return Panel(composer_content, title="[bold]Composer Preview (Live)[/bold]", border_style="cyan")
+    return Panel(
+        composer_content, title="[bold]Composer Preview (Live)[/bold]", border_style="cyan"
+    )
+
 
 def render_logs_panel(state: ServerState) -> Panel:
     log_lines = list(state.logs)[-8:]
-    log_texts = [Text.from_markup(l) for l in log_lines] or [Text("Waiting for events...", style="dim")]
+    log_texts = [Text.from_markup(log_line) for log_line in log_lines] or [
+        Text("Waiting for events...", style="dim")
+    ]
     return Panel(Group(*log_texts), title="[bold]Central Queue & Logs[/bold]", border_style="dim")
+
 
 def render_footer(state: ServerState) -> Panel:
     if state.awaiting_vote_selection:

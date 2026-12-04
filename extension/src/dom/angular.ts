@@ -16,18 +16,6 @@ export const waitFor = async <T>(
   return null;
 };
 
-export const waitForEl = <T extends HTMLElement = HTMLElement>(
-  selector: string,
-  timeout = 7000
-): Promise<T | null> =>
-  waitFor(() => {
-    const el = document.querySelector<T>(selector);
-    return el &&
-      (el.offsetParent !== null || selector.includes("option") || selector.includes("status"))
-      ? el
-      : null;
-  }, timeout);
-
 /**
  * Invokes Angular Ivy's native value setter pipeline to ensure two-way bindings update.
  */

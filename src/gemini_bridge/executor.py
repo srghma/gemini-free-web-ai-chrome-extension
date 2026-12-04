@@ -1,21 +1,24 @@
 import asyncio
-from collections.abc import Callable
 import os
 import re
 import shutil
 import signal
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
 from .models import TabSession, get_default_work_dir
 
 TIMEOUT_UNITS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
+
 
 @dataclass(frozen=True)
 class ExecutionResult:
     output: str
     timed_out: bool
     exit_code: int
+
 
 def parse_timeout(val: str | None, default: float = 60.0) -> float:
     if not val:
@@ -25,6 +28,7 @@ def parse_timeout(val: str | None, default: float = 60.0) -> float:
         return default
     num, unit = match.groups()
     return float(num) * TIMEOUT_UNITS.get(unit or "s", 1.0)
+
 
 def format_interleaved(segments: list[tuple[str, str]]) -> str:
     result: list[str] = []
@@ -43,18 +47,26 @@ def format_interleaved(segments: list[tuple[str, str]]) -> str:
 
     return "".join(result)
 
+
 def get_execution_env() -> dict[str, str]:
     env = dict(os.environ)
     home = str(Path.home())
+    bridge_venv_bin = str(Path(__file__).resolve().parents[2] / ".venv" / "bin")
     extra_paths = [
+        bridge_venv_bin,
+        f"{home}/.elan/bin",
         f"{home}/.cargo/bin",
         f"{home}/.local/bin",
         f"{home}/.nix-profile/bin",
         "/run/current-system/sw/bin",
     ]
     cur_path = env.get("PATH", "")
-    env["PATH"] = ":".join([p for p in extra_paths if p not in cur_path] + [cur_path])
+    cur_parts = [p for p in cur_path.split(":") if p]
+    missing = [p for p in extra_paths if p not in cur_parts]
+    env["PATH"] = ":".join(missing + cur_parts)
+    env.setdefault("LEAN_NUM_THREADS", "3")
     return env
+
 
 async def run_subprocess_interleaved(
     cmd: list[str],
@@ -97,7 +109,7 @@ async def run_subprocess_interleaved(
             timed_out=False,
             exit_code=proc.returncode or 0,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         try:
             os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
             await proc.wait()
@@ -109,6 +121,7 @@ async def run_subprocess_interleaved(
             exit_code=124,
         )
 
+
 def resolve_session_path(session: TabSession, path_str: str) -> Path:
     raw = path_str.strip().strip("'").strip('"')
     target = Path(os.path.expanduser(raw))
@@ -117,29 +130,49 @@ def resolve_session_path(session: TabSession, path_str: str) -> Path:
     base = Path(session.cwd) if session.cwd else Path(get_default_work_dir())
     return (base / target).resolve()
 
+
 def execute_cd(session: TabSession, target_dir: str) -> ExecutionResult:
     try:
         resolved = resolve_session_path(session, target_dir)
         if not resolved.exists():
-            return ExecutionResult(output=f"[e]Directory does not exist: {target_dir}", timed_out=False, exit_code=1)
+            return ExecutionResult(
+                output=f"[e]Directory does not exist: {target_dir}", timed_out=False, exit_code=1
+            )
         if not resolved.is_dir():
-            return ExecutionResult(output=f"[e]Target is not a directory: {target_dir}", timed_out=False, exit_code=1)
+            return ExecutionResult(
+                output=f"[e]Target is not a directory: {target_dir}", timed_out=False, exit_code=1
+            )
         session.cwd = str(resolved)
         return ExecutionResult(output="", timed_out=False, exit_code=0)
     except Exception as e:
         return ExecutionResult(output=f"[e]{e}", timed_out=False, exit_code=1)
 
-def execute_write(session: TabSession, path_str: str, content: str, overwrite: bool) -> ExecutionResult:
+
+def execute_write(
+    session: TabSession, path_str: str, content: str, overwrite: bool
+) -> ExecutionResult:
     try:
         resolved = resolve_session_path(session, path_str)
         parent = resolved.parent
         if not parent.exists():
-            return ExecutionResult(output=f"[e]Parent directory does not exist: {parent}", timed_out=False, exit_code=1)
-        if not parent.is_dir():
-            return ExecutionResult(output=f"[e]Parent path is not a directory: {parent}", timed_out=False, exit_code=1)
-        if resolved.exists() and resolved.is_file() and resolved.stat().st_size > 0 and not overwrite:
             return ExecutionResult(
-                output=f"[e]File already exists and is not empty: {resolved}. Use WRITE_NEXT({path_str},overwrite=true) to overwrite.",
+                output=f"[e]Parent directory does not exist: {parent}", timed_out=False, exit_code=1
+            )
+        if not parent.is_dir():
+            return ExecutionResult(
+                output=f"[e]Parent path is not a directory: {parent}", timed_out=False, exit_code=1
+            )
+        if (
+            resolved.exists()
+            and resolved.is_file()
+            and resolved.stat().st_size > 0
+            and not overwrite
+        ):
+            return ExecutionResult(
+                output=(
+                    f"[e]File already exists and is not empty: {resolved}. "
+                    f"Use WRITE_NEXT({path_str},overwrite=true) to overwrite."
+                ),
                 timed_out=False,
                 exit_code=1,
             )
@@ -147,6 +180,7 @@ def execute_write(session: TabSession, path_str: str, content: str, overwrite: b
         return ExecutionResult(output="", timed_out=False, exit_code=0)
     except Exception as e:
         return ExecutionResult(output=f"[e]{e}", timed_out=False, exit_code=1)
+
 
 async def execute_task(
     lang: str,

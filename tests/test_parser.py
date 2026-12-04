@@ -1,5 +1,6 @@
-from gemini_bridge.parser import extract_commands_from_text, extract_commands_from_turn
 from gemini_bridge.models import ChatTurn, CodeBlock
+from gemini_bridge.parser import extract_commands_from_text, extract_commands_from_turn
+
 
 def test_extract_single_python_command():
     text = """
@@ -16,6 +17,7 @@ print(sys.version)
     assert cmds[0].timeout == "60s"
     assert "import sys" in cmds[0].code
 
+
 def test_extract_custom_timeout():
     text = """
 EXECUTE_NEXT_BASH(timeout=2m)
@@ -29,6 +31,7 @@ git status
     assert cmds[0].timeout == "2m"
     assert cmds[0].code == "git status"
 
+
 def test_extract_cd_command():
     text = "CD(~/projects/gemini-free-web-ai)"
     cmds = extract_commands_from_text(text)
@@ -36,6 +39,7 @@ def test_extract_cd_command():
     assert cmds[0].lang == "cd"
     assert cmds[0].code == "~/projects/gemini-free-web-ai"
     assert cmds[0].raw_trigger == "CD"
+
 
 def test_extract_write_next_command():
     text = """
@@ -50,6 +54,7 @@ Hello world!
     assert cmds[0].path == "./src/hello.txt"
     assert cmds[0].overwrite is True
     assert cmds[0].code == "Hello world!"
+
 
 def test_extract_mixed_sequence_preserves_order():
     text = """
@@ -73,6 +78,7 @@ python3 test.py
     assert cmds[1].path == "test.py"
     assert cmds[2].lang == "bash"
     assert cmds[2].code == "python3 test.py"
+
 
 def test_extract_from_turn_with_code_blocks():
     turn = ChatTurn(

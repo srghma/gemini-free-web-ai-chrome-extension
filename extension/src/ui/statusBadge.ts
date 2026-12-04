@@ -39,6 +39,48 @@ const ensureBadgeButton = (
   return btn;
 };
 
+const BADGE_STYLES: Record<
+  BridgeConnectionStatus,
+  { bg: string; fg: string; border: string; icon: string }
+> = {
+  ready: {
+    bg: "rgba(46, 125, 50, 0.15)",
+    fg: "#81c784",
+    border: "rgba(129, 199, 132, 0.3)",
+    icon: "🟢",
+  },
+  running: {
+    bg: "rgba(245, 124, 0, 0.15)",
+    fg: "#ffb74d",
+    border: "rgba(255, 183, 77, 0.3)",
+    icon: "🟡",
+  },
+  waiting: {
+    bg: "rgba(33, 150, 243, 0.15)",
+    fg: "#64b5f6",
+    border: "rgba(100, 181, 246, 0.3)",
+    icon: "⏳",
+  },
+  review: {
+    bg: "rgba(171, 71, 188, 0.15)",
+    fg: "#ce93d8",
+    border: "rgba(206, 147, 216, 0.3)",
+    icon: "⏸",
+  },
+  error: {
+    bg: "rgba(211, 47, 47, 0.15)",
+    fg: "#e57373",
+    border: "rgba(229, 115, 115, 0.3)",
+    icon: "🔴",
+  },
+  offline: {
+    bg: "rgba(120, 120, 120, 0.15)",
+    fg: "#aaa",
+    border: "rgba(120, 120, 120, 0.3)",
+    icon: "⚪",
+  },
+};
+
 export class StatusBadgeManager {
   private state = {
     status: "offline" as BridgeConnectionStatus,
@@ -52,6 +94,7 @@ export class StatusBadgeManager {
 
   private onToggleCallback: ((enabled: boolean) => void) | null = null;
   private onExportCallback: (() => void) | null = null;
+  private onCopyPromptCallback: (() => void) | null = null;
   private onModeChangeCallback: ((mode: AutomationMode) => void) | null = null;
   private onSendCallback: (() => void) | null = null;
 
@@ -69,6 +112,10 @@ export class StatusBadgeManager {
 
   public onExport(cb: () => void): void {
     this.onExportCallback = cb;
+  }
+
+  public onCopyPrompt(cb: () => void): void {
+    this.onCopyPromptCallback = cb;
   }
 
   public onModeChange(cb: (mode: AutomationMode) => void): void {
@@ -146,48 +193,9 @@ export class StatusBadgeManager {
       container.prepend(badge);
     }
 
-    const STYLES = {
-      ready: {
-        bg: "rgba(46, 125, 50, 0.15)",
-        fg: "#81c784",
-        border: "rgba(129, 199, 132, 0.3)",
-        icon: "🟢",
-      },
-      running: {
-        bg: "rgba(245, 124, 0, 0.15)",
-        fg: "#ffb74d",
-        border: "rgba(255, 183, 77, 0.3)",
-        icon: "🟡",
-      },
-      waiting: {
-        bg: "rgba(33, 150, 243, 0.15)",
-        fg: "#64b5f6",
-        border: "rgba(100, 181, 246, 0.3)",
-        icon: "⏳",
-      },
-      review: {
-        bg: "rgba(171, 71, 188, 0.15)",
-        fg: "#ce93d8",
-        border: "rgba(206, 147, 216, 0.3)",
-        icon: "⏸",
-      },
-      error: {
-        bg: "rgba(211, 47, 47, 0.15)",
-        fg: "#e57373",
-        border: "rgba(229, 115, 115, 0.3)",
-        icon: "🔴",
-      },
-      offline: {
-        bg: "rgba(120, 120, 120, 0.15)",
-        fg: "#aaa",
-        border: "rgba(120, 120, 120, 0.3)",
-        icon: "⚪",
-      },
-    };
-
     const style = this.isUserDisabled
-      ? STYLES.offline
-      : STYLES[this.state.status] || STYLES.offline;
+      ? BADGE_STYLES.offline
+      : BADGE_STYLES[this.state.status] || BADGE_STYLES.offline;
     badge.style.background = style.bg;
     badge.style.color = style.fg;
     badge.style.border = `1px solid ${style.border}`;
@@ -206,7 +214,6 @@ export class StatusBadgeManager {
     }
     textSpan.innerText = labelText;
 
-    // Mode Switch Button (Auto vs Manual)
     const modeBtn = ensureBadgeButton(badge, "gemini-bridge-mode-btn", () => {
       this.currentMode = this.currentMode === "auto" ? "manual" : "auto";
       saveAutomationMode(this.currentMode);
@@ -219,28 +226,18 @@ export class StatusBadgeManager {
         ? "Mode: Automatic (Commands sent to daemon immediately). Click to switch to Manual."
         : "Mode: Manual (Review commands before clicking Send). Click to switch to Automatic.";
 
-    // Export JSON Button
+    const copyBtn = ensureBadgeButton(badge, "gemini-bridge-copy-prompt-btn", () => {
+      this.onCopyPromptCallback?.();
+    });
+    copyBtn.innerText = "📋 Prompt";
+    copyBtn.title = "Copy System Instruction (system-instruction.md) to clipboard";
+
     const exportBtn = ensureBadgeButton(badge, "gemini-bridge-export-btn", () => {
       this.onExportCallback?.();
     });
     exportBtn.innerText = "📥 JSON";
     exportBtn.title = "Export current chat history as Google AI Studio JSON to clipboard";
 
-    // Auto-Scroll Button (every 5s)
-    const isAutoScrollActive = localStorage.getItem("gemini_bridge_autoscroll") === "true";
-    const autoScrollBtn = ensureBadgeButton(
-      badge,
-      "gemini-bridge-autoscroll-btn",
-      () => {
-        localStorage.setItem("gemini_bridge_autoscroll", String(!isAutoScrollActive));
-        this.render();
-      },
-      isAutoScrollActive ? "border:1px solid #81c784;background:rgba(46,125,50,0.25);" : ""
-    );
-    autoScrollBtn.innerText = isAutoScrollActive ? "📜 AutoScroll (ON)" : "📜 AutoScroll (OFF)";
-    autoScrollBtn.title = "Toggle periodic auto-scrolling to bottom of chat every 5 seconds";
-
-    // Manual Review Send Button
     const sendBtn = badge.querySelector<HTMLButtonElement>("#gemini-bridge-send-btn");
     if (this.isSendPending) {
       const activeSendBtn =
@@ -258,7 +255,6 @@ export class StatusBadgeManager {
       sendBtn.remove();
     }
 
-    // Toggle Disconnect/Connect Button
     const toggleBtn = ensureBadgeButton(badge, "gemini-bridge-toggle-btn", () => {
       this.isUserDisabled = !this.isUserDisabled;
       this.render();

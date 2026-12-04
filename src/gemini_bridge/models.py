@@ -1,9 +1,10 @@
 import asyncio
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-import re
+
 
 def get_default_work_dir() -> str:
     repo = Path.home() / "projects" / "gemini-free-web-ai"
@@ -11,10 +12,12 @@ def get_default_work_dir() -> str:
         return str(repo)
     return str(Path.cwd())
 
+
 @dataclass
 class CodeBlock:
     language: str
     code: str
+
 
 @dataclass
 class PreferenceOption:
@@ -22,12 +25,14 @@ class PreferenceOption:
     side: str
     text: str
 
+
 @dataclass
 class PreferenceVote:
     question: str
     options: list[PreferenceOption] = field(default_factory=list)
     has_submit_button: bool = True
     is_submit_disabled: bool = False
+
 
 @dataclass
 class ChatTurn:
@@ -38,6 +43,7 @@ class ChatTurn:
     thinking_content: str = ""
     chat_content: str = ""
     code_blocks: list[CodeBlock] = field(default_factory=list)
+
 
 def extract_fenced_code_blocks(text: str) -> list[CodeBlock]:
     if not text:
@@ -50,6 +56,7 @@ def extract_fenced_code_blocks(text: str) -> list[CodeBlock]:
         if code:
             blocks.append(CodeBlock(language=lang, code=code))
     return blocks
+
 
 @dataclass
 class TabSession:
@@ -73,7 +80,9 @@ class TabSession:
         if not raw_turns:
             return
 
-        if raw_turns and (raw_turns[0].get("id") == "net_turn_0" or len(raw_turns) >= len(self.turns)):
+        if raw_turns and (
+            raw_turns[0].get("id") == "net_turn_0" or len(raw_turns) >= len(self.turns)
+        ):
             turn_order: list[str] = []
         else:
             turn_order = [t.id for t in self.turns]
@@ -89,7 +98,12 @@ class TabSession:
             cbs: list[CodeBlock] = []
             for cb in raw_cbs:
                 if isinstance(cb, dict):
-                    cbs.append(CodeBlock(language=cb.get("language") or cb.get("lang") or "bash", code=cb.get("code", "")))
+                    cbs.append(
+                        CodeBlock(
+                            language=cb.get("language") or cb.get("lang") or "bash",
+                            code=cb.get("code", ""),
+                        )
+                    )
                 elif isinstance(cb, str):
                     cbs.append(CodeBlock(language="bash", code=cb))
 
@@ -127,6 +141,7 @@ class TabSession:
 
         self.turns = [turns_map[tid] for tid in turn_order if tid in turns_map]
 
+
 class ServerState:
     def __init__(self):
         self.tabs: dict[str, TabSession] = {}
@@ -153,6 +168,7 @@ class ServerState:
     def add_log(self, msg: str):
         t = datetime.now().strftime("%H:%M:%S")
         self.logs.append(f"[dim]{t}[/dim] {msg}")
+
 
 state = ServerState()
 render_event = asyncio.Event()

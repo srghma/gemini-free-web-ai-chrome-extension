@@ -1,7 +1,10 @@
 import asyncio
+import contextlib
 import tempfile
 from pathlib import Path
+
 import pytest
+
 from gemini_bridge.models import PreferenceOption, PreferenceVote, TabSession, state
 from gemini_bridge.orchestrator import (
     CommandBatch,
@@ -10,6 +13,7 @@ from gemini_bridge.orchestrator import (
     execution_queue,
 )
 from gemini_bridge.parser import ParsedCommand
+
 
 class MockWriter:
     def __init__(self):
@@ -20,6 +24,7 @@ class MockWriter:
 
     async def drain(self):
         pass
+
 
 @pytest.mark.asyncio
 async def test_apply_user_variant_choice_executes_commands():
@@ -56,6 +61,7 @@ async def test_apply_user_variant_choice_executes_commands():
     assert batch.commands[0].code == "echo 'from_variant_2'"
     execution_queue.task_done()  # <--- Marks task done so join() won't hang
 
+
 @pytest.mark.asyncio
 async def test_batch_worker_aborts_on_failure():
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -86,10 +92,8 @@ async def test_batch_worker_aborts_on_failure():
         await asyncio.wait_for(execution_queue.join(), timeout=5.0)
 
         worker_task.cancel()
-        try:
+        with contextlib.suppress(asyncio.CancelledError):
             await worker_task
-        except asyncio.CancelledError:
-            pass
 
         assert not (Path(tmpdir) / "should_not_exist.txt").exists()
         assert len(writer.written) > 0

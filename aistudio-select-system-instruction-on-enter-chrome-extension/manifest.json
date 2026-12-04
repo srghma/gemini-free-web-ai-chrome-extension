@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "AI Studio Defaults & AutoScroll",
+  "version": "1.0.0",
+  "description": "Auto-select system instruction by index and default thinking level on new Google AI Studio chats, plus chat header AutoScroll toggle.",
+  "permissions": ["storage"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AI Studio Defaults"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://aistudio.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_end"
+    }
+  ]
+}

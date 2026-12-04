@@ -1,9 +1,11 @@
-import os
 import tempfile
-import pytest
 from pathlib import Path
+
+import pytest
+
 from gemini_bridge.executor import execute_cd, execute_task, execute_write, parse_timeout
 from gemini_bridge.models import TabSession
+
 
 def test_parse_timeout():
     assert parse_timeout("30s") == 30.0
@@ -11,6 +13,7 @@ def test_parse_timeout():
     assert parse_timeout("1h") == 3600.0
     assert parse_timeout("0.5m") == 30.0
     assert parse_timeout(None, default=45.0) == 45.0
+
 
 def test_execute_cd_success():
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -20,11 +23,13 @@ def test_execute_cd_success():
         assert res.output == ""
         assert Path(session.cwd).resolve() == Path(tmpdir).resolve()
 
+
 def test_execute_cd_not_found():
     session = TabSession(tab_id="tab_1")
     res = execute_cd(session, "/nonexistent/random/dir/xyz_123")
     assert res.exit_code == 1
     assert "Directory does not exist" in res.output
+
 
 def test_execute_write_success_and_overwrite():
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -45,11 +50,13 @@ def test_execute_write_success_and_overwrite():
         assert res_ow.exit_code == 0
         assert (Path(tmpdir) / "test.txt").read_text() == "content_2"
 
+
 def test_execute_write_missing_parent():
     session = TabSession(tab_id="tab_1")
     res = execute_write(session, "/nonexistent_parent/file.txt", "content", overwrite=False)
     assert res.exit_code == 1
     assert "Parent directory does not exist" in res.output
+
 
 @pytest.mark.asyncio
 async def test_execute_bash():
@@ -58,12 +65,14 @@ async def test_execute_bash():
     assert res.exit_code == 0
     assert "bridge_test_ok" in res.output
 
+
 @pytest.mark.asyncio
 async def test_execute_python():
     res = await execute_task("python", "import sys; print('python_val', 2 + 2)", timeout=5.0)
     assert not res.timed_out
     assert res.exit_code == 0
     assert "python_val 4" in res.output
+
 
 @pytest.mark.asyncio
 async def test_execute_timeout():

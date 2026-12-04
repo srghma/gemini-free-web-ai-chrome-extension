@@ -1,4 +1,5 @@
 import asyncio
+
 from rich.layout import Layout
 
 from ..models import ServerState
@@ -12,6 +13,7 @@ from .sidebar import (
     render_logs_panel,
     render_tabs_bar,
 )
+
 
 def render_tui(height: int, state: ServerState, execution_queue: asyncio.Queue) -> Layout:
     layout = Layout()

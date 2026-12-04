@@ -1,10 +1,16 @@
 from gemini_bridge.models import TabSession
 
+
 def test_merge_turns():
     session = TabSession(tab_id="tab_1")
     raw = [
         {"id": "t1", "type": "user", "userContent": "run tests"},
-        {"id": "t2", "type": "ai_chat", "chatContent": "running", "codeBlocks": [{"lang": "bash", "code": "ls"}]},
+        {
+            "id": "t2",
+            "type": "ai_chat",
+            "chatContent": "running",
+            "codeBlocks": [{"lang": "bash", "code": "ls"}],
+        },
     ]
     session.merge_turns(raw)
     assert len(session.turns) == 2

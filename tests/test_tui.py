@@ -1,5 +1,7 @@
 import asyncio
+
 from rich.console import Console
+
 from gemini_bridge.models import (
     ChatTurn,
     CodeBlock,
@@ -19,10 +21,12 @@ from gemini_bridge.tui.sidebar import (
     render_tabs_bar,
 )
 
+
 def render_to_text(renderable) -> str:
     c = Console(record=True, width=120)
     c.print(renderable)
     return c.export_text()
+
 
 def test_slice_visible_lines():
     lines = list(range(100))
@@ -31,31 +35,37 @@ def test_slice_visible_lines():
     # When offset == 10, show lines 60 to 90
     assert slice_visible_lines(lines, inner_height=30, offset=10) == list(range(60, 90))
     # When offset == 70 (top), show lines 0 to 30
-    assert slice_visible_lines(lines, inner_height=30, offset=70) == list(range(0, 30))
+    assert slice_visible_lines(lines, inner_height=30, offset=70) == list(range(30))
+
 
 def test_render_chat_view_empty_and_populated():
     session = TabSession(tab_id="tab_test", title="Test Tab")
     empty_panel = render_chat_view(session, width=80, height=30)
     assert "Waiting for chat activity" in render_to_text(empty_panel)
 
-    session.turns.append(ChatTurn(
-        id="turn_1",
-        type="user",
-        status="completed",
-        user_content="Hello assistant",
-        code_blocks=[]
-    ))
-    session.turns.append(ChatTurn(
-        id="turn_2",
-        type="ai_chat",
-        status="completed",
-        chat_content="Hello user, running task:",
-        code_blocks=[CodeBlock(language="bash", code="echo 'test'")]
-    ))
+    session.turns.append(
+        ChatTurn(
+            id="turn_1",
+            type="user",
+            status="completed",
+            user_content="Hello assistant",
+            code_blocks=[],
+        )
+    )
+    session.turns.append(
+        ChatTurn(
+            id="turn_2",
+            type="ai_chat",
+            status="completed",
+            chat_content="Hello user, running task:",
+            code_blocks=[CodeBlock(language="bash", code="echo 'test'")],
+        )
+    )
     panel = render_chat_view(session, width=80, height=30)
     text = render_to_text(panel)
     assert "Hello assistant" in text
     assert "echo 'test'" in text
+
 
 def test_render_chat_view_with_vote():
     session = TabSession(tab_id="tab_vote", title="Vote Tab")
@@ -64,7 +74,7 @@ def test_render_chat_view_with_vote():
         options=[
             PreferenceOption(index=0, side="left", text="Left opt"),
             PreferenceOption(index=1, side="right", text="Right opt"),
-        ]
+        ],
     )
     panel = render_chat_view(session, width=80, height=30)
     text = render_to_text(panel)
@@ -72,6 +82,7 @@ def test_render_chat_view_with_vote():
     assert "Which response?" in text
     assert "Option 1" in text
     assert "Option 2" in text
+
 
 def test_sidebar_and_layout():
     state = ServerState()

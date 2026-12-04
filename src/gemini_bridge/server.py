@@ -1,12 +1,14 @@
 import asyncio
 import base64
-from datetime import datetime
+import contextlib
 import hashlib
 import json
-from pathlib import Path
 import sys
-from rich.markup import escape
+from datetime import datetime
+from pathlib import Path
+
 from rich.live import Live
+from rich.markup import escape
 
 from .models import TabSession, render_event, state
 from .orchestrator import (
@@ -22,12 +24,12 @@ from .transport import (
     WS_GUID,
     WatcherLock,
     log_raw_ws,
-    make_ws_frame,
     read_ws_frame,
 )
 from .tui import console, key_listener, render_tui
 
 EXPORTS_DIR = Path.home() / "projects" / "gemini-free-web-ai" / "exports"
+
 
 async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     headers = b""
@@ -38,7 +40,14 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
         headers += line
 
     headers_str = headers.decode("utf-8", errors="ignore")
-    ws_key = next((l.split(":", 1)[1].strip() for l in headers_str.split("\r\n") if l.lower().startswith("sec-websocket-key:")), None)
+    ws_key = next(
+        (
+            hdr.split(":", 1)[1].strip()
+            for hdr in headers_str.split("\r\n")
+            if hdr.lower().startswith("sec-websocket-key:")
+        ),
+        None,
+    )
     if not ws_key:
         writer.close()
         return
@@ -78,7 +87,9 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
                 if event == "tab_connected":
                     current_tab_id = data.get("tabId")
                     if current_tab_id:
-                        session = state.tabs.setdefault(current_tab_id, TabSession(tab_id=current_tab_id))
+                        session = state.tabs.setdefault(
+                            current_tab_id, TabSession(tab_id=current_tab_id)
+                        )
                         session.writer = writer
                         session.title = data.get("title", "Chat")
                         session.prompt_text = data.get("promptText", "")
@@ -92,7 +103,9 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
                         check_and_dispatch_settled_turns(session, writer)
 
                         tab_tag = escape(f"[{current_tab_id}]")
-                        state.add_log(f"🟢 [green]Chrome tab connected: {tab_tag} ({escape(session.title)}) - {len(session.turns)} turns[/green]")
+                        state.add_log(
+                            f"🟢 [green]Chrome tab connected: {tab_tag} ({escape(session.title)}) - {len(session.turns)} turns[/green]"
+                        )
                         render_event.set()
 
                 elif event == "tab_chat_update":
@@ -121,10 +134,8 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
                     if not state.user_manually_selected and session.turns:
                         cur_sel = state.get_selected_tab()
                         if not cur_sel or not cur_sel.turns:
-                            try:
+                            with contextlib.suppress(ValueError):
                                 state.selected_tab_idx = list(state.tabs.keys()).index(tab_id)
-                            except ValueError:
-                                pass
 
                     render_event.set()
 
@@ -137,7 +148,9 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
                         out_path = EXPORTS_DIR / f"{tab_id}_{ts_str}.json"
                         out_path.write_text(json.dumps(export_data, indent=2), encoding="utf-8")
                         tab_tag = escape(f"[{tab_id}]")
-                        state.add_log(f"💾 [bold green]Saved chat JSON export for {tab_tag} -> {out_path.name}[/bold green]")
+                        state.add_log(
+                            f"💾 [bold green]Saved chat JSON export for {tab_tag} -> {out_path.name}[/bold green]"
+                        )
                         render_event.set()
 
                 elif event == "tab_disconnected":
@@ -147,13 +160,17 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
                         tab_tag = escape(f"[{tab_id}]")
                         state.add_log(f"⚪ [dim]Tab disabled manually by user: {tab_tag}[/dim]")
                         if state.tabs:
-                            state.selected_tab_idx = max(0, min(state.selected_tab_idx, len(state.tabs) - 1))
+                            state.selected_tab_idx = max(
+                                0, min(state.selected_tab_idx, len(state.tabs) - 1)
+                            )
                         else:
                             state.selected_tab_idx = 0
                         render_event.set()
 
             except Exception as ev_err:
-                state.add_log(f"[yellow]Error processing event {event}: {escape(str(ev_err))}[/yellow]")
+                state.add_log(
+                    f"[yellow]Error processing event {event}: {escape(str(ev_err))}[/yellow]"
+                )
 
     except Exception:
         pass
@@ -171,20 +188,26 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
         writer.close()
         await writer.wait_closed()
 
+
 async def async_main():
     worker_task = asyncio.create_task(batch_queue_worker())
     key_task = asyncio.create_task(key_listener(state, render_event))
     server = await asyncio.start_server(handle_client, HOST, PORT)
     state.add_log(f"Server listening on ws://{HOST}:{PORT}")
 
-    with Live(render_tui(console.size.height, state, execution_queue), console=console, screen=True, auto_refresh=False) as live:
+    with Live(
+        render_tui(console.size.height, state, execution_queue),
+        console=console,
+        screen=True,
+        auto_refresh=False,
+    ) as live:
         try:
             while not state.stop_requested:
                 live.update(render_tui(console.size.height, state, execution_queue), refresh=True)
                 try:
                     await asyncio.wait_for(render_event.wait(), timeout=0.2)
                     render_event.clear()
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
         finally:
             state.stop_requested = True
@@ -193,11 +216,14 @@ async def async_main():
             server.close()
             await server.wait_closed()
 
+
 def main_cli():
     lock = WatcherLock(LOCK_FILE_PATH)
     if not lock.acquire():
         holder = lock.get_holder_pid() or "unknown"
-        console.print(f"[bold red]❌ Another instance is already running! (PID: {holder}, Lock: {LOCK_FILE_PATH})[/bold red]")
+        console.print(
+            f"[bold red]❌ Another instance is already running! (PID: {holder}, Lock: {LOCK_FILE_PATH})[/bold red]"
+        )
         sys.exit(1)
     try:
         asyncio.run(async_main())

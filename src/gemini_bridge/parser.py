@@ -1,15 +1,18 @@
 import re
 from dataclasses import dataclass
+
 from .models import ChatTurn
+
 
 @dataclass(frozen=True)
 class ParsedCommand:
-    lang: str          # "python", "bash", "bun", "cd", "write_next"
-    timeout: str       # "60s", "2m", etc.
-    code: str          # code for execution/write, or target dir for cd
-    raw_trigger: str   # "EXECUTE_NEXT_PYTHON", "CD", "WRITE_NEXT"
-    path: str = ""     # file path for write_next
+    lang: str  # "python", "bash", "bun", "cd", "write_next"
+    timeout: str  # "60s", "2m", etc.
+    code: str  # code for execution/write, or target dir for cd
+    raw_trigger: str  # "EXECUTE_NEXT_PYTHON", "CD", "WRITE_NEXT"
+    path: str = ""  # file path for write_next
     overwrite: bool = False
+
 
 CD_REGEX = re.compile(
     r"CD\(\s*['\"]?([^'\"\r\n)]+?)['\"]?\s*\)",
@@ -31,17 +34,22 @@ EXEC_FENCED_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+
 def clean_extracted_code(code: str) -> str:
     cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\r?\n", "", code, flags=re.IGNORECASE)
     cleaned = re.sub(r"\r?\n```$", "", cleaned)
     return cleaned.strip()
+
 
 def extract_commands_from_text(text: str) -> list[ParsedCommand]:
     if not text:
         return []
 
     cd_cmds = [
-        (m.start(), ParsedCommand(lang="cd", timeout="5s", code=m.group(1).strip(), raw_trigger="CD"))
+        (
+            m.start(),
+            ParsedCommand(lang="cd", timeout="5s", code=m.group(1).strip(), raw_trigger="CD"),
+        )
         for m in CD_REGEX.finditer(text)
         if m.group(1).strip()
     ]
@@ -80,6 +88,7 @@ def extract_commands_from_text(text: str) -> list[ParsedCommand]:
     all_cmds.sort(key=lambda item: item[0])
     return [cmd for _, cmd in all_cmds]
 
+
 def extract_commands_from_turn(turn: ChatTurn) -> list[ParsedCommand]:
     cmds = extract_commands_from_text(turn.chat_content)
     if cmds:
@@ -95,7 +104,9 @@ def extract_commands_from_turn(turn: ChatTurn) -> list[ParsedCommand]:
             if i < len(turn.code_blocks):
                 code = clean_extracted_code(turn.code_blocks[i].code)
                 if code:
-                    paired.append(ParsedCommand(lang=lang, timeout=timeout, code=code, raw_trigger=trigger))
+                    paired.append(
+                        ParsedCommand(lang=lang, timeout=timeout, code=code, raw_trigger=trigger)
+                    )
         if paired:
             return paired
 
