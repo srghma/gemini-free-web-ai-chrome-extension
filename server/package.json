@@ -14,8 +14,8 @@
     "preview": "bun run src/cli.ts",
     "test": "bun test tests",
     "prepare": "svelte-kit sync || echo ''",
-    "check": "svelte-kit sync && svelte-check --experimental-ts7 --tsconfig ./tsconfig.json",
-    "check:watch": "svelte-kit sync && svelte-check --experimental-ts7 --tsconfig ./tsconfig.json --watch",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "lint": "oxfmt --check src tests vite.config.ts && oxlint src tests vite.config.ts",
     "format": "oxfmt src tests vite.config.ts"
   },
@@ -23,7 +23,7 @@
     "@sveltejs/adapter-auto": "^10.0.0",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.5.2",
-    "@sveltejs/ts-content-mapper": "^0.1.1",
+    "@sveltejs/ts-content-mapper": "file:../../language-tools/packages/typescript-content-mapper",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
@@ -32,7 +32,7 @@
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
+    "svelte-check": "file:../../language-tools/packages/svelte-check",
     "tailwindcss": "^4.3.5",
     "typescript": "7.1.1-rc",
     "vite": "^8.4.2"
@@ -43,5 +43,11 @@
     "highlight.js": "^11.12.0",
     "marked": "^18.4.1",
     "tailwind-merge": "^3.7.3"
+  },
+  "overrides": {
+    "@sveltejs/load-config": "file:../../language-tools/packages/load-config",
+    "svelte2tsx": "file:../../language-tools/packages/svelte2tsx",
+    "@sveltejs/ts-content-mapper": "file:../../language-tools/packages/typescript-content-mapper",
+    "svelte-check": "file:../../language-tools/packages/svelte-check"
   }
 }
