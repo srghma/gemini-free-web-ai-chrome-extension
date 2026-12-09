@@ -5,17 +5,14 @@ import * as path from "node:path";
 
 const REPO_ROOT = import.meta.dir;
 const SERVER_DIR = path.join(REPO_ROOT, "server");
-const VENDOR_DIR = path.join(SERVER_DIR, "vendor");
+
+const DEFAULT_LT_DIR = path.resolve(REPO_ROOT, "..", "language-tools");
 const LT_DIR = process.env.LANGUAGE_TOOLS_DIR
   ? path.resolve(process.env.LANGUAGE_TOOLS_DIR)
-  : path.resolve(REPO_ROOT, "..", "language-tools");
+  : DEFAULT_LT_DIR;
 
-const PACK_PACKAGES = [
-  "packages/load-config",
-  "packages/svelte2tsx",
-  "packages/typescript-content-mapper",
-  "packages/svelte-check",
-];
+const DEFAULT_KIT_DIR = path.resolve(REPO_ROOT, "..", "kit");
+const KIT_DIR = process.env.KIT_DIR ? path.resolve(process.env.KIT_DIR) : DEFAULT_KIT_DIR;
 
 function run(cmd, args, cwd) {
   const label = `${cmd} ${args.join(" ")}`;
@@ -36,25 +33,34 @@ function capture(cmd, args, cwd) {
   return res.status === 0 ? res.stdout.trim() : "";
 }
 
-function expectedTgzName(pkgDir) {
-  const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf-8"));
-  const normalizedName = pkg.name.replace(/^@/, "").replace(/\//g, "-");
-  return `${normalizedName}-${pkg.version}.tgz`;
-}
-
 if (!fs.existsSync(path.join(LT_DIR, "pnpm-workspace.yaml"))) {
   throw new Error(
     `language-tools repo not found at ${LT_DIR}. Set LANGUAGE_TOOLS_DIR=/path/to/language-tools.`,
   );
 }
 
+if (!fs.existsSync(path.join(KIT_DIR, "pnpm-workspace.yaml"))) {
+  throw new Error(`kit repo not found at ${KIT_DIR}. Set KIT_DIR=/path/to/kit.`);
+}
+
+if (LT_DIR !== DEFAULT_LT_DIR) {
+  console.warn(
+    `WARNING: server/package.json points to ../../language-tools/packages/* (${DEFAULT_LT_DIR}), not ${LT_DIR}.`,
+  );
+}
+
+if (KIT_DIR !== DEFAULT_KIT_DIR) {
+  console.warn(
+    `WARNING: server/package.json points to ../../kit/packages/* (${DEFAULT_KIT_DIR}), not ${KIT_DIR}.`,
+  );
+}
+
 const ltHead = capture("git", ["rev-parse", "--short", "HEAD"], LT_DIR);
-console.log(`Building nightly vendor packages from language-tools (${LT_DIR} @ ${ltHead})`);
+const kitHead = capture("git", ["rev-parse", "--short", "HEAD"], KIT_DIR);
+console.log(`Building language-tools (${LT_DIR} @ ${ltHead}) and kit (${KIT_DIR} @ ${kitHead})`);
 
-// 1. Install workspace dependencies in language-tools
+// 1. Build language-tools packages in dependency order
 run("pnpm", ["install", "--frozen-lockfile"], LT_DIR);
-
-// 2. Build in dependency order (tsc / rollup, not bun build)
 run("pnpm", ["build"], path.join(LT_DIR, "packages/load-config"));
 run("pnpm", ["build"], path.join(LT_DIR, "packages/svelte2tsx"));
 run("pnpm", ["build"], path.join(LT_DIR, "packages/typescript-content-mapper"));
@@ -62,40 +68,30 @@ run("pnpm", ["test"], path.join(LT_DIR, "packages/typescript-content-mapper"));
 run("pnpm", ["build"], path.join(LT_DIR, "packages/language-server"));
 run("pnpm", ["build"], path.join(LT_DIR, "packages/svelte-check"));
 
-// 3. Pack clean tarballs (rewrites pnpm workspace:* ranges for bun install)
-fs.mkdirSync(VENDOR_DIR, { recursive: true });
-for (const entry of fs.readdirSync(VENDOR_DIR)) {
-  if (entry.endsWith(".tgz")) {
-    fs.unlinkSync(path.join(VENDOR_DIR, entry));
+for (const relArtifact of [
+  "packages/load-config/dist/src/index.js",
+  "packages/svelte2tsx/index.js",
+  "packages/typescript-content-mapper/dist/server.js",
+  "packages/svelte-check/dist/src/index.js",
+]) {
+  const artifactPath = path.join(LT_DIR, relArtifact);
+  if (!fs.existsSync(artifactPath)) {
+    throw new Error(`Expected built artifact not found: ${artifactPath}`);
   }
 }
 
-const builtTarballs = [];
-for (const relPkg of PACK_PACKAGES) {
-  const pkgDir = path.join(LT_DIR, relPkg);
-  run("pnpm", ["pack", "--pack-destination", VENDOR_DIR], pkgDir);
-  const tgz = expectedTgzName(pkgDir);
-  const tgzPath = path.join(VENDOR_DIR, tgz);
-  if (!fs.existsSync(tgzPath)) {
-    throw new Error(`Expected tarball not found: ${tgzPath}`);
-  }
-  builtTarballs.push(tgz);
+// 2. Install & generate messages/types for SvelteKit (avoid nested pnpm prepublishOnly ENOEXEC)
+run("pnpm", ["install", "--frozen-lockfile"], KIT_DIR);
+run("pnpm", ["generate:messages"], path.join(KIT_DIR, "packages/kit"));
+run("pnpm", ["generate:types"], path.join(KIT_DIR, "packages/kit"));
+
+const kitTypes = path.join(KIT_DIR, "packages/kit/types/index.d.ts");
+if (!fs.existsSync(kitTypes)) {
+  throw new Error(`Expected generated artifact not found: ${kitTypes}`);
 }
 
-// 4. Warn if package versions changed vs server/package.json
-const serverPkgRaw = fs.readFileSync(path.join(SERVER_DIR, "package.json"), "utf-8");
-for (const tgz of builtTarballs) {
-  if (!serverPkgRaw.includes(`file:./vendor/${tgz}`)) {
-    console.warn(`WARNING: server/package.json does not yet reference file:./vendor/${tgz}`);
-  }
-}
-
-// 5. Reinstall & verify svelte-check in server/
+// 3. Reinstall & verify svelte-check in server/
 run("bun", ["install"], SERVER_DIR);
 run("bun", ["run", "check"], SERVER_DIR);
 
-console.log("\nDone! Built tarballs:");
-for (const tgz of builtTarballs) {
-  const sizeKb = (fs.statSync(path.join(VENDOR_DIR, tgz)).size / 1024).toFixed(1);
-  console.log(`  server/vendor/${tgz} (${sizeKb} KB)`);
-}
+console.log("\nDone! server/ synced from local language-tools and kit packages.");

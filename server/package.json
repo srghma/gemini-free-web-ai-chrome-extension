@@ -20,9 +20,9 @@
     "format": "oxfmt src tests vite.config.ts"
   },
   "devDependencies": {
-    "@sveltejs/adapter-auto": "^10.0.0",
-    "@sveltejs/adapter-static": "^4.0.1",
-    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/adapter-auto": "link:../../kit/packages/adapter-auto",
+    "@sveltejs/adapter-static": "link:../../kit/packages/adapter-static",
+    "@sveltejs/kit": "link:../../kit/packages/kit",
     "@sveltejs/ts-content-mapper": "file:../../language-tools/packages/typescript-content-mapper",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/typography": "^0.5.20",
@@ -48,6 +48,7 @@
     "@sveltejs/load-config": "file:../../language-tools/packages/load-config",
     "svelte2tsx": "file:../../language-tools/packages/svelte2tsx",
     "@sveltejs/ts-content-mapper": "file:../../language-tools/packages/typescript-content-mapper",
+    "svelte-language-server": "file:../../language-tools/packages/language-server",
     "svelte-check": "file:../../language-tools/packages/svelte-check"
   }
 }
