@@ -1,0 +1,14 @@
+{
+  "extends": "$app/tsconfig",
+  "contentMappers": [
+    {
+      "package": "@sveltejs/ts-content-mapper",
+      "extensions": [".svelte"]
+    }
+  ],
+  "compilerOptions": {
+    "strict": true,
+    "types": ["$app/types", "node", "bun"]
+  },
+  "include": ["src", "tests", "../shared/**/*.ts", "vite.config.ts"]
+}

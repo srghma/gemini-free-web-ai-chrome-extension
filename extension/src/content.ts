@@ -1,10 +1,8 @@
-import { TARGET_CONTENT } from "./config";
-import { hasExecutableCommands } from "./dom/commandDetector";
 import { buildExportJson } from "./dom/jsonExporter";
 import { extractCandidatesFromClosureResponse, parseTurnsFromRequest } from "./dom/networkParser";
 import { getPromptBoxStatus, submitPrompt } from "./dom/promptBox";
 import { clickVariantChoice, detectPreferenceVote } from "./dom/variantDetector";
-import type { AutomationMode, ExtractedTurn, PreferenceVoteData } from "./types";
+import type { ExtractedTurn, PreferenceVoteData } from "./types";
 import { StatusBadgeManager } from "./ui/statusBadge";
 import { BridgeWebSocket } from "./ws/client";
 
@@ -16,12 +14,6 @@ import { BridgeWebSocket } from "./ws/client";
   let currentModel = "models/gemini-3.8-flash";
   let lastNetworkReqPayload: unknown = null;
   let turnsHistory: ExtractedTurn[] = [];
-  let pendingManualPayload: Record<string, unknown> | null = null;
-
-  const updateBadgeUI = (): void => {
-    if (statusBadge.isDisabled) return;
-    statusBadge.render(getPromptBoxStatus());
-  };
 
   const createAiTurn = (text: string): ExtractedTurn => ({
     id: `net_turn_${turnsHistory.length}`,
@@ -75,54 +67,6 @@ import { BridgeWebSocket } from "./ws/client";
     return first ? null : detectPreferenceVote();
   };
 
-  const finalizeGeneration = (candidates: string[]): void => {
-    const preferenceVote = commitCandidates(candidates);
-    updateBadgeUI();
-
-    const promptStatus = getPromptBoxStatus();
-    const updatePayload = {
-      event: "tab_chat_update",
-      tabId,
-      isPrinting: false,
-      isNetworkStreaming: false,
-      buttonLabel: promptStatus.buttonLabel,
-      promptText: promptStatus.promptText,
-      turns: turnsHistory,
-      preferenceVote,
-    };
-
-    const lastTurn = turnsHistory[turnsHistory.length - 1];
-    const latestText = lastTurn?.chatContent || candidates.join("\n");
-    const containsCommands = hasExecutableCommands(latestText);
-
-    if (containsCommands && statusBadge.mode === "manual") {
-      pendingManualPayload = updatePayload;
-      statusBadge.setReview("⏸ Review Commands (Click Send)");
-      statusBadge.setPendingSend(true);
-      return;
-    }
-
-    pendingManualPayload = null;
-    statusBadge.setPendingSend(false);
-    wsClient.send(updatePayload);
-  };
-
-  const dispatchPendingManual = (): void => {
-    if (pendingManualPayload) {
-      wsClient.send(pendingManualPayload);
-      pendingManualPayload = null;
-      statusBadge.setPendingSend(false);
-      statusBadge.setReady("Commands Dispatched");
-      updateBadgeUI();
-    }
-  };
-
-  statusBadge.onSend(dispatchPendingManual);
-
-  statusBadge.onModeChange((newMode: AutomationMode) => {
-    if (newMode === "auto") dispatchPendingManual();
-  });
-
   window.addEventListener("gemini_generation_start", ((e: Event) => {
     const ce = e as CustomEvent<{ model?: string; payload?: unknown }>;
     currentModel = ce.detail?.model || currentModel;
@@ -133,12 +77,7 @@ import { BridgeWebSocket } from "./ws/client";
       if (priorTurns.length > 0) turnsHistory = priorTurns;
     }
 
-    pendingManualPayload = null;
-    statusBadge.setPendingSend(false);
-
     statusBadge.setRunning("AI Generating...");
-    updateBadgeUI();
-
     sendChatUpdate({ isPrinting: true, isStreaming: true });
   }) as EventListener);
 
@@ -153,40 +92,24 @@ import { BridgeWebSocket } from "./ws/client";
 
     const rawResponse = ce.detail?.fullResponse || "";
     const candidates = extractCandidatesFromClosureResponse(rawResponse);
+    const preferenceVote = commitCandidates(candidates);
+    const promptStatus = getPromptBoxStatus();
 
-    finalizeGeneration(candidates);
+    wsClient.send({
+      event: "tab_chat_update",
+      tabId,
+      isPrinting: false,
+      isNetworkStreaming: false,
+      buttonLabel: promptStatus.buttonLabel,
+      promptText: promptStatus.promptText,
+      turns: turnsHistory,
+      preferenceVote,
+    });
   }) as EventListener);
 
   window.addEventListener("gemini_generation_error", () => {
     statusBadge.setReady("Generation Error");
-    updateBadgeUI();
     sendChatUpdate({ isPrinting: false, isStreaming: false });
-  });
-
-  statusBadge.onCopyPrompt(() => {
-    navigator.clipboard
-      .writeText(TARGET_CONTENT)
-      .then(() => {
-        statusBadge.setReady("Copied System Prompt");
-        setTimeout(() => updateBadgeUI(), 1500);
-      })
-      .catch(() => console.log("[Bridge System Instruction]:\n", TARGET_CONTENT));
-  });
-
-  statusBadge.onExport(() => {
-    const exportJson = buildExportJson(turnsHistory, currentModel, lastNetworkReqPayload);
-    const jsonStr = JSON.stringify(exportJson, null, 2);
-
-    navigator.clipboard
-      .writeText(jsonStr)
-      .then(() => alert("✅ Chat exported to clipboard as Google AI Studio JSON!"))
-      .catch(() => console.log("[Bridge Export JSON]:", jsonStr));
-
-    wsClient.send({
-      event: "export_chat_json",
-      tabId,
-      exportJson,
-    });
   });
 
   wsClient.setInitialDataProvider(() => ({
@@ -208,7 +131,6 @@ import { BridgeWebSocket } from "./ws/client";
         statusBadge.setWaiting(msg);
       });
       statusBadge.setReady("Daemon Ready");
-      updateBadgeUI();
     }
   });
 
@@ -224,7 +146,6 @@ import { BridgeWebSocket } from "./ws/client";
     }
 
     statusBadge.setReady("Daemon Ready");
-    updateBadgeUI();
     sendChatUpdate({ isPrinting: false, preferenceVote: null });
   });
 
@@ -236,6 +157,4 @@ import { BridgeWebSocket } from "./ws/client";
       exportJson,
     });
   });
-
-  updateBadgeUI();
 })();

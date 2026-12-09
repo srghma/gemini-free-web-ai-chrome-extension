@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@plugin '@tailwindcss/typography';
+@import "highlight.js/styles/github-dark.css";
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: #09090b;
+  color: #f4f4f5;
+  height: 100%;
+}
+
+.hljs {
+  background: transparent !important;
+  padding: 0 !important;
+}

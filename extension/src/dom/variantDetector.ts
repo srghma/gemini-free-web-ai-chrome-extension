@@ -17,7 +17,7 @@ export const detectPreferenceVote = (): PreferenceVoteData | null => {
   const options: PreferenceOption[] = optionButtons.map((btn, idx) => {
     const sideAttr = btn.getAttribute("data-test-side");
     const side: "left" | "right" = sideAttr === "right" || idx === 1 ? "right" : "left";
-    const text = btn.innerText?.trim() || "";
+    const text = btn.textContent?.trim() || "";
     return { index: idx, side, text };
   });
 

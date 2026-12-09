@@ -3,38 +3,62 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Install / sync Python and Extension dependencies
+# Install / sync Extension and Server dependencies
 setup:
-    uv sync --extra test
     cd extension && bun install --frozen-lockfile
+    cd server && bun install --frozen-lockfile
+
+update:
+    cd extension && bun update --latest
+    cd server && bun update --latest
 
 # Run all checks, linters, tests, and builds
-all: py-lint py-fmt-check py-test ext-lint ext-test ext-build
+all: ext-lint ext-test ext-build srv-check srv-lint srv-test srv-build
 
-# Format both Python and Extension sources
-fmt:
-    uvx ruff format src tests server.py
-    uvx ruff check --fix src tests server.py
-    cd extension && bun run check
+# Format both Extension and Server sources
+fmt: ext-fmt srv-fmt
 
-# --- Python (gemini_bridge) ---
-
-py-lint:
-    uvx ruff check src tests server.py
-
-py-fmt-check:
-    uvx ruff format --check src tests server.py
-
-py-test:
-    uv run --extra test pytest
+# Convenience aliases
+check: srv-check
+lint: ext-lint srv-lint
+test: ext-test srv-test
+build: ext-build srv-build
+start: srv-start
+dev: srv-dev
 
 # --- Chrome Extension (extension/) ---
+
+ext-fmt:
+    cd extension && bun run check
 
 ext-lint:
     cd extension && bunx biome check src vite.config.ts
 
 ext-test:
-    bun test
+    cd extension && bun test
 
 ext-build:
     cd extension && bun run build
+
+# --- Unified SvelteKit + Bun Server (server/) ---
+
+srv-fmt:
+    cd server && bun run format
+
+srv-check:
+    cd server && bun run check
+
+srv-lint:
+    cd server && bun run lint
+
+srv-test:
+    cd server && bun test tests
+
+srv-build:
+    cd server && bun run build
+
+srv-dev:
+    cd server && bun run dev
+
+srv-start:
+    cd server && bun run start

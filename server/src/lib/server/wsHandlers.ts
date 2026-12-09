@@ -1,0 +1,296 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { extractCommandsFromTurn } from "../../../../shared/commandParser";
+import type { ExtractedTurn, PreferenceVoteData } from "../../../../shared/types";
+import { REPO_ROOT } from "./env";
+import { applyWriteFiles, executeCd, listDirectories, planWriteFiles } from "./fsOps";
+import { logRawWs } from "./logger";
+import {
+  applyUserVariantChoice,
+  broadcastUiState,
+  checkAndDispatchSettledTurns,
+  dispatchCodeBlockExecution,
+  dispatchCodeBlockWrite,
+  enqueueBatch,
+  handlePreferenceVote,
+  sendCodeBlockResult,
+  sendToExtension,
+} from "./orchestrator";
+import { addLog, bridgeState, getOrCreateTab, mergeTabTurns } from "./state";
+import { saveSettings } from "./settings";
+import type { BridgeSocket } from "./types";
+
+const EXPORTS_DIR = path.join(REPO_ROOT, "exports");
+
+export function handleExtensionMessage(ws: BridgeSocket, rawText: string): void {
+  logRawWs("RECV", ws.data.tabId ?? "unknown", rawText);
+
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(rawText) as Record<string, unknown>;
+  } catch (err) {
+    addLog(`Ignored invalid JSON frame: ${String(err)}`, "warn");
+    return;
+  }
+
+  const event = typeof data.event === "string" ? data.event : "";
+  const tabId = (typeof data.tabId === "string" ? data.tabId : ws.data.tabId) ?? "";
+
+  if (event === "tab_connected" && tabId) {
+    ws.data.tabId = tabId;
+    bridgeState.extSockets.set(tabId, ws);
+    const session = getOrCreateTab(tabId);
+    session.title = typeof data.title === "string" ? data.title : "Chat";
+    session.promptText = typeof data.promptText === "string" ? data.promptText : "";
+    session.buttonLabel = typeof data.buttonLabel === "string" ? data.buttonLabel : "Run";
+    session.lastSeen = new Date().toISOString().slice(0, 19);
+
+    if (Array.isArray(data.turns)) {
+      mergeTabTurns(session, data.turns as ExtractedTurn[]);
+    }
+    handlePreferenceVote(session, data.preferenceVote as PreferenceVoteData | null | undefined);
+    checkAndDispatchSettledTurns(session);
+
+    addLog(
+      `Chrome tab connected: [${tabId}] (${session.title}) - ${session.turns.length} turns`,
+      "success",
+    );
+    broadcastUiState();
+    return;
+  }
+
+  if (!tabId) return;
+
+  if (event === "tab_chat_update") {
+    bridgeState.extSockets.set(tabId, ws);
+    const session = getOrCreateTab(tabId);
+    if (typeof data.isPrinting === "boolean") session.isPrinting = data.isPrinting;
+    if (typeof data.buttonLabel === "string") session.buttonLabel = data.buttonLabel;
+    if (typeof data.promptText === "string") session.promptText = data.promptText;
+    session.lastSeen = new Date().toISOString().slice(0, 19);
+
+    if (Array.isArray(data.turns)) {
+      mergeTabTurns(session, data.turns as ExtractedTurn[]);
+    }
+    if ("preferenceVote" in data) {
+      handlePreferenceVote(session, data.preferenceVote as PreferenceVoteData | null | undefined);
+    }
+    checkAndDispatchSettledTurns(session);
+    broadcastUiState();
+    return;
+  }
+
+  if (event === "export_chat_json" && data.exportJson) {
+    fs.mkdirSync(EXPORTS_DIR, { recursive: true });
+    const ts = new Date().toISOString().replace(/[:.]/g, "-");
+    const outPath = path.join(EXPORTS_DIR, `${tabId}_${ts}.json`);
+    fs.writeFileSync(outPath, JSON.stringify(data.exportJson, null, 2), "utf-8");
+    addLog(`Saved chat JSON export for [${tabId}] -> ${path.basename(outPath)}`, "success");
+    broadcastUiState();
+    return;
+  }
+
+  if (event === "tab_disconnected") {
+    bridgeState.tabs.delete(tabId);
+    bridgeState.extSockets.delete(tabId);
+    addLog(`Tab disabled manually by user: [${tabId}]`, "info");
+    broadcastUiState();
+  }
+}
+
+export function handleUiMessage(ws: BridgeSocket, rawText: string): void {
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+
+  const event = typeof data.event === "string" ? data.event : "";
+  const reqId = typeof data.reqId === "string" ? data.reqId : "";
+  const tabId = typeof data.tabId === "string" ? data.tabId : "";
+  const session = tabId ? bridgeState.tabs.get(tabId) : undefined;
+
+  if (event === "ui_get_state") {
+    broadcastUiState();
+    return;
+  }
+
+  if (event === "ui_list_dirs") {
+    const partial = typeof data.partial === "string" ? data.partial : "";
+    ws.send(
+      JSON.stringify({
+        event: "ui_dirs_result",
+        reqId,
+        tabId,
+        partial,
+        dirs: listDirectories(session, partial),
+      }),
+    );
+    return;
+  }
+
+  if (event === "ui_set_cwd" && session) {
+    const targetCwd = typeof data.cwd === "string" ? data.cwd.trim() : "";
+    const res = executeCd(session, targetCwd);
+    const ok = res.exitCode === 0;
+    if (ok) {
+      saveSettings({ cwd: session.cwd });
+    }
+    addLog(
+      ok ? `[${tabId}] pwd -> ${session.cwd}` : `[${tabId}] cd failed: ${res.output}`,
+      ok ? "info" : "error",
+    );
+    ws.send(
+      JSON.stringify({
+        event: "ui_cwd_result",
+        reqId,
+        tabId,
+        ok,
+        cwd: session.cwd,
+        error: ok ? "" : res.output,
+      }),
+    );
+    broadcastUiState();
+    return;
+  }
+
+  if (event === "ui_set_auto_execute" && session) {
+    session.autoExecute = Boolean(data.autoExecute ?? true);
+    saveSettings({ autoExecute: session.autoExecute });
+    addLog(`[${tabId}] Auto-execute ${session.autoExecute ? "enabled" : "paused"}`, "info");
+    broadcastUiState();
+    return;
+  }
+
+  if (event === "ui_execute_block" && session) {
+    const blockId = typeof data.blockId === "string" ? data.blockId : `ui_${Date.now()}`;
+    const lang = typeof data.lang === "string" ? data.lang : "";
+    const code = typeof data.code === "string" ? data.code : "";
+    const autoSubmit = Boolean(data.autoSubmit ?? false);
+    const res = dispatchCodeBlockExecution(session, lang, code, blockId, autoSubmit);
+    if (!res.ok) {
+      sendCodeBlockResult(tabId, blockId, "execute", {
+        ok: false,
+        exitCode: 1,
+        timedOut: false,
+        output: res.error,
+        lang,
+      });
+    }
+    return;
+  }
+
+  if (event === "ui_write_block" && session) {
+    const blockId = typeof data.blockId === "string" ? data.blockId : `ui_${Date.now()}`;
+    const targetPath = typeof data.path === "string" ? data.path : "";
+    const code = typeof data.code === "string" ? data.code : "";
+    const res = dispatchCodeBlockWrite(session, targetPath, code, blockId);
+    if (!res.ok) {
+      sendCodeBlockResult(tabId, blockId, "write", {
+        ok: false,
+        exitCode: 1,
+        timedOut: false,
+        output: res.error,
+        path: targetPath,
+      });
+    }
+    return;
+  }
+
+  if (event === "ui_run_turn_commands" && session) {
+    const turnId = typeof data.turnId === "string" ? data.turnId : "";
+    const turn = session.turns.find((t) => t.id === turnId);
+    if (turn) {
+      const cmds = extractCommandsFromTurn(turn);
+      if (cmds.length > 0) {
+        addLog(
+          `Manually dispatched ${cmds.length} command(s) from turn ${turnId.slice(-6)}`,
+          "info",
+        );
+        enqueueBatch({
+          tabId,
+          commands: cmds,
+          autoSubmit: true,
+          action: "execute",
+        });
+        broadcastUiState();
+      }
+    }
+    return;
+  }
+
+  if (event === "ui_plan_extract") {
+    const items = Array.isArray(data.items)
+      ? (data.items as Array<{
+          relativePath?: string;
+          path?: string;
+          content?: string;
+        }>)
+      : [];
+    const planned = planWriteFiles(session, items);
+    ws.send(
+      JSON.stringify({
+        event: "ui_extract_plan",
+        reqId,
+        tabId,
+        cwd: session?.cwd ?? "",
+        planned,
+      }),
+    );
+    return;
+  }
+
+  if (event === "ui_apply_extract") {
+    const items = Array.isArray(data.items)
+      ? (data.items as Array<{
+          relativePath?: string;
+          path?: string;
+          content?: string;
+        }>)
+      : [];
+    const results = applyWriteFiles(session, items);
+    const okCount = results.filter((r) => r.ok).length;
+    addLog(
+      `Extracted/wrote ${okCount}/${results.length} file(s)`,
+      okCount === results.length ? "success" : "warn",
+    );
+    ws.send(JSON.stringify({ event: "ui_extract_applied", reqId, tabId, results }));
+    broadcastUiState();
+    return;
+  }
+
+  if (event === "ui_select_variant" && session) {
+    const idx = typeof data.variantIndex === "number" ? data.variantIndex : 0;
+    applyUserVariantChoice(session, idx);
+    return;
+  }
+
+  if (event === "ui_submit_prompt" && session) {
+    const text = typeof data.text === "string" ? data.text : "";
+    if (
+      text &&
+      sendToExtension(session.tabId, {
+        command: "submit_prompt",
+        tabId: session.tabId,
+        text,
+      })
+    ) {
+      addLog(`Submitted prompt from Web UI to [${session.tabId}]`, "info");
+      broadcastUiState();
+    }
+    return;
+  }
+
+  if (event === "ui_export_tab" && session) {
+    if (
+      sendToExtension(session.tabId, {
+        command: "trigger_export",
+        tabId: session.tabId,
+      })
+    ) {
+      addLog(`Requested export for [${session.tabId}]`, "info");
+      broadcastUiState();
+    }
+  }
+}

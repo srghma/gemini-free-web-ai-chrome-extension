@@ -50,6 +50,21 @@
     await waitForOverlayClosed();
   };
 
+  const closeSystemInstructionsPanel = () => {
+    const byLabel = document.querySelector(
+      'button[aria-label="Close panel"], button[aria-label="Cerrar panel"]'
+    );
+    if (byLabel && isVisible(byLabel)) {
+      byLabel.click();
+      return;
+    }
+    const icons = Array.from(document.querySelectorAll("button mat-icon"));
+    const closeIcon = icons.find(
+      (ic) => ic.textContent.trim() === "close" && isVisible(ic.closest("button"))
+    );
+    closeIcon?.closest("button")?.click();
+  };
+
   const getOptionLabel = (opt) => {
     const primary = opt.querySelector(".mdc-list-item__primary-text");
     return (primary ? primary.textContent : opt.innerText || "").trim();
@@ -198,7 +213,7 @@
 
     if (!presetSelect) {
       errors.push("System instructions preset dropdown (mat-select) not found.");
-      document.querySelector('button[aria-label="Close panel"]')?.click();
+      closeSystemInstructionsPanel();
       return;
     }
 
@@ -207,7 +222,7 @@
     if (!firstOption) {
       errors.push("System instructions dropdown options did not open.");
       await closeOverlay();
-      document.querySelector('button[aria-label="Close panel"]')?.click();
+      closeSystemInstructionsPanel();
       return;
     }
 
@@ -231,7 +246,7 @@
       await sleep(250);
     }
 
-    document.querySelector('button[aria-label="Close panel"]')?.click();
+    closeSystemInstructionsPanel();
     await sleep(250);
   };
 
@@ -311,7 +326,7 @@
         await selectThinkingLevel(thinkingLevel, errors);
       }
 
-      if (openedPanel && window.innerWidth < 800) {
+      if (openedPanel) {
         document.querySelector('button[aria-label="Close run settings panel"]')?.click();
       }
     } catch (err) {

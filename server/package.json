@@ -1,0 +1,47 @@
+{
+  "name": "gemini-bridge-server",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lib": "./src/lib/index.ts",
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vite dev",
+    "start": "bun run src/cli.ts",
+    "build": "svelte-kit sync && vite build",
+    "preview": "bun run src/cli.ts",
+    "test": "bun test tests",
+    "prepare": "svelte-kit sync || echo ''",
+    "check": "svelte-kit sync && svelte-check --experimental-ts7 --tsconfig ./tsconfig.json",
+    "check:watch": "svelte-kit sync && svelte-check --experimental-ts7 --tsconfig ./tsconfig.json --watch",
+    "lint": "oxfmt --check src tests vite.config.ts && oxlint src tests vite.config.ts",
+    "format": "oxfmt src tests vite.config.ts"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-auto": "^10.0.0",
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/ts-content-mapper": "^0.1.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tailwindcss/typography": "^0.5.20",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.11",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "tailwindcss": "^4.3.5",
+    "typescript": "7.1.1-rc",
+    "vite": "^8.4.2"
+  },
+  "dependencies": {
+    "@lucide/svelte": "^1.89.0",
+    "clsx": "^2.1.1",
+    "highlight.js": "^11.12.0",
+    "marked": "^18.4.1",
+    "tailwind-merge": "^3.7.3"
+  }
+}
