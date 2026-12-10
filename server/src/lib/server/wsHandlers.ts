@@ -49,8 +49,13 @@ export function handleExtensionMessage(ws: BridgeSocket, rawText: string): void 
     if (Array.isArray(data.turns)) {
       mergeTabTurns(session, data.turns as ExtractedTurn[]);
     }
+    // On (re)connect the extension replays the page's full turn history. Those
+    // turns are history: never retroactively auto-execute them. Mark them all as
+    // already handled so only turns that settle *live* (via tab_chat_update) can
+    // trigger auto-mode. This prevents a server restart (e.g. `just dev`) from
+    // re-dispatching the last AI turn and submitting stale output as a new prompt.
+    for (const t of session.turns) session.handledTurnIds.add(t.id);
     handlePreferenceVote(session, data.preferenceVote as PreferenceVoteData | null | undefined);
-    checkAndDispatchSettledTurns(session);
 
     addLog(
       `Chrome tab connected: [${tabId}] (${session.title}) - ${session.turns.length} turns`,
