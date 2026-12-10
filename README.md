@@ -5,7 +5,7 @@ system-instruction.md is not used in server and extension and is used only for u
 ## Tooling & Commands
 - **Repo**: `~/projects/gemini-free-web-ai` (`just all`, `just dev`, `just start`, `just fmt`)
 - **Runtime**: NixOS, Bun 1.4.4, Python 3.14.10, Nushell (`~/.dotfiles/nushell/env.nu`)
-- **Global `ailib.py`**: `~/.dotfiles/python/ailib.py` (`x.py` at repo root; `src/ailib.py` deleted).
+- **Global `ailib` package**: `~/.dotfiles/python/ailib/` (`ailib/lib/groq.py`; `x.py` at repo root).
 
 ## Project Structure
 ```text
