@@ -56,3 +56,10 @@ Do not use the function-calling API; use the text protocol below (similar to Cla
   - `lean_beam_ensure(root=".", timeout=15.0)` (detached `lean-beam serve`; never run `lean-beam serve &` via `run`), `lean_beam_stop(root=".")` (stop before `lake build -j 3`)
   - `lean_beam(*args, root=".", tail=40, check=False) -> (rc, out)` (e.g. `"sync", "Path/To/File.lean"`, `"run-at", ...`, `"goals", "before", ...`, `"todo", ...`, `"save", ...`, `"refresh", ...`)
   - `lean_lsp(tool=None, arguments=None, root=".", timeout=60.0) -> (rc, out)` (`tool=None` lists tools; e.g. `"lean_loogle"`, `"lean_leansearch"`, `"lean_local_search"`, `"lean_hammer_premise"`, `"lean_verify"`, `"lean_term_goal"`)
+- Groq (`groq-sdk`-compatible HTTP; OpenAI-style streaming, reasoning-safe):
+  - `groq_chat(messages, model="openai/gpt-oss-120b", *, temperature=0.6, max_tokens=4096, top_p=0.95, reasoning_effort=None, timeout=300, quiet=False) -> str` (streams SSE, appends `choices[0].delta.content`, **ignores `delta.reasoning`**, strips inline `<think>...</think>`)
+  - `groq_key() -> str` (resolves `$GROQ_API_KEY`, else `~/.dotfiles/secrets/groq-key.env`)
+  - `groq_agent(task, *, model="openai/gpt-oss-120b", cwd=None, max_steps=20, command_timeout=300, system=None, quiet=False) -> str` (hands a long task to a Groq subagent: it runs `EXECUTE` fenced blocks in `cwd`, sees output, loops until it replies without any `EXECUTE` — returns that final message)
+  - `GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"`
+- `ailib` is a package: `~/.dotfiles/python/ailib/{__init__.py,lib/}`; implementation in `lib/` (`_core`, `files`, `run`, `cargo`, `git`, `tools`, `lean`, `report`, `groq`), `__init__` re-exports all names (private helpers stay reachable via `ailib.groq.*`).
+
