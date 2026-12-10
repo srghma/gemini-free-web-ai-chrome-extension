@@ -243,7 +243,11 @@ import type { ProviderId } from "./types";
       return res;
     }
 
-    const [appStream, spyStream] = res.body.tee();
+    // Read a clone; return the ORIGINAL response untouched. Reconstructing a
+    // new Response breaks providers (e.g. ChatGPT) whose AbortController is
+    // bound to the original response object, throwing AbortError in the spy.
+    const spyStream = res.clone().body;
+    if (!spyStream) return res;
 
     void (async () => {
       const reader = spyStream.getReader();
@@ -305,10 +309,6 @@ import type { ProviderId } from "./types";
       }
     })();
 
-    return new Response(appStream, {
-      status: res.status,
-      statusText: res.statusText,
-      headers: res.headers,
-    });
+    return res;
   };
 })();
