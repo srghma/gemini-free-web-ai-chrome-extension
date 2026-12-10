@@ -1,4 +1,4 @@
-export type ProviderId = "aistudio" | "chatgpt" | "deepseek";
+export type ProviderId = "aistudio" | "chatgpt" | "deepseek" | "kimi";
 
 export interface ExtractedCodeBlock {
   language: string;

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FolderOpen, CornerDownLeft } from '@lucide/svelte';
+	import { FolderOpen, CornerDownLeft, Check } from '@lucide/svelte';
 
 	interface Props {
 		tabId: string;
@@ -23,10 +23,24 @@
 	let draft = $state('');
 	let focused = $state(false);
 	let activeIdx = $state(-1);
+	let cwdFlash = $state(false);
+	let prevCwd: string | undefined;
+	let flashTimer: ReturnType<typeof setTimeout> | null = null;
 
 	$effect(() => {
 		draft = formatTilde(cwd);
 		activeIdx = -1;
+		if (cwd !== prevCwd) {
+			const isFirst = prevCwd === undefined;
+			prevCwd = cwd;
+			if (!isFirst && !error) {
+				cwdFlash = true;
+				if (flashTimer) clearTimeout(flashTimer);
+				flashTimer = setTimeout(() => {
+					cwdFlash = false;
+				}, 2000);
+			}
+		}
 	});
 
 	function handleInput(e: Event) {
@@ -80,6 +94,9 @@
 		<span class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
 			<FolderOpen class="h-3.5 w-3.5 text-amber-400" />
 			pwd
+			{#if cwdFlash}
+				<Check class="h-3.5 w-3.5 text-emerald-400 transition-opacity" />
+			{/if}
 		</span>
 
 		<div class="relative flex-1">

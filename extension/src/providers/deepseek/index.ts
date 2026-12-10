@@ -1,5 +1,6 @@
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
+import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
 import { extractDeepSeekTextFromSse, parseDeepSeekRequestTurns } from "./networkParser";
 import { getDeepSeekPromptStatus, isDeepSeekGenerating, submitDeepSeekPrompt } from "./promptBox";
@@ -68,61 +69,22 @@ function detectCodeBlockLang(preEl: HTMLElement, codeEl: HTMLElement | null): st
   return "";
 }
 
+function isDeepSeekBlock(el: HTMLElement, tag: string): boolean {
+  if (tag === "p" || tag === "li" || tag === "blockquote" || /^h[1-6]$/.test(tag)) return true;
+  return el.classList.contains("ds-markdown-paragraph");
+}
+
+function isDeepSeekBanner(el: HTMLElement): boolean {
+  if (el.classList.contains("md-code-block-banner")) return true;
+  return typeof el.className === "string" && el.className.includes("code-block-banner");
+}
+
 function extractMarkdownFromElement(root: HTMLElement): string {
-  const parts: string[] = [];
-
-  const walk = (node: Node): void => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      parts.push(node.textContent || "");
-      return;
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
-
-    const el = node as HTMLElement;
-    const tag = el.tagName.toLowerCase();
-
-    if (tag === "button" || el.getAttribute("role") === "button") {
-      return;
-    }
-
-    if (tag === "pre") {
-      const codeEl = el.querySelector("code");
-      const lang = detectCodeBlockLang(el, codeEl);
-      const codeText = (codeEl?.textContent ?? el.textContent ?? "").replace(/\n+$/, "");
-      parts.push(`\n\`\`\`${lang}\n${codeText}\n\`\`\`\n\n`);
-      return;
-    }
-
-    if (
-      el.classList.contains("md-code-block-banner") ||
-      (typeof el.className === "string" && el.className.includes("code-block-banner"))
-    ) {
-      return;
-    }
-
-    const isBlock =
-      tag === "p" ||
-      tag === "li" ||
-      tag === "blockquote" ||
-      /^h[1-6]$/.test(tag) ||
-      el.classList.contains("ds-markdown-paragraph");
-
-    for (const child of Array.from(el.childNodes)) {
-      walk(child);
-    }
-
-    if (isBlock) {
-      parts.push("\n\n");
-    } else if (tag === "br") {
-      parts.push("\n");
-    }
-  };
-
-  walk(root);
-  return parts
-    .join("")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return extractMarkdownFromDom(root, {
+    detectCodeLang: (preEl, codeEl) => detectCodeBlockLang(preEl, codeEl),
+    isBlockElement: isDeepSeekBlock,
+    shouldSkipElement: (el) => isDeepSeekBanner(el),
+  });
 }
 
 function extractDeepSeekDomTurns(): ExtractedTurn[] {

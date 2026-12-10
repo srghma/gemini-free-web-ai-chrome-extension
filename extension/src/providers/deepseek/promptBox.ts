@@ -8,6 +8,12 @@ import {
   waitFor,
   waitForReadyToSubmit,
 } from "../../utils/dom";
+import {
+  type ButtonHints,
+  getSendButton,
+  isButtonDisabled,
+  isGenerating,
+} from "../shared/composer";
 
 export function getDeepSeekTextarea(): HTMLTextAreaElement | null {
   const candidates = [
@@ -18,71 +24,32 @@ export function getDeepSeekTextarea(): HTMLTextAreaElement | null {
   return candidates.find((el) => el && isVisible(el)) ?? candidates.find(Boolean) ?? null;
 }
 
-function getActionButtonsNearInput(): HTMLElement[] {
-  const textarea = getDeepSeekTextarea();
-  const root = textarea?.closest("form") || textarea?.parentElement?.parentElement || document.body;
-  return Array.from(root.querySelectorAll<HTMLElement>('button, div[role="button"]')).filter((el) =>
-    isVisible(el)
-  );
-}
+const DEEPSEEK_HINTS: ButtonHints = {
+  sendClassRe: /send|submit|ds-icon-button|ds-button--primary|_7436101/i,
+  extraDisabledClasses: ["ds-button--disabled"],
+  stopIconSelector: 'rect, [data-icon*="stop" i]',
+};
 
 export function isDeepSeekGenerating(): boolean {
-  const buttons = getActionButtonsNearInput();
-  for (const btn of buttons) {
-    const aria = (btn.getAttribute("aria-label") || "").toLowerCase();
-    const text = (btn.textContent || "").trim().toLowerCase();
-    if (aria.includes("stop") || aria.includes("停止") || text === "stop") {
-      return true;
-    }
-    if (btn.querySelector('rect, [data-icon*="stop" i]')) {
-      return true;
-    }
-  }
-  return false;
+  return isGenerating(getDeepSeekTextarea(), DEEPSEEK_HINTS);
 }
 
-export function getDeepSeekSendButton(): HTMLElement | null {
-  const buttons = getActionButtonsNearInput();
-  for (let i = buttons.length - 1; i >= 0; i -= 1) {
-    const btn = buttons[i];
-    if (!btn) continue;
-    const aria = (btn.getAttribute("aria-label") || "").toLowerCase();
-    if (aria.includes("send") || aria.includes("发送")) return btn;
-    if (btn.querySelector("svg") && !btn.querySelector("rect")) {
-      const cls = btn.className || "";
-      if (
-        /send|submit|ds-icon-button|ds-button--primary|_7436101/i.test(cls) ||
-        btn.getAttribute("role") === "button"
-      ) {
-        return btn;
-      }
-    }
-  }
-  return null;
-}
-
-function isButtonDisabled(btn: HTMLElement | null): boolean {
-  if (!btn) return true;
-  if (btn instanceof HTMLButtonElement && btn.disabled) return true;
-  return (
-    btn.getAttribute("aria-disabled") === "true" ||
-    btn.classList.contains("disabled") ||
-    btn.classList.contains("ds-button--disabled")
-  );
+function isDsButtonDisabled(btn: HTMLElement | null): boolean {
+  return isButtonDisabled(btn, DEEPSEEK_HINTS);
 }
 
 export function getDeepSeekPromptStatus(isNetworkStreaming: boolean): PromptBoxStatus {
   const textarea = getDeepSeekTextarea();
   const promptText = readComposerText(textarea);
   const isAiPrinting = isNetworkStreaming || isDeepSeekGenerating();
-  const sendBtn = getDeepSeekSendButton();
+  const sendBtn = getSendButton(textarea, DEEPSEEK_HINTS);
 
   return {
     hasText: promptText.trim().length > 0,
     charCount: promptText.length,
     promptText,
     buttonLabel: isAiPrinting ? "Stop" : "Send",
-    isButtonDisabled: isButtonDisabled(sendBtn),
+    isButtonDisabled: isDsButtonDisabled(sendBtn),
     isAiPrinting,
   };
 }
@@ -119,14 +86,14 @@ export async function submitDeepSeekPrompt(
   const sendBtn =
     (await waitFor(
       () => {
-        const btn = getDeepSeekSendButton();
-        return btn && !isButtonDisabled(btn) ? btn : null;
+        const btn = getSendButton(textarea, DEEPSEEK_HINTS);
+        return btn && !isDsButtonDisabled(btn) ? btn : null;
       },
       1500,
       50
-    )) || getDeepSeekSendButton();
+    )) || getSendButton(textarea, DEEPSEEK_HINTS);
 
-  if (sendBtn && !isButtonDisabled(sendBtn)) {
+  if (sendBtn && !isDsButtonDisabled(sendBtn)) {
     sendBtn.click();
     await sleep(150);
     if (readComposerText(textarea).trim().length === 0) return true;

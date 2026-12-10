@@ -25,6 +25,19 @@ describe("DeepSeek SSE & Request Parser", () => {
     expect(extractDeepSeekTextFromSse(sse)).toBe("Final output");
   });
 
+  it("skips THINK deltas streamed with relative -1 fragment index", () => {
+    const sse = [
+      'data: {"v":{"response":{"fragments":[{"id":2,"type":"THINK","content":"The"}]}}}',
+      'data: {"p":"response/fragments/-1/content","o":"APPEND","v":" user"}',
+      'data: {"v":" thinks"}',
+      'data: {"p":"response/fragments","v":[{"id":2,"type":"THINK","content":"The user thinks"},{"id":3,"type":"RESPONSE","content":"Hi"}]}',
+      'data: {"p":"response/fragments/-1/content","o":"APPEND","v":"!"}',
+      'data: {"v":" How can I help?"}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(extractDeepSeekTextFromSse(sse)).toBe("Hi! How can I help?");
+  });
+
   it("parses user prompt from DeepSeek request payload", () => {
     const turns = parseDeepSeekRequestTurns({ prompt: "run ls" });
     expect(turns).toHaveLength(1);

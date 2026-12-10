@@ -1,20 +1,34 @@
 import type { ExtractedTurn } from "../../types";
 
-function isResponseContentPath(path: string, fragmentTypes: Map<string, string>): boolean {
+function isResponseContentPath(
+  path: string,
+  fragmentTypes: Map<string, string>,
+  lastFragmentIndex: number
+): boolean {
   if (!path) return false;
   if (path === "response/content" || path === "/response/content") return true;
   const fragMatch = path.match(/^\/?response\/fragments\/(-?\d+)\/content$/);
-  if (fragMatch?.[1]) {
-    const fType = fragmentTypes.get(fragMatch[1]);
-    return fType !== "THINK";
+  const raw = fragMatch?.[1];
+  if (raw === undefined) return false;
+  let idx = Number.parseInt(raw, 10);
+  if (!Number.isFinite(idx)) return false;
+  if (idx < 0) {
+    // DeepSeek streams deltas with a *relative* fragment index: -1 is the last
+    // fragment (-2 the one before it, ...). Resolve it against the last known
+    // fragment position so THINK deltas are skipped. Before any fragments
+    // snapshot has been seen we cannot know the type, so treat as content.
+    if (lastFragmentIndex < 0) return true;
+    idx = lastFragmentIndex + idx + 1;
   }
-  return false;
+  const fType = fragmentTypes.get(String(idx));
+  return fType !== "THINK";
 }
 
 export function extractDeepSeekTextFromSse(raw: string): string {
   if (!raw) return "";
 
   let currentPath = "";
+  let lastFragmentIndex = -1;
   const fragmentTypes = new Map<string, string>();
   const chunks: string[] = [];
 
@@ -51,6 +65,7 @@ export function extractDeepSeekTextFromSse(raw: string): string {
       (currentPath === "response/fragments" || currentPath === "/response/fragments") &&
       Array.isArray(obj.v)
     ) {
+      lastFragmentIndex = obj.v.length - 1;
       obj.v.forEach((frag, idx) => {
         if (frag && typeof frag === "object") {
           const f = frag as Record<string, unknown>;
@@ -69,6 +84,7 @@ export function extractDeepSeekTextFromSse(raw: string): string {
       const vObj = obj.v as Record<string, unknown>;
       const resp = vObj.response as Record<string, unknown> | undefined;
       if (resp && Array.isArray(resp.fragments)) {
+        lastFragmentIndex = resp.fragments.length - 1;
         resp.fragments.forEach((frag, idx) => {
           if (frag && typeof frag === "object") {
             const f = frag as Record<string, unknown>;
@@ -86,7 +102,7 @@ export function extractDeepSeekTextFromSse(raw: string): string {
 
     if (typeof obj.v === "string") {
       const pathToCheck = typeof obj.p === "string" ? obj.p : currentPath;
-      if (isResponseContentPath(pathToCheck, fragmentTypes)) {
+      if (isResponseContentPath(pathToCheck, fragmentTypes, lastFragmentIndex)) {
         const op = typeof obj.o === "string" ? obj.o.toUpperCase() : "APPEND";
         if (op === "SET" && chunks.length > 0 && typeof obj.p === "string") {
           chunks.length = 0;

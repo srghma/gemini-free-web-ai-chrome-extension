@@ -60,6 +60,10 @@ import type { ProviderId } from "./types";
     ) {
       return { provider: "deepseek", model: "deepseek-chat" };
     }
+    if ((host === "kimi.com" || host.endsWith(".kimi.com")) && /ChatService\/Chat/i.test(url)) {
+      return { provider: "kimi", model: "kimi" };
+    }
+
     return null;
   };
 
@@ -243,15 +247,37 @@ import type { ProviderId } from "./types";
 
     void (async () => {
       const reader = spyStream.getReader();
+      const isKimi = matched.provider === "kimi";
       const decoder = new TextDecoder();
       let fullResponse = "";
+      const byteChunks: Uint8Array[] = [];
+      const encodeBase64 = (bytes: Uint8Array): string => {
+        let bin = "";
+        const CH = 0x8000;
+        for (let i = 0; i < bytes.length; i += CH) {
+          bin += String.fromCharCode(...bytes.subarray(i, i + CH));
+        }
+        return btoa(bin);
+      };
       try {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          const chunk = decoder.decode(value, { stream: true });
-          if (chunk) {
-            fullResponse += chunk;
+          if (isKimi) {
+            if (value) byteChunks.push(value);
+            const total = byteChunks.reduce((n, c) => n + c.length, 0);
+            const merged = new Uint8Array(total);
+            let off = 0;
+            for (const c of byteChunks) {
+              merged.set(c, off);
+              off += c.length;
+            }
+            fullResponse = encodeBase64(merged);
+          } else {
+            const chunk = decoder.decode(value, { stream: true });
+            if (chunk) fullResponse += chunk;
+          }
+          if (fullResponse) {
             debugState.lastResponseLength = fullResponse.length;
             debugState.lastResponseTail = fullResponse.slice(-400);
             dispatch("bridge_generation_chunk", {
@@ -262,8 +288,10 @@ import type { ProviderId } from "./types";
             });
           }
         }
-        const tail = decoder.decode();
-        if (tail) fullResponse += tail;
+        if (!isKimi) {
+          const tail = decoder.decode();
+          if (tail) fullResponse += tail;
+        }
         debugState.lastResponseLength = fullResponse.length;
         debugState.lastResponseTail = fullResponse.slice(-400);
         dispatch("bridge_generation_end", {

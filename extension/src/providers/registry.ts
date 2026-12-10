@@ -1,6 +1,7 @@
 import { aiStudioProvider } from "./aistudio";
 import { chatGptProvider } from "./chatgpt";
 import { deepSeekProvider } from "./deepseek";
+import { kimiProvider } from "./kimi";
 import type { ChatProvider } from "./types";
 
 export function detectProvider(hostname = location.hostname): ChatProvider {
@@ -10,6 +11,14 @@ export function detectProvider(hostname = location.hostname): ChatProvider {
   }
   if (host === "deepseek.com" || host.endsWith(".deepseek.com")) {
     return deepSeekProvider;
+  }
+  if (
+    host === "kimi.com" ||
+    host.endsWith(".kimi.com") ||
+    host === "www.kimi.ai" ||
+    host.endsWith(".kimi.ai")
+  ) {
+    return kimiProvider;
   }
   return aiStudioProvider;
 }
