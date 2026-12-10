@@ -2,11 +2,7 @@
   const DEFAULTS = {
     systemInstructionIndex: null,
     defaultThinkingLevel: "",
-    autoScroll: false,
   };
-
-  const AUTOSCROLL_WRAPPER_ID = "aistudio-ext-autoscroll-wrapper";
-  const AUTOSCROLL_CHECKBOX_ID = "aistudio-ext-autoscroll-checkbox";
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -74,84 +70,6 @@
     new Promise((resolve) => {
       chrome.storage.local.get(DEFAULTS, (res) => resolve(res));
     });
-
-  // --- Auto-scroll & Header Checkbox ---
-  let autoScrollEnabled = false;
-
-  const scrollToBottom = () => {
-    if (!autoScrollEnabled) return;
-    const containers = [
-      document.querySelector("ms-autoscroll-container"),
-      document.querySelector(".chat-view-container"),
-      document.querySelector(".chat-container"),
-    ].filter(Boolean);
-
-    for (const el of containers) {
-      if (el.scrollHeight > el.clientHeight) {
-        el.scrollTop = el.scrollHeight;
-      }
-    }
-  };
-
-  const syncHeaderCheckbox = () => {
-    const cb = document.getElementById(AUTOSCROLL_CHECKBOX_ID);
-    if (cb) {
-      cb.checked = autoScrollEnabled;
-    }
-  };
-
-  const ensureHeaderCheckbox = () => {
-    const toolbarRight =
-      document.querySelector("ms-header .toolbar-right") ||
-      document.querySelector("ms-header") ||
-      document.querySelector("ms-playground-toolbar");
-    if (!toolbarRight) return;
-
-    let wrapper = document.getElementById(AUTOSCROLL_WRAPPER_ID);
-    if (!wrapper) {
-      wrapper = document.createElement("label");
-      wrapper.id = AUTOSCROLL_WRAPPER_ID;
-      wrapper.style.cssText =
-        "display:inline-flex;align-items:center;gap:5px;margin-right:8px;padding:3px 8px;border-radius:8px;border:1px solid rgba(128,128,128,0.35);font-size:12px;font-family:inherit;font-weight:500;cursor:pointer;user-select:none;color:inherit;";
-      wrapper.title = "Automatically scroll chat to bottom every 5 seconds";
-
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.id = AUTOSCROLL_CHECKBOX_ID;
-      checkbox.style.cssText = "margin:0;cursor:pointer;accent-color:currentColor;";
-      checkbox.checked = autoScrollEnabled;
-
-      checkbox.addEventListener("change", () => {
-        autoScrollEnabled = checkbox.checked;
-        chrome.storage.local.set({ autoScroll: autoScrollEnabled });
-        if (autoScrollEnabled) scrollToBottom();
-      });
-
-      const labelText = document.createElement("span");
-      labelText.textContent = "AutoScroll";
-
-      wrapper.appendChild(checkbox);
-      wrapper.appendChild(labelText);
-      toolbarRight.prepend(wrapper);
-    } else {
-      syncHeaderCheckbox();
-    }
-  };
-
-  chrome.storage.local.get(DEFAULTS, (res) => {
-    autoScrollEnabled = Boolean(res.autoScroll);
-    ensureHeaderCheckbox();
-    if (autoScrollEnabled) scrollToBottom();
-  });
-
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "local" || !changes.autoScroll) return;
-    autoScrollEnabled = Boolean(changes.autoScroll.newValue);
-    syncHeaderCheckbox();
-    if (autoScrollEnabled) scrollToBottom();
-  });
-
-  setInterval(scrollToBottom, 5000);
 
   // --- Run Settings Automation on /prompts/new_chat ---
   const ensureRunSettingsOpen = async (errors) => {
@@ -341,9 +259,7 @@
 
   // Detect entering /prompts/new_chat (initial load and Angular SPA transitions)
   let wasOnNewChat = false;
-  const checkRouteAndHeader = () => {
-    ensureHeaderCheckbox();
-
+  const checkRoute = () => {
     const isNewChat = location.pathname === "/prompts/new_chat";
     if (isNewChat && !wasOnNewChat) {
       wasOnNewChat = true;
@@ -353,12 +269,7 @@
     }
   };
 
-  const observer = new MutationObserver(() => {
-    ensureHeaderCheckbox();
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
-
-  window.addEventListener("popstate", checkRouteAndHeader);
-  setInterval(checkRouteAndHeader, 400);
-  checkRouteAndHeader();
+  window.addEventListener("popstate", checkRoute);
+  setInterval(checkRoute, 400);
+  checkRoute();
 })();

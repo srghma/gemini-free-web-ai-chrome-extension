@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
   extractCandidatesFromClosureResponse,
   extractTextFromClosureResponse,
-} from "../src/dom/networkParser";
+} from "../src/providers/aistudio/networkParser";
 
 describe("Closure RPC Response Decoder", () => {
   it("extracts text fragments from streaming closure response", () => {

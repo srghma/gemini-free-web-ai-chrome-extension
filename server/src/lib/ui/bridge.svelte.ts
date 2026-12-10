@@ -8,6 +8,30 @@ import type {
 } from "../../../../shared/types";
 import { parseMarkdownFiles } from "../../../../shared/mdExtractor";
 
+const SELECTED_TAB_STORAGE_KEY = "gemini_bridge_selected_tab_v1";
+
+function loadPreferredTabId(): string {
+  if (typeof localStorage === "undefined") return "";
+  try {
+    return localStorage.getItem(SELECTED_TAB_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function savePreferredTabId(tabId: string): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    if (tabId) {
+      localStorage.setItem(SELECTED_TAB_STORAGE_KEY, tabId);
+    } else {
+      localStorage.removeItem(SELECTED_TAB_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface ExtractModalState {
   open: boolean;
   tabId: string;
@@ -25,9 +49,12 @@ class BridgeUiStore {
   tasksFailed = $state(0);
   queueDepth = $state(0);
   currentTask = $state<ActiveTaskDto | null>(null);
+  homeDir = $state("");
+
   tabs = $state<TabSessionDto[]>([]);
   logs = $state<LogEntryDto[]>([]);
-  selectedTabId = $state<string>("");
+  selectedTabId = $state<string>(loadPreferredTabId());
+  private preferredTabId = loadPreferredTabId();
   dirSuggestions = $state<string[]>([]);
   cwdError = $state<string>("");
   codeResults = $state<Record<string, CodeBlockResultDto>>({});
@@ -55,10 +82,7 @@ class BridgeUiStore {
   connect(): void {
     if (typeof window === "undefined" || this.socket) return;
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl =
-      window.location.port === "5173"
-        ? "ws://127.0.0.1:8765/ui"
-        : `${proto}//${window.location.host}/ui`;
+    const wsUrl = `${proto}//${window.location.host}/ui`;
 
     const ws = new WebSocket(wsUrl);
     this.socket = ws;
@@ -111,11 +135,13 @@ class BridgeUiStore {
       this.tasksFailed = snap.tasksFailed;
       this.queueDepth = snap.queueDepth;
       this.currentTask = snap.currentTask;
+      this.homeDir = snap.homeDir ?? "";
+
       this.tabs = snap.tabs;
       this.logs = snap.logs;
-      if (!this.selectedTabId && snap.tabs[0]) {
-        this.selectedTabId = snap.tabs[0].tabId;
-      } else if (this.selectedTabId && !snap.tabs.some((t) => t.tabId === this.selectedTabId)) {
+      if (this.preferredTabId && snap.tabs.some((t) => t.tabId === this.preferredTabId)) {
+        this.selectedTabId = this.preferredTabId;
+      } else if (!this.selectedTabId || !snap.tabs.some((t) => t.tabId === this.selectedTabId)) {
         this.selectedTabId = snap.tabs[0]?.tabId ?? "";
       }
       return;
@@ -184,6 +210,8 @@ class BridgeUiStore {
 
   selectTab(tabId: string): void {
     this.selectedTabId = tabId;
+    this.preferredTabId = tabId;
+    savePreferredTabId(tabId);
     this.cwdError = "";
     this.dirSuggestions = [];
   }
@@ -285,6 +313,15 @@ class BridgeUiStore {
 
   selectVariant(tabId: string, variantIndex: number): void {
     this.send("ui_select_variant", { tabId, variantIndex });
+  }
+
+  sendExecutionResults(tabId: string, results: CodeBlockResultDto[]): void {
+    const composite = results
+      .map((res) => (res.formattedReply ?? "").trim())
+      .filter(Boolean)
+      .join("\n\n");
+    if (!composite) return;
+    this.submitPrompt(tabId, composite);
   }
 
   submitPrompt(tabId: string, text: string): void {

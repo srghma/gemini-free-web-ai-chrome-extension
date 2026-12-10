@@ -4,20 +4,28 @@
 	interface Props {
 		tabId: string;
 		cwd: string;
+		homeDir?: string;
 		suggestions: string[];
 		error: string;
 		onRequestDirs: (tabId: string, partial: string) => void;
 		onApplyCwd: (tabId: string, cwd: string) => void;
 	}
 
-	let { tabId, cwd, suggestions, error, onRequestDirs, onApplyCwd }: Props = $props();
+	let { tabId, cwd, homeDir = '', suggestions, error, onRequestDirs, onApplyCwd }: Props = $props();
+
+	function formatTilde(p: string): string {
+		if (!homeDir) return p;
+		if (p === homeDir) return '~';
+		if (p.startsWith(`${homeDir}/`)) return `~/${p.slice(homeDir.length + 1)}`;
+		return p;
+	}
 
 	let draft = $state('');
 	let focused = $state(false);
 	let activeIdx = $state(-1);
 
 	$effect(() => {
-		draft = cwd;
+		draft = formatTilde(cwd);
 		activeIdx = -1;
 	});
 
@@ -29,7 +37,7 @@
 	}
 
 	function pickSuggestion(item: string) {
-		draft = item;
+		draft = formatTilde(item);
 		activeIdx = -1;
 		onRequestDirs(tabId, item);
 	}
@@ -67,7 +75,7 @@
 	}
 </script>
 
-<div class="relative border-b border-zinc-800/80 bg-zinc-900/50 px-4 py-2">
+<div class="relative border-b border-zinc-800/80 bg-zinc-900/50 px-3 py-1">
 	<div class="flex items-center gap-2">
 		<span class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
 			<FolderOpen class="h-3.5 w-3.5 text-amber-400" />
@@ -109,7 +117,7 @@
 								? 'bg-indigo-600/30 text-indigo-100'
 								: 'text-zinc-300 hover:bg-zinc-800/80'}"
 						>
-							<span class="truncate">{item}</span>
+							<span class="truncate">{formatTilde(item)}</span>
 							<span class="text-[10px] text-zinc-500">Tab</span>
 						</button>
 					{/each}

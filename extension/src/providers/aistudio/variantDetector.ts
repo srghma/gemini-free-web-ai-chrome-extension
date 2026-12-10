@@ -1,4 +1,4 @@
-import type { PreferenceOption, PreferenceVoteData } from "../types";
+import type { PreferenceOption, PreferenceVoteData } from "../../types";
 import { sleep, waitFor } from "./angular";
 
 export const detectPreferenceVote = (): PreferenceVoteData | null => {

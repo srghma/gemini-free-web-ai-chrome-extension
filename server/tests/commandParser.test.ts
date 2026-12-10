@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { extractCommandsFromText, extractCommandsFromTurn } from "../../shared/commandParser";
+import {
+  extractCommandsFromText,
+  extractCommandsFromTurn,
+  getCommandParseOptions,
+} from "../../shared/commandParser";
 
 describe("Shared Command Parser", () => {
   it("parses EXECUTE with default 1h timeout and language from fence", () => {
@@ -54,5 +58,27 @@ describe("Shared Command Parser", () => {
     expect(cmds[0]?.lang).toBe("bash");
     expect(cmds[1]?.lang).toBe("python");
     expect(cmds[1]?.timeout).toBe("5m");
+  });
+
+  it("defaults untagged EXECUTE fences to python for all providers unless disabled", () => {
+    const text = 'EXECUTE\n\n```\nprint("hi")\n```';
+    for (const provider of [undefined, "deepseek", "aistudio", "chatgpt"]) {
+      const cmds = extractCommandsFromText(text, getCommandParseOptions(provider));
+      expect(cmds).toHaveLength(1);
+      expect(cmds[0]?.lang).toBe("python");
+    }
+
+    expect(extractCommandsFromText(text)).toHaveLength(1);
+    expect(extractCommandsFromText(text, { allowEmptyLangExecute: false })).toHaveLength(0);
+
+    const turn = {
+      id: "t2",
+      type: "ai_chat" as const,
+      status: "completed" as const,
+      chatContent: "EXECUTE",
+      codeBlocks: [{ language: "", code: 'print("hi")' }],
+    };
+    expect(extractCommandsFromTurn(turn, getCommandParseOptions("aistudio"))).toHaveLength(1);
+    expect(extractCommandsFromTurn(turn, { allowEmptyLangExecute: false })).toHaveLength(0);
   });
 });

@@ -39,6 +39,7 @@ export interface ParsedCommand {
 
 export interface TabSessionDto {
   tabId: string;
+  provider?: string;
   title: string;
   isPrinting: boolean;
   buttonLabel: string;
@@ -72,6 +73,8 @@ export interface UiStateSnapshot {
   tasksFailed: number;
   queueDepth: number;
   currentTask: ActiveTaskDto | null;
+  homeDir?: string;
+
   tabs: TabSessionDto[];
   logs: LogEntryDto[];
 }
@@ -87,6 +90,7 @@ export interface CodeBlockResultDto {
   output: string;
   lang: string;
   path: string;
+  formattedReply?: string;
 }
 
 export interface PlannedWriteItem {

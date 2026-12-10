@@ -1,3 +1,4 @@
+import * as os from "node:os";
 import type {
   ExtractedTurn,
   LogEntryDto,
@@ -33,6 +34,7 @@ export function getOrCreateTab(tabId: string): TabSession {
     const settings = loadSettings();
     session = {
       tabId,
+      provider: "aistudio",
       title: "Chat",
       isPrinting: false,
       buttonLabel: "Run",
@@ -56,7 +58,7 @@ export function extractFencedCodeBlocks(text: string): ExtractedTurn["codeBlocks
   const blocks: ExtractedTurn["codeBlocks"] = [];
   const pattern = /```([a-zA-Z0-9_-]+)?\s*\r?\n([\s\S]*?)\r?\n```/g;
   for (const match of text.matchAll(pattern)) {
-    const language = (match[1] ?? "bash").toLowerCase();
+    const language = (match[1] ?? "").toLowerCase();
     const code = (match[2] ?? "").trim();
     if (code) blocks.push({ language, code });
   }
@@ -104,6 +106,7 @@ export function mergeTabTurns(session: TabSession, rawTurns: ExtractedTurn[]): v
 export function toTabDto(session: TabSession): TabSessionDto {
   return {
     tabId: session.tabId,
+    provider: session.provider,
     title: session.title,
     isPrinting: session.isPrinting,
     buttonLabel: session.buttonLabel,
@@ -123,6 +126,8 @@ export function toUiSnapshot(queueDepth: number): UiStateSnapshot {
     tasksFailed: bridgeState.tasksFailed,
     queueDepth,
     currentTask: bridgeState.currentTask,
+    homeDir: os.homedir(),
+
     tabs: Array.from(bridgeState.tabs.values()).map(toTabDto),
     logs: bridgeState.logs,
   };

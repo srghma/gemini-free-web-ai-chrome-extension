@@ -1,3 +1,4 @@
+import type { ChatProvider } from "../providers/types";
 import type { BridgeConnectionStatus } from "../types";
 
 const ensureBadgeButton = (
@@ -65,7 +66,7 @@ export class StatusBadgeManager {
   private isUserDisabled = false;
   private onToggleCallback: ((enabled: boolean) => void) | null = null;
 
-  constructor() {
+  constructor(private provider?: ChatProvider) {
     if (typeof document !== "undefined") {
       const startObserver = (): void => {
         this.render();
@@ -128,19 +129,26 @@ export class StatusBadgeManager {
   public render(): void {
     if (typeof document === "undefined") return;
 
-    const container =
-      document.querySelector("ms-header .toolbar-right") ||
-      document.querySelector("ms-header") ||
-      document.querySelector("ms-playground-toolbar");
+    const mount = this.provider?.getHeaderMount() ?? null;
+    const fallbackContainer =
+      document.querySelector<HTMLElement>("ms-header .toolbar-right") ||
+      document.querySelector<HTMLElement>("ms-header") ||
+      document.querySelector<HTMLElement>("ms-playground-toolbar") ||
+      document.body;
 
+    const container = mount?.container ?? fallbackContainer;
+    const isFloating =
+      mount?.floating ?? !document.querySelector("ms-header, ms-playground-toolbar");
     if (!container) return;
 
     let badge = document.getElementById("gemini-bridge-status");
     if (!badge) {
       badge = document.createElement("div");
       badge.id = "gemini-bridge-status";
-      badge.style.cssText =
-        "display:inline-flex;align-items:center;gap:6px;padding:3px 8px;margin-right:8px;border-radius:12px;font-size:11px;font-family:monospace;font-weight:600;user-select:none;flex-shrink:0;";
+      const floatingCss = isFloating
+        ? "position:fixed;top:10px;right:14px;z-index:2147483647;backdrop-filter:blur(8px);"
+        : "margin-right:8px;";
+      badge.style.cssText = `display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:12px;font-size:11px;font-family:monospace;font-weight:600;user-select:none;flex-shrink:0;${floatingCss}`;
       container.prepend(badge);
     }
 

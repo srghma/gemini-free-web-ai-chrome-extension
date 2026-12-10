@@ -6,6 +6,7 @@
 		Play,
 		Pause,
 		ScrollText,
+		Settings,
 		Wifi,
 		WifiOff,
 		XCircle,
@@ -17,6 +18,7 @@
 		connected: boolean;
 		tabs: TabSessionDto[];
 		selectedTab: TabSessionDto | null;
+		homeDir?: string;
 		tasksCompleted: number;
 		tasksFailed: number;
 		queueDepth: number;
@@ -26,12 +28,14 @@
 		onToggleAutoExec: (tabId: string, enabled: boolean) => void;
 		onExportTab: (tabId: string) => void;
 		onToggleLogs: () => void;
+		onOpenSettings: () => void;
 	}
 
 	let {
 		connected,
 		tabs,
 		selectedTab,
+		homeDir = '',
 		tasksCompleted,
 		tasksFailed,
 		queueDepth,
@@ -40,12 +44,13 @@
 		onSelectTab,
 		onToggleAutoExec,
 		onExportTab,
-		onToggleLogs
+		onToggleLogs,
+		onOpenSettings
 	}: Props = $props();
 </script>
 
 <header
-	class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 bg-zinc-950/95 px-4 py-2.5"
+	class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/95 px-3 py-1.5"
 >
 	<div class="flex flex-wrap items-center gap-3">
 		<div class="flex items-center gap-2">
@@ -83,13 +88,21 @@
 								? 'bg-purple-400'
 								: 'bg-emerald-400'}"
 					></span>
-					<span class="max-w-36 truncate">{tab.title}</span>
-					<span class="font-mono text-[10px] text-zinc-500">{tab.tabId}</span>
+					<span class="rounded bg-zinc-800 px-1 font-mono text-[9px] text-zinc-300 uppercase">
+						{tab.provider === 'deepseek' ? 'DS' : tab.provider === 'chatgpt' ? 'CG' : 'AI'}
+					</span>
+					<span class="max-w-32 truncate">{tab.title}</span>
+					<span class="font-mono text-[10px] text-zinc-400">{tab.turns.length}t</span>
+					<span class="hidden max-w-36 truncate font-mono text-[10px] text-zinc-500 xl:inline">
+						{homeDir && tab.cwd.startsWith(homeDir)
+							? `~${tab.cwd.slice(homeDir.length) || ''}`
+							: tab.cwd}
+					</span>
 				</button>
 			{/each}
 			{#if tabs.length === 0}
 				<span class="text-xs text-zinc-500 italic">
-					Waiting for Chrome tab on ws://127.0.0.1:8765
+					Waiting for Chrome tab on ws://localhost:5173/ws
 				</span>
 			{/if}
 		</nav>
@@ -155,6 +168,15 @@
 				: 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'}"
 		>
 			<ScrollText class="h-3.5 w-3.5" /> Logs
+		</button>
+
+		<button
+			type="button"
+			onclick={onOpenSettings}
+			class="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-800"
+			title="Configure Bridge settings"
+		>
+			<Settings class="h-3.5 w-3.5" /> Settings
 		</button>
 	</div>
 </header>

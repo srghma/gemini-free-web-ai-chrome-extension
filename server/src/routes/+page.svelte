@@ -6,11 +6,15 @@
 	import PreferenceVoteCard from '../lib/components/PreferenceVoteCard.svelte';
 	import PromptComposer from '../lib/components/PromptComposer.svelte';
 	import PwdBar from '../lib/components/PwdBar.svelte';
+	import SettingsModal from '../lib/components/SettingsModal.svelte';
+
 	import TopBar from '../lib/components/TopBar.svelte';
 	import TurnCard from '../lib/components/TurnCard.svelte';
 	import { bridge } from '../lib/ui/bridge.svelte';
 
 	let logsOpen = $state(false);
+	let settingsOpen = $state(false);
+
 	let followBottom = $state(true);
 	let chatContainer = $state<HTMLElement | null>(null);
 
@@ -50,6 +54,7 @@
 		connected={bridge.connected}
 		tabs={bridge.tabs}
 		selectedTab={bridge.selectedTab}
+		homeDir={bridge.homeDir}
 		tasksCompleted={bridge.tasksCompleted}
 		tasksFailed={bridge.tasksFailed}
 		queueDepth={bridge.queueDepth}
@@ -59,12 +64,15 @@
 		onToggleAutoExec={(id, enabled) => bridge.setAutoExecute(id, enabled)}
 		onExportTab={(id) => bridge.exportTab(id)}
 		onToggleLogs={() => (logsOpen = !logsOpen)}
+		onOpenSettings={() => (settingsOpen = true)}
+
 	/>
 
 	{#if bridge.selectedTab}
 		<PwdBar
 			tabId={bridge.selectedTab.tabId}
 			cwd={bridge.selectedTab.cwd}
+			homeDir={bridge.homeDir}
 			suggestions={bridge.dirSuggestions}
 			error={bridge.cwdError}
 			onRequestDirs={(id, partial) => bridge.listDirs(id, partial)}
@@ -77,22 +85,23 @@
 			<main
 				bind:this={chatContainer}
 				onscroll={handleScroll}
-				class="flex-1 overflow-y-auto px-4 py-5"
+				class="flex-1 overflow-y-auto px-3 py-2"
 			>
 				{#if !bridge.selectedTab}
 					<div
 						class="mx-auto mt-20 max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6 text-center"
 					>
-						<p class="text-sm font-medium text-zinc-200">No Chrome AI Studio tab connected</p>
+						<p class="text-sm font-medium text-zinc-200">No Chrome AI chat tab connected</p>
 						<p class="mt-1 text-xs text-zinc-500">
-							Open aistudio.google.com with the extension loaded to start streaming turns.
+							Open aistudio.google.com, chatgpt.com, or chat.deepseek.com with the extension loaded.
 						</p>
 					</div>
 				{:else}
-					<div class="mx-auto max-w-4xl space-y-4">
+					<div class="mx-auto max-w-5xl space-y-2">
 						{#each bridge.selectedTab.turns as turn (turn.id)}
 							<TurnCard
 								tabId={bridge.selectedTab.tabId}
+								provider={bridge.selectedTab.provider}
 								{turn}
 								autoExecute={bridge.selectedTab.autoExecute}
 								runningBlocks={bridge.runningBlocks}
@@ -103,6 +112,8 @@
 									bridge.writeBlock(bridge.selectedTab!.tabId, bId, path, code)}
 								onExtractMessage={(tId, raw) => bridge.openExtractModal(tId, raw)}
 								onRunTurnCommands={(tId, turnId) => bridge.runTurnCommands(tId, turnId)}
+								onSendResult={(tId, res) => bridge.sendExecutionResults(tId, [res])}
+								onSendBatchResults={(tId, results) => bridge.sendExecutionResults(tId, results)}
 							/>
 						{/each}
 
@@ -144,6 +155,13 @@
 			/>
 		{/if}
 	</div>
+
+	<SettingsModal
+		open={settingsOpen}
+		selectedTab={bridge.selectedTab}
+		onClose={() => (settingsOpen = false)}
+		onToggleAutoExec={(id, enabled) => bridge.setAutoExecute(id, enabled)}
+	/>
 
 	<ExtractModal
 		modal={bridge.extractModal}

@@ -1,5 +1,6 @@
-import { CONFIG } from "../config";
-import type { PromptBoxStatus } from "../types";
+import { CONFIG } from "../../config";
+import type { PromptBoxStatus } from "../../types";
+import { waitForReadyToSubmit } from "../../utils/dom";
 import { setAngularValue, sleep, waitFor } from "./angular";
 
 const PROMPT_TEXTAREA_SELECTORS =
@@ -28,7 +29,6 @@ export const getSubmitButton = (): HTMLButtonElement | null => {
   const promptBox = document.querySelector<HTMLElement>("ms-prompt-box");
   if (!promptBox) return null;
 
-  // Search inside ms-prompt-box, strictly excluding paid-api-key and dialog buttons
   const candidates = Array.from(
     promptBox.querySelectorAll<HTMLButtonElement>(
       "button.run-button, button.ctrl-enter-submits, button.ms-button-primary"
@@ -70,88 +70,13 @@ export const isRunButtonLoading = (btn?: HTMLButtonElement | null): boolean => {
   return hasStop || hasSpinner;
 };
 
-export const isPromptBoxReadyForSubmission = (): boolean => {
-  const textarea = getPromptTextarea();
-  if (!textarea || textarea.value.trim().length > 0) return false;
-
-  const btn = getSubmitButton();
-  if (!btn || isRunButtonLoading(btn)) return false;
-
-  return true;
-};
-
-export const waitForReadyToSubmit = (
-  minQuietMs = CONFIG.turnSettledMs,
-  maxWaitMs = 30000,
-  onProgress?: (msg: string) => void
-): Promise<boolean> =>
-  new Promise((resolve) => {
-    closeAnyPaidApiKeyDialog();
-    let lastMutation = Date.now();
-    const start = Date.now();
-
-    const observer = new MutationObserver((mutations) => {
-      const isExternal = mutations.some((m) => {
-        const target = m.target as HTMLElement | null;
-        return !(target?.closest ? target : target?.parentElement)?.closest(
-          "#gemini-bridge-status"
-        );
-      });
-      if (isExternal) {
-        lastMutation = Date.now();
-      }
-    });
-
-    // Observe child additions, class/disabled attributes, and characterData (typewriter text streaming)
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ["class", "disabled", "aria-disabled"],
-    });
-
-    const interval = setInterval(() => {
-      closeAnyPaidApiKeyDialog();
-      const now = Date.now();
-      const quiet = now - lastMutation >= minQuietMs;
-      const ready = isPromptBoxReadyForSubmission();
-
-      if (quiet && ready) {
-        clearInterval(interval);
-        observer.disconnect();
-        resolve(true);
-        return;
-      }
-
-      if (now - start >= maxWaitMs) {
-        clearInterval(interval);
-        observer.disconnect();
-        console.warn("[Bridge] waitForReadyToSubmit timeout exceeded", { quiet, ready });
-        resolve(false);
-        return;
-      }
-
-      if (!quiet) {
-        onProgress?.("Waiting for AI animation / rendering to settle...");
-      } else if (!ready) {
-        const textarea = getPromptTextarea();
-        if (textarea && textarea.value.trim().length > 0) {
-          onProgress?.("Waiting for textarea to clear...");
-        } else {
-          onProgress?.("Waiting for Run button to become idle...");
-        }
-      }
-    }, 100);
-  });
-
-export const getPromptBoxStatus = (): PromptBoxStatus => {
+export const getPromptBoxStatus = (isNetworkStreaming = false): PromptBoxStatus => {
   const textarea = getPromptTextarea();
   const runBtn = getSubmitButton();
 
   const labelEl = runBtn?.querySelector<HTMLElement>(".run-button-label");
   const rawLabel = (labelEl?.textContent || runBtn?.textContent || "").trim();
-  const isAiPrinting = isRunButtonLoading(runBtn);
+  const isAiPrinting = isNetworkStreaming || isRunButtonLoading(runBtn);
   const promptText = textarea?.value ?? "";
   const charCount = promptText.length;
   const isButtonDisabled =
@@ -169,14 +94,27 @@ export const getPromptBoxStatus = (): PromptBoxStatus => {
 
 export const submitPrompt = async (
   text: string,
+  isNetworkStreaming: () => boolean,
   onProgress?: (msg: string) => void,
   timeoutMs = 30000
 ): Promise<boolean> => {
-  const isReady = await waitForReadyToSubmit(CONFIG.turnSettledMs, timeoutMs, onProgress);
+  const isReady = await waitForReadyToSubmit({
+    minQuietMs: CONFIG.turnSettledMs,
+    maxWaitMs: timeoutMs,
+    isNetworkStreaming,
+    isUiGenerating: () => isRunButtonLoading(),
+    isInputEmpty: () => {
+      const textarea = getPromptTextarea();
+      return !!textarea && textarea.value.trim().length === 0;
+    },
+    onBeforeCheck: () => {
+      closeAnyPaidApiKeyDialog();
+    },
+    onProgress,
+  });
+
   if (!isReady) {
-    console.warn(
-      "[Bridge] submitPrompt aborted: Prompt box was not ready (UI mutating, textarea non-empty, or button loading)"
-    );
+    console.warn("[Bridge] AI Studio submitPrompt aborted: prompt box was not ready");
     return false;
   }
 

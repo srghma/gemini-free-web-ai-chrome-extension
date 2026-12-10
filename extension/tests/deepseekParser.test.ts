@@ -1,0 +1,40 @@
+import { describe, expect, it } from "bun:test";
+import { cleanBannerLangToken } from "../src/providers/deepseek/index";
+import {
+  extractDeepSeekTextFromSse,
+  parseDeepSeekRequestTurns,
+} from "../src/providers/deepseek/networkParser";
+
+describe("DeepSeek SSE & Request Parser", () => {
+  it("extracts response/content and skips thinking_content", () => {
+    const sse = [
+      'data: {"p":"response/thinking_content","o":"APPEND","v":"hmm..."}',
+      'data: {"p":"response/content","o":"APPEND","v":"Hello "}',
+      'data: {"v":"DeepSeek!"}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(extractDeepSeekTextFromSse(sse)).toBe("Hello DeepSeek!");
+  });
+
+  it("extracts response fragments while ignoring THINK fragments", () => {
+    const sse = [
+      'data: {"p":"response/fragments","o":"APPEND","v":[{"id":1,"type":"THINK","content":"internal"},{"id":2,"type":"RESPONSE","content":"Final "}]}',
+      'data: {"p":"response/fragments/1/content","o":"APPEND","v":"output"}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(extractDeepSeekTextFromSse(sse)).toBe("Final output");
+  });
+
+  it("parses user prompt from DeepSeek request payload", () => {
+    const turns = parseDeepSeekRequestTurns({ prompt: "run ls" });
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.userContent).toBe("run ls");
+  });
+
+  it("strips concatenated UI button labels from code block banner tokens", () => {
+    expect(cleanBannerLangToken("pycopiardescargar")).toBe("py");
+    expect(cleanBannerLangToken("python copy download")).toBe("python");
+    expect(cleanBannerLangToken("copiardescargar")).toBe("");
+    expect(cleanBannerLangToken("text")).toBe("");
+  });
+});

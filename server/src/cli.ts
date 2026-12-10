@@ -7,7 +7,7 @@ import type { WsClientData } from "./lib/server/types";
 import { handleExtensionMessage, handleUiMessage } from "./lib/server/wsHandlers";
 
 const HOST = "127.0.0.1";
-const PORT = Number.parseInt(process.env.GEMINI_BRIDGE_PORT ?? "8765", 10);
+const PORT = Number.parseInt(process.env.GEMINI_BRIDGE_PORT ?? "5173", 10);
 const LOCK_FILE = "/tmp/gemini_bridge_daemon.lock";
 
 function acquireLock(): boolean {
@@ -93,7 +93,9 @@ const server = Bun.serve<WsClientData>({
 });
 
 addLog(
-  `Gemini Bridge running -> Web UI: http://${HOST}:${server.port} | Extension WS: ws://${HOST}:${server.port}`,
+  process.env.GEMINI_BRIDGE_DEV === "1"
+    ? `Backend WS daemon listening on ws://${HOST}:${server.port} (proxied at http://localhost:5173)`
+    : `Gemini Bridge running -> Web UI: http://localhost:${server.port} | Extension WS: ws://localhost:${server.port}/ws`,
   "info",
 );
 

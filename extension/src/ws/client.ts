@@ -1,8 +1,9 @@
 import { CONFIG } from "../config";
-import type { ExtractedTurn, PreferenceVoteData, PromptBoxStatus } from "../types";
+import type { ExtractedTurn, PreferenceVoteData, PromptBoxStatus, ProviderId } from "../types";
 import type { StatusBadgeManager } from "../ui/statusBadge";
 
 export interface InitialDataPayload {
+  title: string;
   turns: ExtractedTurn[];
   prompt: PromptBoxStatus;
   preferenceVote: PreferenceVoteData | null;
@@ -20,7 +21,8 @@ export class BridgeWebSocket {
 
   constructor(
     private statusBadge: StatusBadgeManager,
-    private tabId: string
+    private tabId: string,
+    private providerId: ProviderId = "aistudio"
   ) {
     this.connect();
   }
@@ -74,7 +76,8 @@ export class BridgeWebSocket {
       this.send({
         event: "tab_connected",
         tabId: this.tabId,
-        title: document.title.replace(" - Google AI Studio", "").trim() || "Chat Tab",
+        provider: this.providerId,
+        title: initData?.title || "Chat Tab",
         turns: initData?.turns ?? [],
         promptText: initData?.prompt.promptText ?? "",
         buttonLabel: initData?.prompt.buttonLabel ?? "Run",

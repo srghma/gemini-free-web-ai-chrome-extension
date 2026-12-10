@@ -15,6 +15,7 @@ export interface ExecutionResult {
 
 export interface TabSession {
   tabId: string;
+  provider: string;
   title: string;
   isPrinting: boolean;
   buttonLabel: string;

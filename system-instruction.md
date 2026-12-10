@@ -40,7 +40,8 @@ Do not use the function-calling API; use the text protocol below (similar to Cla
   - `remove_lines(path, from_line, to_line, expect_start=None, expect_end=None)`
   - `rm(path)`
   - `replace_between(path, start_anchor, end_anchor, new_text, inclusive=True)`
-  - `replace_text(path, old, new, count=1)` (`<=5` lines / `200` chars), `ensure_text(path, old, new, count=1)`
+  - `replace_text(path, old, new, count=1)` (will throw `old text is too large (>5 lines or >200 chars)` if text is too big, prefer using replacement by lines)
+  - `ensure_text(path, old, new, count=1)`
   - `replace_regex(path, pattern, repl, count=1)`, `insert_before(path, anchor, text)`, `insert_after(path, anchor, text)`
   - `write_new_file(path, content, skip_if_exists=False)`
 - Commands (strip ANSI, `tail=0` for full output):

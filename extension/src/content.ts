@@ -1,24 +1,103 @@
-import { buildExportJson } from "./dom/jsonExporter";
-import { extractCandidatesFromClosureResponse, parseTurnsFromRequest } from "./dom/networkParser";
-import { getPromptBoxStatus, submitPrompt } from "./dom/promptBox";
-import { clickVariantChoice, detectPreferenceVote } from "./dom/variantDetector";
-import type { ExtractedTurn, PreferenceVoteData } from "./types";
+import { detectProvider } from "./providers/registry";
+import type {
+  BridgeGenerationChunkDetail,
+  BridgeGenerationEndDetail,
+  BridgeGenerationStartDetail,
+  ExtractedTurn,
+  PreferenceVoteData,
+} from "./types";
+import { AutoScrollManager } from "./ui/autoScroll";
 import { StatusBadgeManager } from "./ui/statusBadge";
 import { BridgeWebSocket } from "./ws/client";
 
 (() => {
-  const tabId = `tab_${Math.random().toString(36).substring(2, 7)}`;
-  const statusBadge = new StatusBadgeManager();
-  const wsClient = new BridgeWebSocket(statusBadge, tabId);
+  const provider = detectProvider();
+  const tabId = `${provider.id}_${Math.random().toString(36).substring(2, 7)}`;
+  const statusBadge = new StatusBadgeManager(provider);
+  const autoScroll = new AutoScrollManager(provider);
+  const wsClient = new BridgeWebSocket(statusBadge, tabId, provider.id);
 
-  let currentModel = "models/gemini-3.8-flash";
+  let currentModel: string = provider.id;
   let lastNetworkReqPayload: unknown = null;
   let turnsHistory: ExtractedTurn[] = [];
+  let isNetworkStreaming = false;
+  let lastChunkBroadcastAt = 0;
+  let lastHref = location.href;
+  let hydrationObserver: MutationObserver | null = null;
+  let hydrationTimeout: ReturnType<typeof setTimeout> | null = null;
+  let hydrationDebounce: ReturnType<typeof setTimeout> | null = null;
 
-  const createAiTurn = (text: string): ExtractedTurn => ({
+  const stopDomHydration = (): void => {
+    if (hydrationObserver) {
+      hydrationObserver.disconnect();
+      hydrationObserver = null;
+    }
+    if (hydrationTimeout) {
+      clearTimeout(hydrationTimeout);
+      hydrationTimeout = null;
+    }
+    if (hydrationDebounce) {
+      clearTimeout(hydrationDebounce);
+      hydrationDebounce = null;
+    }
+  };
+
+  const tryHydrateFromDom = (): boolean => {
+    if (isNetworkStreaming || turnsHistory.length > 0) {
+      stopDomHydration();
+      return false;
+    }
+    const domTurns = provider.extractDomTurns?.() ?? [];
+    if (domTurns.length === 0) return false;
+
+    turnsHistory = domTurns;
+    stopDomHydration();
+    sendChatUpdate({ isPrinting: false });
+    return true;
+  };
+
+  const startDomHydration = (): void => {
+    if (!provider.extractDomTurns) return;
+    if (tryHydrateFromDom()) return;
+    stopDomHydration();
+    if (!document.body) return;
+
+    hydrationObserver = new MutationObserver(() => {
+      if (hydrationDebounce) clearTimeout(hydrationDebounce);
+      hydrationDebounce = setTimeout(() => {
+        tryHydrateFromDom();
+      }, 250);
+    });
+    hydrationObserver.observe(document.body, { childList: true, subtree: true });
+    hydrationTimeout = setTimeout(stopDomHydration, 20000);
+  };
+
+  const handleRouteChange = (): void => {
+    if (location.href === lastHref) return;
+    const prevPath = new URL(lastHref).pathname;
+    const nextPath = location.pathname;
+    lastHref = location.href;
+
+    // If navigating from root "/" into a newly created chat while streaming/just-started, keep turnsHistory
+    const isNewChatTransition = prevPath === "/" && (isNetworkStreaming || turnsHistory.length > 0);
+    if (!isNewChatTransition && !isNetworkStreaming && prevPath !== nextPath) {
+      turnsHistory = [];
+      sendChatUpdate({ isPrinting: false });
+    }
+    startDomHydration();
+  };
+
+  window.addEventListener("popstate", handleRouteChange);
+  window.addEventListener("hashchange", handleRouteChange);
+  setInterval(handleRouteChange, 1000);
+
+  const createAiTurn = (
+    text: string,
+    status: "streaming" | "completed" = "completed"
+  ): ExtractedTurn => ({
     id: `net_turn_${turnsHistory.length}`,
     type: "ai_chat",
-    status: "completed",
+    status,
     chatContent: text,
     codeBlocks: [],
   });
@@ -26,17 +105,20 @@ import { BridgeWebSocket } from "./ws/client";
   const sendChatUpdate = (opts: {
     isPrinting: boolean;
     isStreaming?: boolean;
+    turns?: ExtractedTurn[];
     preferenceVote?: PreferenceVoteData | null;
   }): void => {
-    const promptStatus = getPromptBoxStatus();
+    const promptStatus = provider.getPromptBoxStatus(isNetworkStreaming);
     wsClient.send({
       event: "tab_chat_update",
       tabId,
+      provider: provider.id,
+      title: provider.getTitle(),
       isPrinting: opts.isPrinting,
       isNetworkStreaming: opts.isStreaming ?? opts.isPrinting,
       buttonLabel: promptStatus.buttonLabel,
       promptText: promptStatus.promptText,
-      turns: turnsHistory,
+      turns: opts.turns ?? turnsHistory,
       preferenceVote: opts.preferenceVote ?? null,
     });
   };
@@ -60,44 +142,69 @@ import { BridgeWebSocket } from "./ws/client";
 
     const first = candidates[0];
     if (first) {
-      turnsHistory.push(createAiTurn(first));
+      turnsHistory.push(createAiTurn(first, "completed"));
     }
 
     statusBadge.setReady("Daemon Ready");
-    return first ? null : detectPreferenceVote();
+    return first ? null : (provider.detectPreferenceVote?.() ?? null);
   };
 
-  window.addEventListener("gemini_generation_start", ((e: Event) => {
-    const ce = e as CustomEvent<{ model?: string; payload?: unknown }>;
+  window.addEventListener("bridge_generation_start", ((e: Event) => {
+    const ce = e as CustomEvent<BridgeGenerationStartDetail>;
+    isNetworkStreaming = true;
     currentModel = ce.detail?.model || currentModel;
-    lastNetworkReqPayload = ce.detail?.payload || lastNetworkReqPayload;
+    lastNetworkReqPayload = ce.detail?.payload ?? lastNetworkReqPayload;
 
     if (lastNetworkReqPayload) {
-      const priorTurns = parseTurnsFromRequest(lastNetworkReqPayload);
-      if (priorTurns.length > 0) turnsHistory = priorTurns;
+      const parsedTurns = provider.parseRequestTurns(lastNetworkReqPayload);
+      if (provider.id === "aistudio") {
+        if (parsedTurns.length > 0) turnsHistory = parsedTurns;
+      } else {
+        for (const t of parsedTurns) {
+          const prev = turnsHistory[turnsHistory.length - 1];
+          if (prev && prev.type === "user" && prev.userContent === t.userContent) continue;
+          turnsHistory.push({ ...t, id: `net_turn_${turnsHistory.length}` });
+        }
+      }
     }
 
     statusBadge.setRunning("AI Generating...");
     sendChatUpdate({ isPrinting: true, isStreaming: true });
+    autoScroll.scrollToBottom();
   }) as EventListener);
 
-  window.addEventListener("gemini_generation_end", ((e: Event) => {
-    const ce = e as CustomEvent<{
-      model?: string;
-      fullResponse?: string;
-      requestPayload?: unknown;
-    }>;
+  window.addEventListener("bridge_generation_chunk", ((e: Event) => {
+    const ce = e as CustomEvent<BridgeGenerationChunkDetail>;
+    if (!isNetworkStreaming) return;
+    const now = Date.now();
+    if (now - lastChunkBroadcastAt < 400) return;
+    lastChunkBroadcastAt = now;
+
+    const candidates = provider.parseStreamCandidates(ce.detail?.rawResponse || "");
+    const partial = candidates[0];
+    if (!partial) return;
+
+    const previewTurns = [...turnsHistory, createAiTurn(partial, "streaming")];
+    sendChatUpdate({ isPrinting: true, isStreaming: true, turns: previewTurns });
+    autoScroll.scrollToBottom();
+  }) as EventListener);
+
+  window.addEventListener("bridge_generation_end", ((e: Event) => {
+    const ce = e as CustomEvent<BridgeGenerationEndDetail>;
+    isNetworkStreaming = false;
     currentModel = ce.detail?.model || currentModel;
-    lastNetworkReqPayload = ce.detail?.requestPayload || lastNetworkReqPayload;
+    lastNetworkReqPayload = ce.detail?.requestPayload ?? lastNetworkReqPayload;
 
     const rawResponse = ce.detail?.fullResponse || "";
-    const candidates = extractCandidatesFromClosureResponse(rawResponse);
+    const candidates = provider.parseStreamCandidates(rawResponse);
     const preferenceVote = commitCandidates(candidates);
-    const promptStatus = getPromptBoxStatus();
+    const promptStatus = provider.getPromptBoxStatus(false);
 
     wsClient.send({
       event: "tab_chat_update",
       tabId,
+      provider: provider.id,
+      title: provider.getTitle(),
       isPrinting: false,
       isNetworkStreaming: false,
       buttonLabel: promptStatus.buttonLabel,
@@ -105,18 +212,31 @@ import { BridgeWebSocket } from "./ws/client";
       turns: turnsHistory,
       preferenceVote,
     });
+    autoScroll.scrollToBottom();
   }) as EventListener);
 
-  window.addEventListener("gemini_generation_error", () => {
+  window.addEventListener("bridge_generation_error", () => {
+    isNetworkStreaming = false;
     statusBadge.setReady("Generation Error");
     sendChatUpdate({ isPrinting: false, isStreaming: false });
   });
 
-  wsClient.setInitialDataProvider(() => ({
-    turns: turnsHistory,
-    prompt: getPromptBoxStatus(),
-    preferenceVote: detectPreferenceVote(),
-  }));
+  wsClient.setInitialDataProvider(() => {
+    if (turnsHistory.length === 0) {
+      const domTurns = provider.extractDomTurns?.() ?? [];
+      if (domTurns.length > 0) turnsHistory = domTurns;
+    }
+    if (turnsHistory.length === 0) {
+      setTimeout(startDomHydration, 0);
+    }
+
+    return {
+      title: provider.getTitle(),
+      turns: turnsHistory,
+      prompt: provider.getPromptBoxStatus(isNetworkStreaming),
+      preferenceVote: provider.detectPreferenceVote?.() ?? null,
+    };
+  });
 
   statusBadge.onToggle((enabled) => {
     if (enabled) wsClient.enable();
@@ -127,9 +247,13 @@ import { BridgeWebSocket } from "./ws/client";
     const text = typeof payload.text === "string" ? payload.text : "";
     if (text) {
       statusBadge.setWaiting("AI Rendering (Waiting to submit...)");
-      await submitPrompt(text, (msg) => {
-        statusBadge.setWaiting(msg);
-      });
+      await provider.submitPrompt(
+        text,
+        () => isNetworkStreaming,
+        (msg) => {
+          statusBadge.setWaiting(msg);
+        }
+      );
       statusBadge.setReady("Daemon Ready");
     }
   });
@@ -138,11 +262,13 @@ import { BridgeWebSocket } from "./ws/client";
     const idx = typeof payload.variantIndex === "number" ? payload.variantIndex : 0;
     const selectedText = typeof payload.selectedText === "string" ? payload.selectedText : "";
 
-    statusBadge.setReady(`Selecting Variant #${idx + 1}...`);
-    await clickVariantChoice(idx);
+    if (provider.clickVariantChoice) {
+      statusBadge.setReady(`Selecting Variant #${idx + 1}...`);
+      await provider.clickVariantChoice(idx);
+    }
 
     if (selectedText) {
-      turnsHistory.push(createAiTurn(selectedText));
+      turnsHistory.push(createAiTurn(selectedText, "completed"));
     }
 
     statusBadge.setReady("Daemon Ready");
@@ -150,7 +276,14 @@ import { BridgeWebSocket } from "./ws/client";
   });
 
   wsClient.onCommand("trigger_export", () => {
-    const exportJson = buildExportJson(turnsHistory, currentModel, lastNetworkReqPayload);
+    const exportJson = provider.buildExportJson
+      ? provider.buildExportJson(turnsHistory, currentModel, lastNetworkReqPayload)
+      : {
+          provider: provider.id,
+          title: provider.getTitle(),
+          model: currentModel,
+          turns: turnsHistory,
+        };
     wsClient.send({
       event: "export_chat_json",
       tabId,

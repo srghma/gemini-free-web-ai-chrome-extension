@@ -4,6 +4,11 @@ import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, type Plugin } from "vite";
 
+const BACKEND_INTERNAL_PORT = Number.parseInt(
+  process.env.GEMINI_BRIDGE_BACKEND_PORT ?? "18765",
+  10,
+);
+
 function geminiBridgeDevPlugin(): Plugin {
   let backendProc: ChildProcess | null = null;
 
@@ -11,11 +16,25 @@ function geminiBridgeDevPlugin(): Plugin {
     name: "gemini-bridge-ws-dev",
     apply: "serve",
     configureServer(server) {
+      for (const env of Object.values(server.environments)) {
+        const envAny = env as unknown as {
+          safeModulePaths?: unknown;
+          config?: { safeModulePaths?: unknown };
+        };
+        if (!envAny.safeModulePaths && envAny.config?.safeModulePaths) {
+          envAny.safeModulePaths = envAny.config.safeModulePaths;
+        }
+      }
+
       if (backendProc) return;
       backendProc = spawn("bun", ["--watch", "src/cli.ts"], {
         cwd: import.meta.dirname,
         stdio: "inherit",
-        env: { ...process.env, GEMINI_BRIDGE_DEV: "1" },
+        env: {
+          ...process.env,
+          GEMINI_BRIDGE_DEV: "1",
+          GEMINI_BRIDGE_PORT: String(BACKEND_INTERNAL_PORT),
+        },
       });
 
       const cleanup = () => {
@@ -39,6 +58,18 @@ export default defineConfig({
     geminiBridgeDevPlugin(),
   ],
   server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      "/ui": {
+        target: `http://127.0.0.1:${BACKEND_INTERNAL_PORT}`,
+        ws: true,
+      },
+      "/ws": {
+        target: `http://127.0.0.1:${BACKEND_INTERNAL_PORT}`,
+        ws: true,
+      },
+    },
     fs: {
       allow: [".."],
     },

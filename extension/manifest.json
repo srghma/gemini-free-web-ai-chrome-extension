@@ -1,21 +1,32 @@
 {
   "manifest_version": 3,
-  "name": "Gemini Free Web AI Controller",
-  "version": "1.4.0",
-  "description": "Bridge Google AI Studio directly to local execution daemon with zero-delay network stream interceptor",
+  "name": "Web AI Controller",
+  "version": "1.5.0",
+  "description": "Multiplex Google AI Studio, ChatGPT, and DeepSeek to local execution daemon with zero-delay network stream interception and AutoScroll",
+  "permissions": ["storage"],
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://aistudio.google.com/*"],
+      "matches": [
+        "https://aistudio.google.com/*",
+        "https://chatgpt.com/*",
+        "https://chat.deepseek.com/*",
+        "https://www.deepseek.com/*"
+      ],
       "js": ["src/injected.ts"],
       "world": "MAIN",
       "run_at": "document_start"
     },
     {
-      "matches": ["https://aistudio.google.com/*"],
+      "matches": [
+        "https://aistudio.google.com/*",
+        "https://chatgpt.com/*",
+        "https://chat.deepseek.com/*",
+        "https://www.deepseek.com/*"
+      ],
       "js": ["src/content.ts"],
       "world": "ISOLATED",
       "run_at": "document_end"

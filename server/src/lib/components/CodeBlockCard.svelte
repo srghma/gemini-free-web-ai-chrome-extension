@@ -1,30 +1,72 @@
 <script lang="ts">
 	import hljs from 'highlight.js';
-	import { Check, Copy, FilePenLine, Loader2, Play, Terminal } from '@lucide/svelte';
-	import { normalizeSupportedLanguage } from '../../../../shared/commandParser';
+	import {
+		Check,
+		ChevronDown,
+		ChevronRight,
+		Copy,
+		FilePenLine,
+		Loader2,
+		Play,
+		Send,
+		Terminal
+	} from '@lucide/svelte';
+	import {
+		DEFAULT_EMPTY_LANG_EXECUTE,
+		normalizeSupportedLanguage
+	} from '../../../../shared/commandParser';
 	import type { CodeBlockResultDto } from '../../../../shared/types';
+	import { uiConfig } from '../ui/uiConfig.svelte';
 
 	interface Props {
 		blockId: string;
 		language: string;
 		code: string;
 		detectedPath: string | null;
+		allowEmptyLangExecute?: boolean;
 		running: boolean;
 		result: CodeBlockResultDto | undefined;
 		onExecute: (blockId: string, lang: string, code: string) => void;
 		onWrite: (blockId: string, path: string, code: string) => void;
+		onSendResult?: (result: CodeBlockResultDto) => void;
 	}
 
-	let { blockId, language, code, detectedPath, running, result, onExecute, onWrite }: Props =
-		$props();
+	let {
+		blockId,
+		language,
+		code,
+		detectedPath,
+		allowEmptyLangExecute = false,
+		running,
+		result,
+		onExecute,
+		onWrite,
+		onSendResult
+	}: Props = $props();
 
 	let copied = $state(false);
+	let resultCopied = $state(false);
+	let resultSent = $state(false);
 	let editingPath = $state(false);
 	let pathInput = $state('');
+	let expandedOverride = $state<boolean | null>(null);
 
 	const execLang = $derived(
-		normalizeSupportedLanguage(language) ?? (language === 'ts' || language === 'bun' ? 'bun' : null)
+		normalizeSupportedLanguage(language) ??
+			(language === 'ts' || language === 'bun'
+				? 'bun'
+				: !language.trim() && allowEmptyLangExecute
+					? DEFAULT_EMPTY_LANG_EXECUTE
+					: null)
 	);
+
+	const codeLines = $derived(code.split('\n'));
+	const isFoldable = $derived(codeLines.length > uiConfig.value.maxCodeLines);
+	const isExpanded = $derived(expandedOverride ?? !uiConfig.value.foldCodeBlocks);
+	const displayedCode = $derived(
+		isFoldable && !isExpanded ? codeLines.slice(0, uiConfig.value.maxCodeLines).join('\n') : code
+	);
+	const highlightLang = $derived(language || execLang || '');
 
 	function highlightAction(node: HTMLElement, params: { code: string; language: string }) {
 		const apply = (p: { code: string; language: string }) => {
@@ -52,6 +94,20 @@
 		}
 	}
 
+	async function copyResult() {
+		const text = result?.formattedReply || result?.output;
+		if (!text) return;
+		try {
+			await navigator.clipboard.writeText(text);
+			resultCopied = true;
+			setTimeout(() => {
+				resultCopied = false;
+			}, 1500);
+		} catch {
+			// Ignore clipboard failures
+		}
+	}
+
 	function triggerWrite(shiftKey = false) {
 		if (detectedPath && !shiftKey) {
 			onWrite(blockId, detectedPath, code);
@@ -69,9 +125,9 @@
 	}
 </script>
 
-<div class="my-2.5 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/90 shadow-sm">
+<div class="my-1.5 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/90 shadow-sm">
 	<div
-		class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/90 px-3 py-1.5"
+		class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/90 px-2.5 py-1"
 	>
 		<div class="flex items-center gap-2">
 			<span class="font-mono text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
@@ -115,6 +171,21 @@
 				Write
 			</button>
 
+			{#if isFoldable}
+				<button
+					type="button"
+					onclick={() => (expandedOverride = !isExpanded)}
+					class="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-800/80 px-2 py-0.5 text-[11px] text-zinc-300 transition hover:bg-zinc-700"
+					title={isExpanded ? 'Fold code block' : 'Unfold full code block'}
+				>
+					{#if isExpanded}
+						<ChevronDown class="h-3 w-3" /> Fold ({codeLines.length}L)
+					{:else}
+						<ChevronRight class="h-3 w-3" /> Unfold ({codeLines.length}L)
+					{/if}
+				</button>
+			{/if}
+
 			<button
 				type="button"
 				onclick={() => void copyCode()}
@@ -130,7 +201,7 @@
 	</div>
 
 	{#if editingPath}
-		<div class="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900/60 px-3 py-1.5">
+		<div class="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
 			<input
 				type="text"
 				bind:value={pathInput}
@@ -158,25 +229,74 @@
 		</div>
 	{/if}
 
-	<pre class="overflow-x-auto p-3 text-xs leading-relaxed"><code
-			use:highlightAction={{ code, language }}>{code}</code
+	<pre class="overflow-x-auto p-2.5 text-xs leading-relaxed"><code
+			use:highlightAction={{ code: displayedCode, language: highlightLang }}>{displayedCode}</code
 		></pre>
+
+	{#if isFoldable && !isExpanded}
+		<button
+			type="button"
+			onclick={() => (expandedOverride = true)}
+			class="flex w-full items-center justify-center gap-1 border-t border-zinc-800/80 bg-zinc-900/50 py-1 text-[11px] text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-200"
+		>
+			<ChevronRight class="h-3 w-3" /> Show all {codeLines.length} lines ({codeLines.length -
+				uiConfig.value.maxCodeLines} hidden)
+		</button>
+	{/if}
 
 	{#if result}
 		<div
-			class="border-t px-3 py-2 font-mono text-xs {result.ok
+			class="border-t px-2.5 py-1.5 font-mono text-xs {result.ok
 				? 'border-emerald-900/60 bg-emerald-950/25 text-emerald-200'
 				: 'border-rose-900/60 bg-rose-950/25 text-rose-200'}"
 		>
 			<div class="mb-1 flex items-center gap-1.5 text-[11px] font-semibold">
 				<Terminal class="h-3 w-3" />
-				{result.action === 'write'
-					? result.ok
-						? `Written ${result.path}`
-						: `Write failed`
-					: result.timedOut
-						? `Timed out (${result.lang})`
-						: `Exit ${result.exitCode} (${result.lang})`}
+				<span>
+					{result.action === 'write'
+						? result.ok
+							? `Written ${result.path}`
+							: `Write failed`
+						: result.timedOut
+							? `Timed out (${result.lang})`
+							: `Exit ${result.exitCode} (${result.lang})`}
+				</span>
+				<div class="ml-auto flex items-center gap-1.5">
+					{#if result.formattedReply || result.output}
+						<button
+							type="button"
+							onclick={() => void copyResult()}
+							class="inline-flex items-center gap-1 rounded border border-zinc-700/80 bg-zinc-800/80 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-700"
+							title="Copy command output"
+						>
+							{#if resultCopied}
+								<Check class="h-3 w-3 text-emerald-400" /> Copied
+							{:else}
+								<Copy class="h-3 w-3" /> Copy
+							{/if}
+						</button>
+					{/if}
+					{#if result.formattedReply && onSendResult}
+						<button
+							type="button"
+							onclick={() => {
+								onSendResult(result);
+								resultSent = true;
+								setTimeout(() => {
+									resultSent = false;
+								}, 1500);
+							}}
+							class="inline-flex items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-200 transition hover:bg-indigo-500/25"
+							title="Send formatted command output to chat"
+						>
+							{#if resultSent}
+								<Check class="h-3 w-3 text-emerald-400" /> Sent
+							{:else}
+								<Send class="h-3 w-3" /> Send Response
+							{/if}
+						</button>
+					{/if}
+				</div>
 			</div>
 			{#if result.output}
 				<pre

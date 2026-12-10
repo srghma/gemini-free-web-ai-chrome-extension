@@ -10,9 +10,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "src"))
-import ailib  # noqa: E402
+try:
+    import ailib  # noqa: E402
+except ImportError:
+    sys.path.insert(0, str(Path.home() / ".dotfiles" / "python"))
+    import ailib  # noqa: E402
 
 LEANSCRIPT_DIR = Path(os.environ.get("LEANSCRIPT_DIR", "~/projects/leanscript")).expanduser().resolve()
 OUT_PATH = Path(__file__).resolve().parent / "ty-evolution.json"

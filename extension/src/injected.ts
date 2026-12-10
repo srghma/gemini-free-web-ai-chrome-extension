@@ -1,29 +1,94 @@
-// Runs in page's MAIN world to intercept Google Closure XHR streaming RPCs
+// Runs in page's MAIN world to intercept XHR & fetch streaming RPCs
+import type { ProviderId } from "./types";
+
 (() => {
+  interface BridgeDebugState {
+    provider: ProviderId | null;
+    transport: "xhr" | "fetch" | null;
+    lastUrl: string;
+    lastRequestPayload: unknown;
+    lastResponseLength: number;
+    lastResponseTail: string;
+  }
+
   interface BridgeWindow extends Window {
     __gemini_bridge_injected?: boolean;
+    __bridgeDebug?: BridgeDebugState;
   }
 
   const win = window as unknown as BridgeWindow;
   if (win.__gemini_bridge_injected) return;
   win.__gemini_bridge_injected = true;
 
+  const debugState: BridgeDebugState = {
+    provider: null,
+    transport: null,
+    lastUrl: "",
+    lastRequestPayload: null,
+    lastResponseLength: 0,
+    lastResponseTail: "",
+  };
+  win.__bridgeDebug = debugState;
+
+  const dispatch = (name: string, detail?: unknown) => {
+    window.dispatchEvent(new CustomEvent(name, { detail }));
+  };
+
+  const detectNetworkProvider = (
+    url: string,
+    method: string
+  ): { provider: ProviderId; model?: string } | null => {
+    const upperMethod = method.toUpperCase();
+    if (upperMethod !== "POST") return null;
+
+    const host = location.hostname;
+    if (
+      (host === "aistudio.google.com" || host.endsWith(".aistudio.google.com")) &&
+      /MakerSuiteService\/GenerateContent/i.test(url)
+    ) {
+      return { provider: "aistudio", model: "" };
+    }
+    if (
+      (host === "chatgpt.com" || host.endsWith(".chatgpt.com")) &&
+      /\/backend-api\/(?:f\/)?conversation(?:\?|$)/i.test(url)
+    ) {
+      return { provider: "chatgpt", model: "chatgpt" };
+    }
+    if (
+      (host === "deepseek.com" || host.endsWith(".deepseek.com")) &&
+      /\/api\/v0\/chat\/(?:completion|regenerate|continue|edit_message)/i.test(url)
+    ) {
+      return { provider: "deepseek", model: "deepseek-chat" };
+    }
+    return null;
+  };
+
+  const extractModel = (provider: ProviderId, payload: unknown, fallbackModel?: string): string => {
+    if (provider === "aistudio" && Array.isArray(payload) && typeof payload[0] === "string") {
+      return payload[0];
+    }
+    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const obj = payload as Record<string, unknown>;
+      if (typeof obj.model === "string" && obj.model) return obj.model;
+    }
+    return fallbackModel || provider;
+  };
+
+  // --- 1. XHR Interception (AI Studio Closure RPC + XHR-based providers) ---
   const origOpen = XMLHttpRequest.prototype.open;
   const origSend = XMLHttpRequest.prototype.send;
 
-  let latestRequestModel = "";
-  let latestRequestPayload: unknown = null;
-
-  type XHRWithUrl = XMLHttpRequest & { _url?: string | URL };
+  type XHRWithMeta = XMLHttpRequest & { _url?: string | URL; _method?: string };
 
   const patchOpen = function (
-    this: XHRWithUrl,
+    this: XHRWithMeta,
     method: string,
     url: string | URL,
     async?: boolean,
     username?: string | null,
     password?: string | null
   ): void {
+    this._method = method;
     this._url = url;
     if (typeof async === "boolean") {
       const fn = origOpen as (
@@ -42,14 +107,17 @@
   XMLHttpRequest.prototype.open = patchOpen as typeof XMLHttpRequest.prototype.open;
 
   XMLHttpRequest.prototype.send = function (
-    this: XHRWithUrl,
+    this: XHRWithMeta,
     body?: Document | XMLHttpRequestBodyInit | null
   ): void {
     const url = String(this._url || "");
+    const method = String(this._method || "GET");
+    const matched = detectNetworkProvider(url, method);
 
-    if (/MakerSuiteService\/GenerateContent/i.test(url)) {
+    if (matched) {
       let parsedBody: unknown = null;
       let lastText = "";
+      let finished = false;
 
       try {
         if (typeof body === "string") {
@@ -57,61 +125,162 @@
         }
       } catch {}
 
-      if (Array.isArray(parsedBody)) {
-        const first = parsedBody[0];
-        if (typeof first === "string") {
-          latestRequestModel = first;
-        }
-        latestRequestPayload = parsedBody;
-      }
+      const reqModel = extractModel(matched.provider, parsedBody, matched.model);
+      debugState.provider = matched.provider;
+      debugState.transport = "xhr";
+      debugState.lastUrl = url;
+      debugState.lastRequestPayload = parsedBody;
 
-      window.dispatchEvent(
-        new CustomEvent("gemini_generation_start", {
-          detail: {
-            model: latestRequestModel,
-            payload: latestRequestPayload,
-          },
-        })
-      );
+      dispatch("bridge_generation_start", {
+        provider: matched.provider,
+        model: reqModel,
+        payload: parsedBody,
+      });
 
       const cacheChunk = () => {
-        if (this.responseText && this.responseText.length >= lastText.length) {
+        if (this.responseText && this.responseText.length > lastText.length) {
           lastText = this.responseText;
+          debugState.lastResponseLength = lastText.length;
+          debugState.lastResponseTail = lastText.slice(-400);
+          if (matched.provider !== "aistudio") {
+            dispatch("bridge_generation_chunk", {
+              provider: matched.provider,
+              model: reqModel,
+              rawResponse: lastText,
+              requestPayload: parsedBody,
+            });
+          }
         }
       };
 
       this.addEventListener("progress", cacheChunk);
 
       const notifyFinished = () => {
+        if (finished) return;
         if (lastText.length === 0 && this.responseText) {
           lastText = this.responseText;
         }
         if (lastText.length > 0) {
-          window.dispatchEvent(
-            new CustomEvent("gemini_generation_end", {
-              detail: {
-                model: latestRequestModel,
-                fullResponse: lastText,
-                requestPayload: latestRequestPayload,
-              },
-            })
-          );
-          lastText = "";
+          finished = true;
+          debugState.lastResponseLength = lastText.length;
+          debugState.lastResponseTail = lastText.slice(-400);
+          dispatch("bridge_generation_end", {
+            provider: matched.provider,
+            model: reqModel,
+            fullResponse: lastText,
+            requestPayload: parsedBody,
+          });
         }
       };
 
       this.addEventListener("readystatechange", () => {
         if (this.readyState === 3) cacheChunk();
-        if (this.readyState === 0 || this.readyState === 4) notifyFinished();
+        if (this.readyState === 4) notifyFinished();
       });
 
       this.addEventListener("abort", notifyFinished);
       this.addEventListener("loadend", notifyFinished);
       this.addEventListener("error", () => {
-        window.dispatchEvent(new CustomEvent("gemini_generation_error"));
+        dispatch("bridge_generation_error", { provider: matched.provider });
       });
     }
 
     origSend.call(this, body);
+  };
+
+  // --- 2. Fetch SSE Interception (ChatGPT & DeepSeek) ---
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (
+      init?.method ?? (input instanceof Request ? input.method : "GET")
+    ).toUpperCase();
+
+    const matched = detectNetworkProvider(url, method);
+    if (!matched) {
+      return origFetch(input, init);
+    }
+
+    let requestPayload: unknown = null;
+    try {
+      if (typeof init?.body === "string") {
+        requestPayload = JSON.parse(init.body);
+      } else if (input instanceof Request) {
+        const cloned = input.clone();
+        const text = await cloned.text();
+        if (text) requestPayload = JSON.parse(text);
+      }
+    } catch {}
+
+    const reqModel = extractModel(matched.provider, requestPayload, matched.model);
+
+    debugState.provider = matched.provider;
+    debugState.transport = "fetch";
+    debugState.lastUrl = url;
+    debugState.lastRequestPayload = requestPayload;
+
+    dispatch("bridge_generation_start", {
+      provider: matched.provider,
+      model: reqModel,
+      payload: requestPayload,
+    });
+
+    let res: Response;
+    try {
+      res = await origFetch(input, init);
+    } catch (err) {
+      dispatch("bridge_generation_error", { provider: matched.provider, error: String(err) });
+      throw err;
+    }
+
+    if (!res.ok || !res.body) {
+      dispatch("bridge_generation_error", { provider: matched.provider, status: res.status });
+      return res;
+    }
+
+    const [appStream, spyStream] = res.body.tee();
+
+    void (async () => {
+      const reader = spyStream.getReader();
+      const decoder = new TextDecoder();
+      let fullResponse = "";
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          const chunk = decoder.decode(value, { stream: true });
+          if (chunk) {
+            fullResponse += chunk;
+            debugState.lastResponseLength = fullResponse.length;
+            debugState.lastResponseTail = fullResponse.slice(-400);
+            dispatch("bridge_generation_chunk", {
+              provider: matched.provider,
+              model: reqModel,
+              rawResponse: fullResponse,
+              requestPayload,
+            });
+          }
+        }
+        const tail = decoder.decode();
+        if (tail) fullResponse += tail;
+        debugState.lastResponseLength = fullResponse.length;
+        debugState.lastResponseTail = fullResponse.slice(-400);
+        dispatch("bridge_generation_end", {
+          provider: matched.provider,
+          model: reqModel,
+          fullResponse,
+          requestPayload,
+        });
+      } catch (err) {
+        dispatch("bridge_generation_error", { provider: matched.provider, error: String(err) });
+      }
+    })();
+
+    return new Response(appStream, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    });
   };
 })();

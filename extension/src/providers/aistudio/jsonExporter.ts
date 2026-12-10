@@ -1,4 +1,4 @@
-import type { ExtractedTurn } from "../types";
+import type { ExtractedTurn } from "../../types";
 
 export interface AIStudioExportJson {
   runSettings: {

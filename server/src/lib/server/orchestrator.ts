@@ -1,4 +1,4 @@
-import { extractCommandsFromTurn } from "../../../../shared/commandParser";
+import { extractCommandsFromTurn, getCommandParseOptions } from "../../../../shared/commandParser";
 import type {
   CodeBlockResultDto,
   ParsedCommand,
@@ -69,6 +69,18 @@ export function sendCodeBlockResult(
   },
 ): void {
   const truncated = saveAndTruncateOutput(opts.lang || action, opts.output, tabId);
+  const formattedReply =
+    action === "execute"
+      ? formatExecutionReply(
+          opts.lang || "python",
+          {
+            output: opts.output,
+            timedOut: opts.timedOut,
+            exitCode: opts.exitCode,
+          },
+          tabId,
+        )
+      : "";
   const dto: CodeBlockResultDto = {
     command: "code_block_result",
     tabId,
@@ -80,6 +92,7 @@ export function sendCodeBlockResult(
     output: truncated,
     lang: opts.lang ?? "",
     path: opts.path ?? "",
+    formattedReply,
   };
   broadcastUiEvent({ event: "ui_code_block_result", ...dto });
 }
@@ -310,7 +323,7 @@ export function applyUserVariantChoice(session: TabSession, variantIdx: number):
   session.pendingVariantChoice = null;
   session.preferenceVote = null;
 
-  const cmds = extractCommandsFromTurn(committedTurn);
+  const cmds = extractCommandsFromTurn(committedTurn, getCommandParseOptions(session.provider));
   if (cmds.length > 0 && session.autoExecute) {
     addLog(`Found ${cmds.length} command(s) in selected variant for [${session.tabId}]`, "info");
     enqueueBatch({
@@ -331,7 +344,7 @@ export function checkAndDispatchSettledTurns(session: TabSession): void {
   const latest = session.turns[session.turns.length - 1];
   if (!latest || latest.type === "user" || session.handledTurnIds.has(latest.id)) return;
 
-  const cmds = extractCommandsFromTurn(latest);
+  const cmds = extractCommandsFromTurn(latest, getCommandParseOptions(session.provider));
   session.handledTurnIds.add(latest.id);
 
   if (cmds.length > 0) {

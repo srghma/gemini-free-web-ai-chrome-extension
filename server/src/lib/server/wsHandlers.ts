@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { extractCommandsFromTurn } from "../../../../shared/commandParser";
+import { extractCommandsFromTurn, getCommandParseOptions } from "../../../../shared/commandParser";
 import type { ExtractedTurn, PreferenceVoteData } from "../../../../shared/types";
 import { REPO_ROOT } from "./env";
 import { applyWriteFiles, executeCd, listDirectories, planWriteFiles } from "./fsOps";
@@ -40,6 +40,7 @@ export function handleExtensionMessage(ws: BridgeSocket, rawText: string): void 
     ws.data.tabId = tabId;
     bridgeState.extSockets.set(tabId, ws);
     const session = getOrCreateTab(tabId);
+    if (typeof data.provider === "string" && data.provider) session.provider = data.provider;
     session.title = typeof data.title === "string" ? data.title : "Chat";
     session.promptText = typeof data.promptText === "string" ? data.promptText : "";
     session.buttonLabel = typeof data.buttonLabel === "string" ? data.buttonLabel : "Run";
@@ -64,6 +65,7 @@ export function handleExtensionMessage(ws: BridgeSocket, rawText: string): void 
   if (event === "tab_chat_update") {
     bridgeState.extSockets.set(tabId, ws);
     const session = getOrCreateTab(tabId);
+    if (typeof data.provider === "string" && data.provider) session.provider = data.provider;
     if (typeof data.isPrinting === "boolean") session.isPrinting = data.isPrinting;
     if (typeof data.buttonLabel === "string") session.buttonLabel = data.buttonLabel;
     if (typeof data.promptText === "string") session.promptText = data.promptText;
@@ -202,7 +204,7 @@ export function handleUiMessage(ws: BridgeSocket, rawText: string): void {
     const turnId = typeof data.turnId === "string" ? data.turnId : "";
     const turn = session.turns.find((t) => t.id === turnId);
     if (turn) {
-      const cmds = extractCommandsFromTurn(turn);
+      const cmds = extractCommandsFromTurn(turn, getCommandParseOptions(session.provider));
       if (cmds.length > 0) {
         addLog(
           `Manually dispatched ${cmds.length} command(s) from turn ${turnId.slice(-6)}`,

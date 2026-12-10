@@ -28,10 +28,10 @@ export function getExecutionEnv(): Record<string, string> {
   const missing = extraPaths.filter((p) => !curParts.includes(p));
   env.PATH = [...missing, ...curParts].join(":");
 
-  const srcDir = path.join(REPO_ROOT, "src");
+  const dotfilesPyDir = path.join(home, ".dotfiles", "python");
   const curPy = (env.PYTHONPATH ?? "").split(":").filter(Boolean);
-  if (!curPy.includes(srcDir)) {
-    env.PYTHONPATH = [srcDir, ...curPy].join(":");
+  if (!curPy.includes(dotfilesPyDir)) {
+    env.PYTHONPATH = [dotfilesPyDir, ...curPy].join(":");
   }
 
   env.LEAN_NUM_THREADS ??= "3";

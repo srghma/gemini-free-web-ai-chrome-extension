@@ -2,6 +2,20 @@ import type { ExtractedTurn, ParsedCommand, SupportedExecLang } from "./types";
 
 export type { SupportedExecLang };
 
+export interface CommandParseOptions {
+  allowEmptyLangExecute?: boolean;
+  defaultEmptyLang?: SupportedExecLang;
+}
+
+export const DEFAULT_EMPTY_LANG_EXECUTE: SupportedExecLang = "python";
+
+export function getCommandParseOptions(_provider?: string): CommandParseOptions {
+  return {
+    allowEmptyLangExecute: true,
+    defaultEmptyLang: DEFAULT_EMPTY_LANG_EXECUTE,
+  };
+}
+
 const DEFAULT_COMMAND_TIMEOUT = "1h";
 
 const EXEC_LANG_ALIASES: Record<string, SupportedExecLang> = {
@@ -36,8 +50,16 @@ export function normalizeSupportedLanguage(raw: string | null | undefined): Supp
   return EXEC_LANG_ALIASES[raw.trim().toLowerCase()] ?? null;
 }
 
-function resolveExecLang(fenceLang: string): "python" | "bash" | "bun" | "node" {
-  const mapped = FENCE_LANG_MAP[fenceLang.trim().toLowerCase()];
+function resolveExecLang(
+  fenceLang: string,
+  options?: CommandParseOptions,
+): SupportedExecLang | null {
+  const trimmed = fenceLang.trim().toLowerCase();
+  if (!trimmed) {
+    if (options?.allowEmptyLangExecute === false) return null;
+    return options?.defaultEmptyLang ?? DEFAULT_EMPTY_LANG_EXECUTE;
+  }
+  const mapped = FENCE_LANG_MAP[trimmed];
   if (mapped === "python" || mapped === "bash" || mapped === "bun" || mapped === "node") {
     return mapped;
   }
@@ -51,7 +73,10 @@ export function cleanExtractedCode(code: string): string {
     .trim();
 }
 
-export function extractCommandsFromText(text: string): ParsedCommand[] {
+export function extractCommandsFromText(
+  text: string,
+  options?: CommandParseOptions,
+): ParsedCommand[] {
   if (!text) return [];
 
   const commands: ParsedCommand[] = [];
@@ -80,13 +105,16 @@ export function extractCommandsFromText(text: string): ParsedCommand[] {
           pendingWritePath = null;
         } else if (pendingExec) {
           if (code) {
-            commands.push({
-              lang: resolveExecLang(fenceLang),
-              timeout: pendingExec.timeout,
-              code,
-              rawTrigger: "EXECUTE",
-              path: "",
-            });
+            const lang = resolveExecLang(fenceLang, options);
+            if (lang) {
+              commands.push({
+                lang,
+                timeout: pendingExec.timeout,
+                code,
+                rawTrigger: "EXECUTE",
+                path: "",
+              });
+            }
           }
           pendingExec = null;
         }
@@ -164,9 +192,12 @@ export function extractCommandsFromText(text: string): ParsedCommand[] {
   return commands;
 }
 
-export function extractCommandsFromTurn(turn: ExtractedTurn): ParsedCommand[] {
+export function extractCommandsFromTurn(
+  turn: ExtractedTurn,
+  options?: CommandParseOptions,
+): ParsedCommand[] {
   const chat = turn.chatContent ?? "";
-  const direct = extractCommandsFromText(chat);
+  const direct = extractCommandsFromText(chat, options);
   if (direct.length > 0) return direct;
 
   const triggers = Array.from(chat.matchAll(EXEC_INLINE_SEARCH_RE));
@@ -177,9 +208,10 @@ export function extractCommandsFromTurn(turn: ExtractedTurn): ParsedCommand[] {
       const cb = turn.codeBlocks[i];
       if (!m || !cb) continue;
       const code = cleanExtractedCode(cb.code);
-      if (code) {
+      const lang = resolveExecLang(cb.language, options);
+      if (code && lang) {
         paired.push({
-          lang: resolveExecLang(cb.language),
+          lang,
           timeout: m[1] || DEFAULT_COMMAND_TIMEOUT,
           code,
           rawTrigger: "EXECUTE",
@@ -194,9 +226,9 @@ export function extractCommandsFromTurn(turn: ExtractedTurn): ParsedCommand[] {
   for (const cb of turn.codeBlocks) {
     synthesized += `\n\`\`\`${cb.language}\n${cb.code}\n\`\`\`\n`;
   }
-  return extractCommandsFromText(synthesized);
+  return extractCommandsFromText(synthesized, options);
 }
 
-export function hasExecutableCommands(text: string): boolean {
-  return extractCommandsFromText(text).length > 0;
+export function hasExecutableCommands(text: string, options?: CommandParseOptions): boolean {
+  return extractCommandsFromText(text, options).length > 0;
 }

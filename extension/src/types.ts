@@ -1,3 +1,5 @@
+export type ProviderId = "aistudio" | "chatgpt" | "deepseek";
+
 export interface ExtractedCodeBlock {
   language: string;
   code: string;
@@ -36,3 +38,23 @@ export interface PromptBoxStatus {
 }
 
 export type BridgeConnectionStatus = "ready" | "running" | "waiting" | "error" | "offline";
+
+export interface BridgeGenerationStartDetail {
+  provider: ProviderId;
+  model?: string;
+  payload?: unknown;
+}
+
+export interface BridgeGenerationChunkDetail {
+  provider: ProviderId;
+  model?: string;
+  rawResponse: string;
+  requestPayload?: unknown;
+}
+
+export interface BridgeGenerationEndDetail {
+  provider: ProviderId;
+  model?: string;
+  fullResponse: string;
+  requestPayload?: unknown;
+}
