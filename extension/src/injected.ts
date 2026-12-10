@@ -63,6 +63,12 @@ import type { ProviderId } from "./types";
     if ((host === "kimi.com" || host.endsWith(".kimi.com")) && /ChatService\/Chat/i.test(url)) {
       return { provider: "kimi", model: "kimi" };
     }
+    if (
+      (host === "qwen.ai" || host.endsWith(".qwen.ai")) &&
+      /\/api\/(?:v2\/)?chat\/completions/i.test(url)
+    ) {
+      return { provider: "qwen", model: "qwen" };
+    }
 
     return null;
   };
