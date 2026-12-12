@@ -31,6 +31,21 @@ describe("ChatGPT SSE & Request Parser", () => {
     expect(extractChatGptTextFromSse(sse)).toBe("Answer: 42");
   });
 
+  it("ignores o:add user message, keeps append answer (new stream shape)", () => {
+    const sse = [
+      'event: delta_encoding',
+      'data: "v1"',
+      'event: delta',
+      'data: {"p":"","o":"add","v":{"message":{"id":"m1","author":{"role":"user"},"content":{"content_type":"text","parts":["hello"]}}}}',
+      'event: delta',
+      'data: {"p":"/message/content/parts/0","o":"append","v":"Hi"}',
+      'event: delta',
+      'data: {"p":"/message/content/parts/0","o":"append","v":" there"}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(extractChatGptTextFromSse(sse)).toBe("Hi there");
+  });
+
   it("parses user prompt from request payload", () => {
     const turns = parseChatGptRequestTurns({
       messages: [

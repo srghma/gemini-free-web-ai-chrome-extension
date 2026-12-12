@@ -311,6 +311,24 @@ import type { ProviderId } from "./types";
           requestPayload,
         });
       } catch (err) {
+        // The page may abort the request after the answer is fully streamed
+        // (e.g. ChatGPT swaps a speculative request). If body bytes already
+        // arrived, salvage them as a normal end instead of discarding them.
+        if (fullResponse) {
+          if (!isKimi) {
+            const tail = decoder.decode();
+            if (tail) fullResponse += tail;
+          }
+          debugState.lastResponseLength = fullResponse.length;
+          debugState.lastResponseTail = fullResponse.slice(-400);
+          dispatch("bridge_generation_end", {
+            provider: matched.provider,
+            model: reqModel,
+            fullResponse,
+            requestPayload,
+          });
+          return;
+        }
         dispatch("bridge_generation_error", { provider: matched.provider, error: String(err) });
       }
     })();
