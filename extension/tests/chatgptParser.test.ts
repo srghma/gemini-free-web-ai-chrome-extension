@@ -23,6 +23,14 @@ describe("ChatGPT SSE & Request Parser", () => {
     expect(extractChatGptTextFromSse(sse)).toBe("Answer: 42");
   });
 
+  it("extracts object-shaped parts (type/text) in snapshot", () => {
+    const sse = [
+      'data: {"message":{"author":{"role":"assistant"},"content":{"content_type":"text","parts":[{"type":"text","text":"Answer: 42"}]}}}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(extractChatGptTextFromSse(sse)).toBe("Answer: 42");
+  });
+
   it("parses user prompt from request payload", () => {
     const turns = parseChatGptRequestTurns({
       messages: [

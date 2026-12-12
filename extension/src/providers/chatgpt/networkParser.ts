@@ -1,5 +1,18 @@
 import type { ExtractedTurn } from "../../types";
 
+function partsToText(parts: unknown[], sep = ""): string {
+  const out: string[] = [];
+  for (const p of parts) {
+    if (typeof p === "string") {
+      out.push(p);
+    } else if (p && typeof p === "object") {
+      const o = p as Record<string, unknown>;
+      if (typeof o.text === "string") out.push(o.text);
+    }
+  }
+  return out.join(sep);
+}
+
 function isTextDeltaPath(path: string | undefined): boolean {
   if (!path) return false;
   return (
@@ -101,7 +114,7 @@ export function extractChatGptTextFromSse(raw: string): string {
             Array.isArray(content.parts)
           ) {
             state.currentPath = "/message/content/parts/0";
-            const text = content.parts.filter((x): x is string => typeof x === "string").join("");
+            const text = partsToText(content.parts);
             if (text) state.fullSnapshot = text;
           }
         }
@@ -118,7 +131,7 @@ export function extractChatGptTextFromSse(raw: string): string {
         content?.content_type === "text" &&
         Array.isArray(content.parts)
       ) {
-        const text = content.parts.filter((x): x is string => typeof x === "string").join("");
+        const text = partsToText(content.parts);
         if (text) state.fullSnapshot = text;
       }
     }
@@ -143,10 +156,7 @@ export function parseChatGptRequestTurns(payload: unknown): ExtractedTurn[] {
 
     const content = msg.content as Record<string, unknown> | undefined;
     const parts = Array.isArray(content?.parts) ? content.parts : [];
-    const text = parts
-      .filter((p): p is string => typeof p === "string")
-      .join("\n")
-      .trim();
+    const text = partsToText(parts, "\n").trim();
     if (text) {
       turns.push({
         id: typeof msg.id === "string" ? msg.id : `cgpt_user_${Date.now()}_${i}`,
