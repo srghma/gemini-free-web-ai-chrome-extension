@@ -26,7 +26,10 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "@core/*": ["../core/*"]
+    }
   },
   "include": ["src", "manifest.json", "vite.config.ts"]
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
-  extractQwenTextFromSse,
+  parseQwenSse,
   parseQwenRequestTurns,
 } from "../src/providers/qwen/networkParser";
 
@@ -15,7 +15,7 @@ describe("Qwen SSE & Request Parser", () => {
       'data: {"choices":[{"delta":{"content":"","role":"assistant","status":"finished","phase":"answer"}}]}',
       "data: [DONE]",
     ].join("\n");
-    expect(extractQwenTextFromSse(sse)).toBe("Hi there! How can I help you");
+    expect(parseQwenSse(sse)).toEqual({ t: "ok", v: "Hi there! How can I help you" });
   });
 
   it("extracts user prompt from messages[]", () => {
@@ -28,5 +28,19 @@ describe("Qwen SSE & Request Parser", () => {
     expect(turns).toHaveLength(1);
     expect(turns[0]?.userContent).toBe("run ls");
     expect(turns[0]?.id).toBe("u1");
+  });
+
+  it("returns a typed error for empty/unparsable streams (Except)", () => {
+    expect(parseQwenSse("")).toEqual({ t: "error", error: { type: "empty-input" } });
+    expect(parseQwenSse("no data here")).toEqual({
+      t: "error",
+      error: { type: "no-data-lines" },
+    });
+    const bad = "data: not-json\ndata: also-bad";
+    const res = parseQwenSse(bad);
+    expect(res.t).toBe("error");
+    if (res.t === "error") {
+      expect(res.error.type).toBe("all-lines-unparsable");
+    }
   });
 });

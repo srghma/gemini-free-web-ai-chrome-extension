@@ -12,9 +12,10 @@
 		Send,
 		User
 	} from '@lucide/svelte';
+	import { Except_getD } from '../../../../core/types';
 	import {
-		extractCommandsFromTurn,
-		getCommandParseOptions
+		getCommandParseOptions,
+		parseCommandsFromTurn
 	} from '../../../../shared/commandParser';
 	import { parseMarkdownFiles } from '../../../../shared/mdExtractor';
 	import type { CodeBlockResultDto, ExtractedTurn } from '../../../../shared/types';
@@ -87,7 +88,9 @@
 	const segments = $derived(splitMarkdownSegments(fullAiMarkdown, turn.id));
 	const fileCount = $derived(parseMarkdownFiles(fullAiMarkdown).length);
 	const detectedCommands = $derived(
-		turn.type === 'user' ? [] : extractCommandsFromTurn(turn, commandParseOptions)
+		turn.type === 'user'
+			? []
+			: Except_getD(parseCommandsFromTurn(turn, commandParseOptions), [])
 	);
 
 	const executedBlockResults = $derived.by(() => {

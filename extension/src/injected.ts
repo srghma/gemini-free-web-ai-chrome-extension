@@ -60,9 +60,9 @@ import type { ProviderId } from "./types";
     ) {
       return { provider: "deepseek", model: "deepseek-chat" };
     }
-    if ((host === "kimi.com" || host.endsWith(".kimi.com")) && /ChatService\/Chat/i.test(url)) {
-      return { provider: "kimi", model: "kimi" };
-    }
+    // if ((host === "kimi.com" || host.endsWith(".kimi.com")) && /ChatService\/Chat/i.test(url)) {
+    //   return { provider: "kimi", model: "kimi" };
+    // }
     if (
       (host === "qwen.ai" || host.endsWith(".qwen.ai")) &&
       /\/api\/(?:v2\/)?chat\/completions/i.test(url)
@@ -257,33 +257,69 @@ import type { ProviderId } from "./types";
 
     void (async () => {
       const reader = spyStream.getReader();
-      const isKimi = matched.provider === "kimi";
+      // const isKimi = false; // provider "kimi" is no longer wired (see registry.ts)
       const decoder = new TextDecoder();
       let fullResponse = "";
-      const byteChunks: Uint8Array[] = [];
-      const encodeBase64 = (bytes: Uint8Array): string => {
-        let bin = "";
-        const CH = 0x8000;
-        for (let i = 0; i < bytes.length; i += CH) {
-          bin += String.fromCharCode(...bytes.subarray(i, i + CH));
+      // Kimi base64 helpers — provider no longer wired, kept for reference.
+      // const byteChunks: Uint8Array[] = [];
+      // const encodeBase64 = (bytes: Uint8Array): string => {
+      //   let bin = "";
+      //   const CH = 0x8000;
+      //   for (let i = 0; i < bytes.length; i += CH) {
+      //     bin += String.fromCharCode(...bytes.subarray(i, i + CH));
+      //   }
+      //   return btoa(bin);
+      // };
+
+      // Single exit for both the clean and the aborted stream. The page may
+      // abort the request AFTER the answer is fully streamed (e.g. ChatGPT
+      // swaps a speculative request); if any bytes arrived, treat them as a
+      // normal end instead of discarding the whole reply. Only report an
+      // error when the stream aborted AND nothing was salvaged.
+      const finish = (abortErr?: unknown): void => {
+        // if (!isKimi) {
+        //   const tail = decoder.decode();
+        //   if (tail) fullResponse += tail;
+        // }
+        const tail = decoder.decode();
+        if (tail) fullResponse += tail;
+        if (fullResponse.length > 0 || abortErr === undefined) {
+          debugState.lastResponseLength = fullResponse.length;
+          debugState.lastResponseTail = fullResponse.slice(-400);
+          dispatch("bridge_generation_end", {
+            provider: matched.provider,
+            model: reqModel,
+            fullResponse,
+            requestPayload,
+          });
+          return;
         }
-        return btoa(bin);
+        dispatch("bridge_generation_error", {
+          provider: matched.provider,
+          error: String(abortErr),
+        });
       };
+
       try {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          if (isKimi) {
-            if (value) byteChunks.push(value);
-            const total = byteChunks.reduce((n, c) => n + c.length, 0);
-            const merged = new Uint8Array(total);
-            let off = 0;
-            for (const c of byteChunks) {
-              merged.set(c, off);
-              off += c.length;
-            }
-            fullResponse = encodeBase64(merged);
-          } else {
+          // Kimi used a base64 byte accumulator; provider is no longer wired.
+          // if (isKimi) {
+          //   if (value) byteChunks.push(value);
+          //   const total = byteChunks.reduce((n, c) => n + c.length, 0);
+          //   const merged = new Uint8Array(total);
+          //   let off = 0;
+          //   for (const c of byteChunks) {
+          //     merged.set(c, off);
+          //     off += c.length;
+          //   }
+          //   fullResponse = encodeBase64(merged);
+          // } else {
+          //   const chunk = decoder.decode(value, { stream: true });
+          //   if (chunk) fullResponse += chunk;
+          // }
+          if (value) {
             const chunk = decoder.decode(value, { stream: true });
             if (chunk) fullResponse += chunk;
           }
@@ -298,39 +334,12 @@ import type { ProviderId } from "./types";
             });
           }
         }
-        if (!isKimi) {
-          const tail = decoder.decode();
-          if (tail) fullResponse += tail;
-        }
-        debugState.lastResponseLength = fullResponse.length;
-        debugState.lastResponseTail = fullResponse.slice(-400);
-        dispatch("bridge_generation_end", {
-          provider: matched.provider,
-          model: reqModel,
-          fullResponse,
-          requestPayload,
-        });
       } catch (err) {
-        // The page may abort the request after the answer is fully streamed
-        // (e.g. ChatGPT swaps a speculative request). If body bytes already
-        // arrived, salvage them as a normal end instead of discarding them.
-        if (fullResponse) {
-          if (!isKimi) {
-            const tail = decoder.decode();
-            if (tail) fullResponse += tail;
-          }
-          debugState.lastResponseLength = fullResponse.length;
-          debugState.lastResponseTail = fullResponse.slice(-400);
-          dispatch("bridge_generation_end", {
-            provider: matched.provider,
-            model: reqModel,
-            fullResponse,
-            requestPayload,
-          });
-          return;
-        }
-        dispatch("bridge_generation_error", { provider: matched.provider, error: String(err) });
+        // Page aborted the request mid-stream: salvage whatever arrived.
+        finish(err);
+        return;
       }
+      finish();
     })();
 
     return res;

@@ -8,7 +8,10 @@
   ],
   "compilerOptions": {
     "strict": true,
-    "types": ["$app/types", "node", "bun"]
+    "types": ["$app/types", "node", "bun"],
+    "paths": {
+      "@core/*": ["../core/*"]
+    }
   },
   "include": ["src", "tests", "../shared/**/*.ts", "vite.config.ts"]
 }

@@ -2,7 +2,7 @@ import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
-import { extractQwenTextFromSse, parseQwenRequestTurns } from "./networkParser";
+import { parseQwenRequestTurns, parseQwenSse } from "./networkParser";
 import { getQwenPromptStatus, isQwenGenerating, submitQwenPrompt } from "./promptBox";
 
 // Best-effort DOM extraction for cold-load history only (live replies come from
@@ -90,8 +90,9 @@ export const qwenProvider: ChatProvider = {
   },
 
   parseStreamCandidates(rawResponse) {
-    const text = extractQwenTextFromSse(rawResponse);
-    return text.trim().length > 0 ? [text] : [];
+    const parsed = parseQwenSse(rawResponse);
+    if (parsed.t !== "ok" || parsed.v.trim().length === 0) return [];
+    return [parsed.v];
   },
 
   extractDomTurns() {

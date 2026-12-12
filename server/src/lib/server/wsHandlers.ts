@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { extractCommandsFromTurn, getCommandParseOptions } from "../../../../shared/commandParser";
+import { Except_getD } from "../../../../core/types";
+import { getCommandParseOptions, parseCommandsFromTurn } from "../../../../shared/commandParser";
 import type { ExtractedTurn, PreferenceVoteData } from "../../../../shared/types";
 import { REPO_ROOT } from "./env";
 import { applyWriteFiles, executeCd, listDirectories, planWriteFiles } from "./fsOps";
@@ -166,6 +167,9 @@ export function handleUiMessage(ws: BridgeSocket, rawText: string): void {
     session.autoExecute = Boolean(data.autoExecute ?? true);
     saveSettings({ autoExecute: session.autoExecute });
     addLog(`[${tabId}] Auto-execute ${session.autoExecute ? "enabled" : "paused"}`, "info");
+    // Enabling auto-execute must dispatch turns that already arrived while it
+    // was off (checkAndDispatchSettledTurns deliberately leaves them unmarked).
+    if (session.autoExecute) checkAndDispatchSettledTurns(session);
     broadcastUiState();
     return;
   }
@@ -209,7 +213,10 @@ export function handleUiMessage(ws: BridgeSocket, rawText: string): void {
     const turnId = typeof data.turnId === "string" ? data.turnId : "";
     const turn = session.turns.find((t) => t.id === turnId);
     if (turn) {
-      const cmds = extractCommandsFromTurn(turn, getCommandParseOptions(session.provider));
+      const cmds = Except_getD(
+        parseCommandsFromTurn(turn, getCommandParseOptions(session.provider)),
+        [],
+      );
       if (cmds.length > 0) {
         addLog(
           `Manually dispatched ${cmds.length} command(s) from turn ${turnId.slice(-6)}`,

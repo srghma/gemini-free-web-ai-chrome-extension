@@ -1,3 +1,4 @@
+import { type Except, Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 
 function partsToText(parts: unknown[], sep = ""): string {
@@ -48,25 +49,41 @@ function applyPatchItem(
   }
 }
 
-export function extractChatGptTextFromSse(raw: string): string {
-  if (!raw) return "";
+// ChatGPT streams delta-v1 patches over SSE. Failure modes are modelled as a
+// tagged union (see PLAN.md "No exceptions for control flow"). An empty
+// but well-formed stream that happens to carry no answer text is
+// `Except_ok("")`, not an error — it is a legitimate intermediate state.
+
+export type ChatGptParseError =
+  | { type: "empty-input" }
+  | { type: "no-data-lines" }
+  | { type: "all-lines-unparsable"; dataLines: number };
+
+export function parseChatGptSse(raw: string): Except<ChatGptParseError, string> {
+  if (!raw || raw.trim().length === 0) {
+    return Except_error({ type: "empty-input" });
+  }
 
   const state = {
     currentPath: "",
     chunks: [] as string[],
     fullSnapshot: "",
   };
+  let dataLines = 0;
+  let unparsable = 0;
 
   for (const rawLine of raw.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line.startsWith("data:")) continue;
     const dataStr = line.slice(5).trim();
     if (!dataStr || dataStr === "[DONE]") continue;
+    dataLines += 1;
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(dataStr);
     } catch {
+      unparsable += 1;
       continue;
     }
 
@@ -77,7 +94,10 @@ export function extractChatGptTextFromSse(raw: string): string {
       continue;
     }
 
-    if (!parsed || typeof parsed !== "object") continue;
+    if (!parsed || typeof parsed !== "object") {
+      unparsable += 1;
+      continue;
+    }
     const obj = parsed as Record<string, unknown>;
 
     if (Array.isArray(obj.v)) {
@@ -113,7 +133,6 @@ export function extractChatGptTextFromSse(raw: string): string {
             content?.content_type === "text" &&
             Array.isArray(content.parts)
           ) {
-            state.currentPath = "/message/content/parts/0";
             const text = partsToText(content.parts);
             if (text) state.fullSnapshot = text;
           }
@@ -137,8 +156,17 @@ export function extractChatGptTextFromSse(raw: string): string {
     }
   }
 
+  if (dataLines === 0) {
+    return Except_error({ type: "no-data-lines" });
+  }
+  if (unparsable === dataLines) {
+    return Except_error({ type: "all-lines-unparsable", dataLines });
+  }
+
   const deltaCombined = state.chunks.join("");
-  return deltaCombined.length >= state.fullSnapshot.length ? deltaCombined : state.fullSnapshot;
+  const answer =
+    deltaCombined.length >= state.fullSnapshot.length ? deltaCombined : state.fullSnapshot;
+  return Except_ok(answer);
 }
 
 export function parseChatGptRequestTurns(payload: unknown): ExtractedTurn[] {

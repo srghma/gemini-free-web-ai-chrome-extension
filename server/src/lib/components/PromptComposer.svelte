@@ -29,7 +29,7 @@
 		<textarea
 			value={text}
 			oninput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
-			rows={2}
+			rows={6}
 			placeholder="Send prompt to tab [{tabId}] (Ctrl+Enter to submit)..."
 			onkeydown={(e) => {
 				if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {

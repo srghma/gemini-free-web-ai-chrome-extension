@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { cleanBannerLangToken } from "../src/providers/deepseek/index";
 import {
-  extractDeepSeekTextFromSse,
+  parseDeepSeekSse,
   parseDeepSeekRequestTurns,
 } from "../src/providers/deepseek/networkParser";
 
@@ -13,7 +13,7 @@ describe("DeepSeek SSE & Request Parser", () => {
       'data: {"v":"DeepSeek!"}',
       "data: [DONE]",
     ].join("\n");
-    expect(extractDeepSeekTextFromSse(sse)).toBe("Hello DeepSeek!");
+    expect(parseDeepSeekSse(sse)).toEqual({ t: "ok", v: "Hello DeepSeek!" });
   });
 
   it("extracts response fragments while ignoring THINK fragments", () => {
@@ -22,7 +22,7 @@ describe("DeepSeek SSE & Request Parser", () => {
       'data: {"p":"response/fragments/1/content","o":"APPEND","v":"output"}',
       "data: [DONE]",
     ].join("\n");
-    expect(extractDeepSeekTextFromSse(sse)).toBe("Final output");
+    expect(parseDeepSeekSse(sse)).toEqual({ t: "ok", v: "Final output" });
   });
 
   it("skips THINK deltas streamed with relative -1 fragment index", () => {
@@ -35,7 +35,7 @@ describe("DeepSeek SSE & Request Parser", () => {
       'data: {"v":" How can I help?"}',
       "data: [DONE]",
     ].join("\n");
-    expect(extractDeepSeekTextFromSse(sse)).toBe("Hi! How can I help?");
+    expect(parseDeepSeekSse(sse)).toEqual({ t: "ok", v: "Hi! How can I help?" });
   });
 
   it("parses user prompt from DeepSeek request payload", () => {
@@ -49,5 +49,19 @@ describe("DeepSeek SSE & Request Parser", () => {
     expect(cleanBannerLangToken("python copy download")).toBe("python");
     expect(cleanBannerLangToken("copiardescargar")).toBe("");
     expect(cleanBannerLangToken("text")).toBe("");
+  });
+
+  it("returns typed errors for empty/unparsable SSE (Except)", () => {
+    expect(parseDeepSeekSse("")).toEqual({ t: "error", error: { type: "empty-input" } });
+    expect(parseDeepSeekSse("no data")).toEqual({
+      t: "error",
+      error: { type: "no-data-lines" },
+    });
+    const bad = "data: nope\ndata: alsomaybe";
+    const res = parseDeepSeekSse(bad);
+    expect(res.t).toBe("error");
+    if (res.t === "error") {
+      expect(res.error.type).toBe("all-lines-unparsable");
+    }
   });
 });

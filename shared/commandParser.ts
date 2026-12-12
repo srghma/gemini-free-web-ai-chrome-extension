@@ -1,3 +1,4 @@
+import { type Except, Except_error, Except_ok } from "../core/types";
 import type { ExtractedTurn, ParsedCommand, SupportedExecLang } from "./types";
 
 export type { SupportedExecLang };
@@ -43,7 +44,14 @@ const CD_SPACE_RE = /^CD\s+['"]?([^'"\r\n]+?)['"]?$/i;
 const DELETE_RE = /^DELETE\s+['"]?([^\s'"`\r\n]+)['"]?$/i;
 const WRITE_SIMPLE_RE = /^WRITE(?:\s+TO)?\s+['"]?([^\s'"`\r\n]+)['"]?$/i;
 const EXEC_TRIGGER_RE = /^EXECUTE(?:\(timeout=([0-9]+(?:\.[0-9]+)?[smhd]?)\))?$/i;
-const EXEC_INLINE_SEARCH_RE = /EXECUTE(?:\(timeout=([0-9]+(?:\.[0-9]+)?[smhd]?)\))?/gi;
+
+// Parsing failures are modelled as a tagged union so callers can branch
+// exhaustively (see PLAN.md "No exceptions for control flow"). Finding zero
+// commands is NOT a failure — it is `Except_ok([])`. The only true parse
+// failures are empty input and a fence that never closes.
+export type CommandParseError =
+  | { type: "empty-input" }
+  | { type: "unterminated-fence"; fenceLang: string; partialCommands: ParsedCommand[] };
 
 export function normalizeSupportedLanguage(raw: string | null | undefined): SupportedExecLang | null {
   if (!raw) return null;
@@ -73,11 +81,13 @@ export function cleanExtractedCode(code: string): string {
     .trim();
 }
 
-export function extractCommandsFromText(
+export function parseCommands(
   text: string,
   options?: CommandParseOptions,
-): ParsedCommand[] {
-  if (!text) return [];
+): Except<CommandParseError, ParsedCommand[]> {
+  if (!text || text.trim().length === 0) {
+    return Except_error({ type: "empty-input" });
+  }
 
   const commands: ParsedCommand[] = [];
   const lines = text.replace(/\r\n/g, "\n").split("\n");
@@ -189,46 +199,71 @@ export function extractCommandsFromText(
     pendingWritePath = null;
   }
 
-  return commands;
+  if (inFence) {
+    return Except_error({
+      type: "unterminated-fence",
+      fenceLang,
+      partialCommands: commands,
+    });
+  }
+  return Except_ok(commands);
 }
 
-export function extractCommandsFromTurn(
+export function parseCommandsFromTurn(
   turn: ExtractedTurn,
   options?: CommandParseOptions,
-): ParsedCommand[] {
+): Except<CommandParseError, ParsedCommand[]> {
   const chat = turn.chatContent ?? "";
-  const direct = extractCommandsFromText(chat, options);
-  if (direct.length > 0) return direct;
 
-  const triggers = Array.from(chat.matchAll(EXEC_INLINE_SEARCH_RE));
-  if (triggers.length > 0 && turn.codeBlocks.length > 0) {
+  const direct = parseCommands(chat, options);
+  const directList =
+    direct.t === "ok"
+      ? direct.v
+      : direct.error.type === "unterminated-fence"
+        ? direct.error.partialCommands
+        : [];
+  if (directList.length > 0) return Except_ok(directList);
+
+  // Positional pairing is only safe when every trigger is a *bare* EXECUTE
+  // line (never a prose mention like "I'll EXECUTE that") AND the trigger
+  // count equals the code-block count. Any other shape falls through to the
+  // synthesized path, where parseCommands requires EXECUTE to sit on its own
+  // line immediately before the fence.
+  const triggerLines: { timeout: string }[] = [];
+  for (const rawLine of chat.split("\n")) {
+    const m = rawLine.trim().match(EXEC_TRIGGER_RE);
+    if (m) triggerLines.push({ timeout: m[1] || DEFAULT_COMMAND_TIMEOUT });
+  }
+  if (triggerLines.length > 0 && triggerLines.length === turn.codeBlocks.length) {
     const paired: ParsedCommand[] = [];
-    for (let i = 0; i < triggers.length; i += 1) {
-      const m = triggers[i];
-      const cb = turn.codeBlocks[i];
-      if (!m || !cb) continue;
+    for (let k = 0; k < triggerLines.length; k += 1) {
+      const trig = triggerLines[k];
+      const cb = turn.codeBlocks[k];
+      if (!trig || !cb) continue;
       const code = cleanExtractedCode(cb.code);
       const lang = resolveExecLang(cb.language, options);
       if (code && lang) {
         paired.push({
           lang,
-          timeout: m[1] || DEFAULT_COMMAND_TIMEOUT,
+          timeout: trig.timeout,
           code,
           rawTrigger: "EXECUTE",
           path: "",
         });
       }
     }
-    if (paired.length > 0) return paired;
+    if (paired.length > 0) return Except_ok(paired);
   }
 
   let synthesized = chat;
   for (const cb of turn.codeBlocks) {
     synthesized += `\n\`\`\`${cb.language}\n${cb.code}\n\`\`\`\n`;
   }
-  return extractCommandsFromText(synthesized, options);
+  return parseCommands(synthesized, options);
 }
 
 export function hasExecutableCommands(text: string, options?: CommandParseOptions): boolean {
-  return extractCommandsFromText(text, options).length > 0;
+  const result = parseCommands(text, options);
+  if (result.t === "ok") return result.v.length > 0;
+  return result.error.type === "unterminated-fence" && result.error.partialCommands.length > 0;
 }

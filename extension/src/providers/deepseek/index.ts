@@ -2,7 +2,7 @@ import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
-import { extractDeepSeekTextFromSse, parseDeepSeekRequestTurns } from "./networkParser";
+import { parseDeepSeekRequestTurns, parseDeepSeekSse } from "./networkParser";
 import { getDeepSeekPromptStatus, isDeepSeekGenerating, submitDeepSeekPrompt } from "./promptBox";
 
 const KNOWN_FENCE_LANG_RE = /^[a-z0-9_+-]+$/i;
@@ -161,8 +161,9 @@ export const deepSeekProvider: ChatProvider = {
   },
 
   parseStreamCandidates(rawResponse) {
-    const text = extractDeepSeekTextFromSse(rawResponse);
-    return text.trim().length > 0 ? [text] : [];
+    const parsed = parseDeepSeekSse(rawResponse);
+    if (parsed.t !== "ok" || parsed.v.trim().length === 0) return [];
+    return [parsed.v];
   },
 
   extractDomTurns() {

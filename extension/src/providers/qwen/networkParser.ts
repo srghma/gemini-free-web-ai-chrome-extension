@@ -1,3 +1,4 @@
+import { type Except, Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 
 // Qwen streams OpenAI-style SSE. Each `data:` line is a JSON object whose
@@ -8,27 +9,51 @@ import type { ExtractedTurn } from "../../types";
 //       incremental answer token to append
 //   delta.status === "finished"        -> terminal (no content)
 // We keep only the "answer" phase and drop any "thinking*" phase.
-export function extractQwenTextFromSse(raw: string): string {
-  if (!raw) return "";
+//
+// Wire-format failures are modelled as a tagged union so callers can branch
+// exhaustively (see PLAN.md "No exceptions for control flow"). A stream that
+// is simply empty *by design* (no answer tokens yet) is `Except_ok("")` — it
+// is not a failure.
+
+export type QwenParseError =
+  | { type: "empty-input" }
+  | { type: "no-data-lines" }
+  | { type: "all-lines-unparsable"; dataLines: number };
+
+export function parseQwenSse(raw: string): Except<QwenParseError, string> {
+  if (!raw || raw.trim().length === 0) {
+    return Except_error({ type: "empty-input" });
+  }
+
   const chunks: string[] = [];
+  let dataLines = 0;
+  let unparsable = 0;
 
   for (const rawLine of raw.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line.startsWith("data:")) continue;
     const dataStr = line.slice(5).trim();
     if (!dataStr || dataStr === "[DONE]") continue;
+    dataLines += 1;
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(dataStr);
     } catch {
+      unparsable += 1;
       continue;
     }
-    if (!parsed || typeof parsed !== "object") continue;
+    if (!parsed || typeof parsed !== "object") {
+      unparsable += 1;
+      continue;
+    }
 
     const obj = parsed as Record<string, unknown>;
     const choices = obj.choices;
-    if (!Array.isArray(choices)) continue;
+    if (!Array.isArray(choices)) {
+      unparsable += 1;
+      continue;
+    }
     const first = choices[0] as Record<string, unknown> | undefined;
     const delta = first?.delta as Record<string, unknown> | undefined;
     if (!delta) continue;
@@ -42,7 +67,13 @@ export function extractQwenTextFromSse(raw: string): string {
     }
   }
 
-  return chunks.join("");
+  if (dataLines === 0) {
+    return Except_error({ type: "no-data-lines" });
+  }
+  if (unparsable === dataLines) {
+    return Except_error({ type: "all-lines-unparsable", dataLines });
+  }
+  return Except_ok(chunks.join(""));
 }
 
 export function parseQwenRequestTurns(payload: unknown): ExtractedTurn[] {

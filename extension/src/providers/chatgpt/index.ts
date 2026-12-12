@@ -1,7 +1,7 @@
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import type { ChatProvider } from "../types";
-import { extractChatGptTextFromSse, parseChatGptRequestTurns } from "./networkParser";
+import { parseChatGptRequestTurns, parseChatGptSse } from "./networkParser";
 import { getChatGptPromptStatus, isChatGptGenerating, submitChatGptPrompt } from "./promptBox";
 
 function extractChatGptDomTurns(): ExtractedTurn[] {
@@ -80,8 +80,9 @@ export const chatGptProvider: ChatProvider = {
   },
 
   parseStreamCandidates(rawResponse) {
-    const text = extractChatGptTextFromSse(rawResponse);
-    return text.trim().length > 0 ? [text] : [];
+    const parsed = parseChatGptSse(rawResponse);
+    if (parsed.t !== "ok" || parsed.v.trim().length === 0) return [];
+    return [parsed.v];
   },
 
   extractDomTurns() {

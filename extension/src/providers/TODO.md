@@ -5,7 +5,9 @@ Other free / high-quota web chat UIs to add to the multiplexer (excluding Claude
 - [ ] **Qwen Chat** (`https://chat.qwen.ai/*`) — generous free Qwen3 / Qwen-Coder limits; `fetch` SSE completion endpoint.
 - [ ] **Google Gemini Web** (`https://gemini.google.com/*`) — free Gemini models; Closure batchexecute/StreamGenerate RPC.
 - [ ] **Grok** (`https://grok.com/*`) — generous free tier; `fetch` streaming JSON lines.
-- [ ] **Kimi** (`https://www.kimi.com/*` / `https://kimi.moonshot.cn/*`) — long context free tier; `fetch` SSE.
+- [x] ~~**Kimi**~~ — **unsupported / removed** (real transport is Connect-RPC over
+      fetch; `providers/kimi/*` is kept on disk but is not wired into the registry,
+      manifest, or `injected.ts`). See PLAN.md backlog #2.
 - [ ] **Z.ai / GLM** (`https://chat.z.ai/*`) — free GLM models; `fetch` SSE.
 - [ ] **Mistral Le Chat** (`https://chat.mistral.ai/*`) — free coding/chat limits; `fetch` stream.
 - [ ] **Perplexity** (`https://www.perplexity.ai/*`) — search-backed web chat; `fetch` SSE.

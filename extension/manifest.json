@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Web AI Controller",
   "version": "1.5.0",
-  "description": "Multiplex Google AI Studio, ChatGPT, DeepSeek, and Kimi to local execution daemon with zero-delay network stream interception and AutoScroll",
+  "description": "Multiplex Google AI Studio, ChatGPT, DeepSeek, and Qwen to local execution daemon with zero-delay network stream interception and AutoScroll",
   "permissions": ["storage"],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -15,9 +15,6 @@
         "https://chatgpt.com/*",
         "https://chat.deepseek.com/*",
         "https://www.deepseek.com/*",
-        "https://www.kimi.com/*",
-        "https://kimi.com/*",
-        "https://www.kimi.ai/*",
         "https://chat.qwen.ai/*",
         "https://qwen.ai/*"
       ],
@@ -31,9 +28,6 @@
         "https://chatgpt.com/*",
         "https://chat.deepseek.com/*",
         "https://www.deepseek.com/*",
-        "https://www.kimi.com/*",
-        "https://kimi.com/*",
-        "https://www.kimi.ai/*",
         "https://chat.qwen.ai/*",
         "https://qwen.ai/*"
       ],

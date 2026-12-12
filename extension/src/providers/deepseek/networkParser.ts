@@ -1,3 +1,4 @@
+import { type Except, Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 
 function isResponseContentPath(
@@ -24,28 +25,46 @@ function isResponseContentPath(
   return fType !== "THINK";
 }
 
-export function extractDeepSeekTextFromSse(raw: string): string {
-  if (!raw) return "";
+// DeepSeek streams delta patches over SSE. Failure modes are modelled as a
+// tagged union (see PLAN.md "No exceptions for control flow"). A well-formed
+// stream with no answer text is `Except_ok("")` — legitimate intermediate.
+
+export type DeepSeekParseError =
+  | { type: "empty-input" }
+  | { type: "no-data-lines" }
+  | { type: "all-lines-unparsable"; dataLines: number };
+
+export function parseDeepSeekSse(raw: string): Except<DeepSeekParseError, string> {
+  if (!raw || raw.trim().length === 0) {
+    return Except_error({ type: "empty-input" });
+  }
 
   let currentPath = "";
   let lastFragmentIndex = -1;
   const fragmentTypes = new Map<string, string>();
   const chunks: string[] = [];
+  let dataLines = 0;
+  let unparsable = 0;
 
   for (const rawLine of raw.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line.startsWith("data:")) continue;
     const dataStr = line.slice(5).trim();
     if (!dataStr || dataStr === "[DONE]") continue;
+    dataLines += 1;
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(dataStr);
     } catch {
+      unparsable += 1;
       continue;
     }
 
-    if (!parsed || typeof parsed !== "object") continue;
+    if (!parsed || typeof parsed !== "object") {
+      unparsable += 1;
+      continue;
+    }
     const obj = parsed as Record<string, unknown>;
 
     if (Array.isArray(obj.choices)) {
@@ -112,7 +131,13 @@ export function extractDeepSeekTextFromSse(raw: string): string {
     }
   }
 
-  return chunks.join("");
+  if (dataLines === 0) {
+    return Except_error({ type: "no-data-lines" });
+  }
+  if (unparsable === dataLines) {
+    return Except_error({ type: "all-lines-unparsable", dataLines });
+  }
+  return Except_ok(chunks.join(""));
 }
 
 export function parseDeepSeekRequestTurns(payload: unknown): ExtractedTurn[] {

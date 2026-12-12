@@ -4,6 +4,8 @@ import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, type Plugin } from "vite";
 
+const coreDir = new URL("../core", import.meta.url).pathname;
+
 const BACKEND_INTERNAL_PORT = Number.parseInt(
   process.env.GEMINI_BRIDGE_BACKEND_PORT ?? "18765",
   10,
@@ -57,6 +59,11 @@ export default defineConfig({
     sveltekit({ adapter: adapter({ fallback: "index.html" }) }),
     geminiBridgeDevPlugin(),
   ],
+  resolve: {
+    alias: {
+      "@core": coreDir,
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

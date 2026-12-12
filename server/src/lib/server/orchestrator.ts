@@ -1,4 +1,5 @@
-import { extractCommandsFromTurn, getCommandParseOptions } from "../../../../shared/commandParser";
+import { Except_getD } from "../../../../core/types";
+import { getCommandParseOptions, parseCommandsFromTurn } from "../../../../shared/commandParser";
 import type {
   CodeBlockResultDto,
   ParsedCommand,
@@ -319,12 +320,27 @@ export function applyUserVariantChoice(session: TabSession, variantIdx: number):
     codeBlocks: extractFencedCodeBlocks(chosen.text),
   };
   session.turns.push(committedTurn);
-  session.handledTurnIds.add(turnId);
   session.pendingVariantChoice = null;
   session.preferenceVote = null;
 
-  const cmds = extractCommandsFromTurn(committedTurn, getCommandParseOptions(session.provider));
-  if (cmds.length > 0 && session.autoExecute) {
+  const cmds = Except_getD(
+    parseCommandsFromTurn(committedTurn, getCommandParseOptions(session.provider)),
+    [],
+  );
+
+  if (cmds.length === 0) {
+    session.handledTurnIds.add(turnId);
+  } else if (!session.autoExecute) {
+    // Do NOT mark handled: the user may enable auto-execute later, and
+    // ui_set_auto_execute re-runs checkAndDispatchSettledTurns so this turn
+    // can still be dispatched. Marking it here was the same bug as in
+    // checkAndDispatchSettledTurns.
+    addLog(
+      `Auto-execute disabled: ${cmds.length} command(s) in selected variant awaiting manual run for [${session.tabId}]`,
+      "warn",
+    );
+  } else {
+    session.handledTurnIds.add(turnId);
     addLog(`Found ${cmds.length} command(s) in selected variant for [${session.tabId}]`, "info");
     enqueueBatch({
       tabId: session.tabId,
@@ -332,8 +348,6 @@ export function applyUserVariantChoice(session: TabSession, variantIdx: number):
       autoSubmit: true,
       action: "execute",
     });
-  } else if (cmds.length > 0) {
-    addLog(`Auto-execute paused: ${cmds.length} command(s) held for [${session.tabId}]`, "warn");
   }
 
   broadcastUiState();
@@ -344,28 +358,32 @@ export function checkAndDispatchSettledTurns(session: TabSession): void {
   const latest = session.turns[session.turns.length - 1];
   if (!latest || latest.type === "user" || session.handledTurnIds.has(latest.id)) return;
 
-  const cmds = extractCommandsFromTurn(latest, getCommandParseOptions(session.provider));
-  session.handledTurnIds.add(latest.id);
+  if (latest.status !== "completed") return;
 
-  if (cmds.length > 0) {
-    if (session.autoExecute) {
-      addLog(
-        `Found ${cmds.length} command(s) in turn ${latest.id.slice(-6)} for [${session.tabId}]`,
-        "info",
-      );
-      enqueueBatch({
-        tabId: session.tabId,
-        commands: cmds,
-        autoSubmit: true,
-        action: "execute",
-      });
-    } else {
-      addLog(
-        `Auto-execute disabled: ${cmds.length} command(s) in turn ${latest.id.slice(-6)} awaiting manual run`,
-        "warn",
-      );
-    }
+  const cmds = Except_getD(
+    parseCommandsFromTurn(latest, getCommandParseOptions(session.provider)),
+    [],
+  );
+
+  if (cmds.length === 0) {
+    session.handledTurnIds.add(latest.id);
+    return;
   }
+
+  if (!session.autoExecute) {
+    addLog(
+      `Auto-execute disabled: ${cmds.length} command(s) in turn ${latest.id.slice(-6)} awaiting manual run`,
+      "warn",
+    );
+    return;
+  }
+
+  session.handledTurnIds.add(latest.id);
+  addLog(
+    `Found ${cmds.length} command(s) in turn ${latest.id.slice(-6)} for [${session.tabId}]`,
+    "info",
+  );
+  enqueueBatch({ tabId: session.tabId, commands: cmds, autoSubmit: true, action: "execute" });
 }
 
 export function dispatchCodeBlockExecution(
