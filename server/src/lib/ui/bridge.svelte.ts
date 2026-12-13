@@ -266,8 +266,16 @@ class BridgeUiStore {
     this.send("ui_write_block", { tabId, blockId, path, code });
   }
 
-  runTurnCommands(tabId: string, turnId: string): void {
-    this.send("ui_run_turn_commands", { tabId, turnId });
+  runTurnCommands(
+    tabId: string,
+    turnId: string,
+    selectedBlocks?: Array<{ blockId: string; lang: string; code: string }>,
+  ): void {
+    this.send("ui_run_turn_commands", {
+      tabId,
+      turnId,
+      ...(selectedBlocks && selectedBlocks.length > 0 ? { selectedBlocks } : {}),
+    });
   }
 
   openExtractModal(tabId: string, rawMarkdown: string): void {

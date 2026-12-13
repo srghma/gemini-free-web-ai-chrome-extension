@@ -1,6 +1,6 @@
 import { assertNever } from "../core/asserts";
 import { type Option, Option_isSome, Option_none, Option_some } from "../core/types";
-import { scanResponseTokens } from "./responseBlocks";
+import { type ResponseToken, scanResponseTokens } from "./responseBlocks";
 
 export interface FileBlock {
   index: number;
@@ -103,11 +103,11 @@ export function normalizeFileContent(content: string): string {
   return `${content.replace(/\r\n/g, "\n").trimEnd()}\n`;
 }
 
-export function parseMarkdownFiles(rawText: string): FileBlock[] {
+export function parseMarkdownFilesFromTokens(tokens: readonly ResponseToken[]): FileBlock[] {
   const files: FileBlock[] = [];
   let pendingPath: Option<string> = Option_none;
 
-  for (const tok of scanResponseTokens(rawText)) {
+  for (const tok of tokens) {
     switch (tok.t) {
       case "prose_line": {
         const found = matchProsePath(tok.text.trim());
@@ -162,4 +162,8 @@ export function parseMarkdownFiles(rawText: string): FileBlock[] {
   }
 
   return files;
+}
+
+export function parseMarkdownFiles(rawText: string): FileBlock[] {
+  return parseMarkdownFilesFromTokens(scanResponseTokens(rawText));
 }

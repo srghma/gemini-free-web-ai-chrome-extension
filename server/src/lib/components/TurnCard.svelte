@@ -14,12 +14,16 @@
 	} from '@lucide/svelte';
 	import { Except_getD } from '../../../../core/types';
 	import {
+		extractBlockCommands,
 		getCommandParseOptions,
-		parseCommandsFromTurn
+		summarizeTurnCommandsFromTokens
 	} from '../../../../shared/commandParser';
-	import { parseMarkdownFiles } from '../../../../shared/mdExtractor';
+	import { parseMarkdownFilesFromTokens } from '../../../../shared/mdExtractor';
+	import {
+		scanResponseTokens,
+		tokensToResponseSegments
+	} from '../../../../shared/responseBlocks';
 	import type { CodeBlockResultDto, ExtractedTurn } from '../../../../shared/types';
-	import { splitMarkdownSegments } from '../ui/markdown';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 	import CodeBlockCard from './CodeBlockCard.svelte';
 	import ProseMarkdown from './ProseMarkdown.svelte';
@@ -34,7 +38,11 @@
 		onExecuteBlock: (blockId: string, lang: string, code: string) => void;
 		onWriteBlock: (blockId: string, path: string, code: string) => void;
 		onExtractMessage: (tabId: string, rawMarkdown: string) => void;
-		onRunTurnCommands: (tabId: string, turnId: string) => void;
+		onRunTurnCommands: (
+			tabId: string,
+			turnId: string,
+			selectedBlocks?: Array<{ blockId: string; lang: string; code: string }>
+		) => void;
 		onSendResult: (tabId: string, result: CodeBlockResultDto) => void;
 		onSendBatchResults: (tabId: string, results: CodeBlockResultDto[]) => void;
 	}
@@ -59,6 +67,7 @@
 	let userExpandedOverride = $state<boolean | null>(null);
 	let turnCopied = $state(false);
 	let batchCopied = $state(false);
+	let selectedBlockIds = $state<Record<string, boolean>>({});
 
 	const providerLabel = $derived(
 		provider === 'chatgpt'
@@ -94,12 +103,35 @@
 	});
 
 	const allowEmptyLangExecute = $derived(Boolean(commandParseOptions.allowEmptyLangExecute));
-	const segments = $derived(splitMarkdownSegments(fullAiMarkdown, turn.id));
-	const fileCount = $derived(parseMarkdownFiles(fullAiMarkdown).length);
-	const detectedCommands = $derived(
+	const tokens = $derived(scanResponseTokens(fullAiMarkdown, turn.id));
+	const segments = $derived(tokensToResponseSegments(tokens));
+	const fileCount = $derived(parseMarkdownFilesFromTokens(tokens).length);
+	const turnSummary = $derived(
 		turn.type === 'user'
-			? []
-			: Except_getD(parseCommandsFromTurn(turn, commandParseOptions), [])
+			? null
+			: summarizeTurnCommandsFromTokens(turn, tokens, commandParseOptions)
+	);
+	const autoExecCommands = $derived(
+		turnSummary ? Except_getD(turnSummary.autoExecResult, []) : []
+	);
+	const runnableSegments = $derived(
+		segments
+			.filter((seg): seg is Extract<typeof seg, { kind: 'code' }> => seg.kind === 'code')
+			.map((seg) => ({
+				seg,
+				commands: extractBlockCommands(seg.language, seg.code, commandParseOptions)
+			}))
+			.filter((item) => item.commands.length > 0)
+	);
+	const selectedSegments = $derived(
+		runnableSegments.filter((item) => Boolean(selectedBlockIds[item.seg.id]))
+	);
+	const hasSelection = $derived(selectedSegments.length > 0);
+	const detectedCommands = $derived(turnSummary ? turnSummary.manualCommands : []);
+	const runButtonCount = $derived(
+		hasSelection
+			? selectedSegments.reduce((sum, item) => sum + item.commands.length, 0)
+			: detectedCommands.length
 	);
 
 	const executedBlockResults = $derived.by(() => {
@@ -242,13 +274,29 @@
 					</button>
 				{/if}
 
-				{#if detectedCommands.length > 0 && !autoExecute}
+				{#if runButtonCount > 0 && (!autoExecute || autoExecCommands.length === 0 || hasSelection)}
 					<button
 						type="button"
-						onclick={() => onRunTurnCommands(tabId, turn.id)}
+						onclick={() =>
+							onRunTurnCommands(
+								tabId,
+								turn.id,
+								hasSelection
+									? selectedSegments.map((item) => ({
+											blockId: item.seg.id,
+											lang: item.seg.language,
+											code: item.seg.code
+										}))
+									: undefined
+							)}
 						class="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
 					>
-						<Play class="h-3 w-3" /> Run {detectedCommands.length} Cmd(s)
+						<Play class="h-3 w-3" />
+						{#if hasSelection}
+							Run {runButtonCount} Selected Cmd(s)
+						{:else}
+							Run {runButtonCount} Cmd(s)
+						{/if}
 					</button>
 				{/if}
 
@@ -326,6 +374,10 @@
 							code={seg.code}
 							detectedPath={seg.detectedPath}
 							{allowEmptyLangExecute}
+							selected={Boolean(selectedBlockIds[seg.id])}
+							onToggleSelect={(bId) => {
+								selectedBlockIds = { ...selectedBlockIds, [bId]: !selectedBlockIds[bId] };
+							}}
 							running={Boolean(runningBlocks[seg.id])}
 							result={codeResults[seg.id]}
 							onExecute={onExecuteBlock}

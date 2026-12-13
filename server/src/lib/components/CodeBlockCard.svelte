@@ -27,6 +27,8 @@
 		code: string;
 		detectedPath: string | null;
 		allowEmptyLangExecute?: boolean;
+		selected?: boolean;
+		onToggleSelect?: (blockId: string) => void;
 		running: boolean;
 		result: CodeBlockResultDto | undefined;
 		onExecute: (blockId: string, lang: string, code: string) => void;
@@ -40,6 +42,8 @@
 		code,
 		detectedPath,
 		allowEmptyLangExecute = false,
+		selected = false,
+		onToggleSelect,
 		running,
 		result,
 		onExecute,
@@ -70,6 +74,8 @@
 		if (!Option_isSome(parsed.toolCalls)) return [];
 		return toolCallsToCommands(parsed.toolCalls.v);
 	});
+
+	const isSelectable = $derived(Boolean(onToggleSelect) && (Boolean(execLang) || toolCallCommands.length > 0));
 
 	const codeLines = $derived(code.split('\n'));
 	const isFoldable = $derived(codeLines.length > uiConfig.value.maxCodeLines);
@@ -143,6 +149,15 @@
 		class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/90 px-2.5 py-1"
 	>
 		<div class="flex items-center gap-2">
+			{#if isSelectable}
+				<input
+					type="checkbox"
+					checked={selected}
+					onchange={() => onToggleSelect?.(blockId)}
+					class="h-3.5 w-3.5 cursor-pointer rounded border-zinc-600 bg-zinc-800 accent-emerald-500"
+					title="Select script for batch run"
+				/>
+			{/if}
 			<span class="font-mono text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
 				{language || 'text'}
 			</span>

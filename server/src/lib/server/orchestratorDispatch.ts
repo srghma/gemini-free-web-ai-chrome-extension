@@ -11,10 +11,16 @@ import {
   Option_none,
   Option_some,
 } from "../../../../core/types";
-import { getCommandParseOptions, parseCommandsFromTurn } from "../../../../shared/commandParser";
+import {
+  type CommandParseOptions,
+  extractBlockCommands,
+  getCommandParseOptions,
+  parseAutoExecCommandsFromTurn,
+  resolveTurnManualCommands,
+} from "../../../../shared/commandParser";
 import { toolCallsToCommands } from "../../../../shared/toolCallMapper";
 import { parseToolCalls } from "../../../../shared/toolCalls";
-import type { ParsedCommand } from "../../../../shared/types";
+import type { ExtractedTurn, ParsedCommand } from "../../../../shared/types";
 import { enqueueBatch } from "./orchestratorQueue";
 import { broadcastUiState } from "./orchestratorTransport";
 import { addLog } from "./state";
@@ -30,6 +36,12 @@ export type TurnDispatchPlan =
 export interface BlockExecutionPlan {
   readonly commands: ParsedCommand[];
   readonly logMessage: (tabId: string) => string;
+}
+
+export interface SelectedBlockInput {
+  readonly blockId?: string;
+  readonly lang: string;
+  readonly code: string;
 }
 
 export function planTurnDispatch(
@@ -48,7 +60,7 @@ export function planTurnDispatch(
   if (latest.status !== "completed") return Option_none;
 
   const cmds = Except_getD(
-    parseCommandsFromTurn(latest, getCommandParseOptions(session.provider)),
+    parseAutoExecCommandsFromTurn(latest, getCommandParseOptions(session.provider)),
     [],
   );
   if (cmds.length === 0) {
@@ -58,6 +70,22 @@ export function planTurnDispatch(
     return Option_some({ t: "await_manual", turnId: latest.id, commandCount: cmds.length });
   }
   return Option_some({ t: "enqueue", turnId: latest.id, commands: cmds });
+}
+
+export function planTurnSelectedBlocksExecution(
+  blocks: readonly SelectedBlockInput[],
+  options?: CommandParseOptions,
+): Except<string, BlockExecutionPlan & { readonly blockId?: string }> {
+  const commands = blocks.flatMap((block) => extractBlockCommands(block.lang, block.code, options));
+  if (commands.length === 0) {
+    return Except_error("No executable commands in selected block(s)");
+  }
+  return Except_ok({
+    commands,
+    blockId: blocks.length === 1 ? blocks[0]?.blockId : undefined,
+    logMessage: (tabId) =>
+      `Manually dispatched ${commands.length} selected command(s) for [${tabId}]`,
+  });
 }
 
 export function planCodeBlockExecution(
@@ -157,6 +185,39 @@ export function dispatchCodeBlockExecution(
   return { ok: true, error: "" };
 }
 
+export function dispatchTurnManualCommands(
+  session: TabSession,
+  turn: ExtractedTurn,
+  selectedBlocks?: readonly SelectedBlockInput[],
+): boolean {
+  const opts = getCommandParseOptions(session.provider);
+  if (selectedBlocks && selectedBlocks.length > 0) {
+    const plan = planTurnSelectedBlocksExecution(selectedBlocks, opts);
+    if (Except_isError(plan)) return false;
+    addLog(plan.v.logMessage(session.tabId), "info");
+    enqueueBatch({
+      tabId: session.tabId,
+      commands: plan.v.commands,
+      autoSubmit: true,
+      blockId: plan.v.blockId,
+      action: "execute",
+    });
+    broadcastUiState();
+    return true;
+  }
+
+  const cmds = resolveTurnManualCommands(turn, opts);
+  if (cmds.length === 0) return false;
+  addLog(`Manually dispatched ${cmds.length} command(s) from turn ${turn.id.slice(-6)}`, "info");
+  enqueueBatch({
+    tabId: session.tabId,
+    commands: cmds,
+    autoSubmit: true,
+    action: "execute",
+  });
+  broadcastUiState();
+  return true;
+}
 export function dispatchCodeBlockWrite(
   session: TabSession,
   filePath: string,

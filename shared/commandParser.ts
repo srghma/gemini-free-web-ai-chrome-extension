@@ -10,7 +10,8 @@ import {
   Option_some,
 } from "../core/types";
 import { type ResponseToken, scanResponseTokens } from "./responseBlocks";
-import { parseToolCallCommandsFromTurn } from "./toolCallMapper";
+import { parseToolCallCommandsFromTurn, toolCallsToCommands } from "./toolCallMapper";
+import { parseToolCalls } from "./toolCalls";
 export { xmlToMarkdown } from "./xmlProtocol";
 export {
   type ToolCallMapError,
@@ -343,6 +344,155 @@ function parseCommandsFromTurnMarkdown(
   return direct;
 }
 
+export interface TurnScriptBlock {
+  readonly language: string;
+  readonly code: string;
+  readonly commands: ParsedCommand[];
+}
+
+/**
+ * Extract executable commands from a standalone code block (language script or tool_calls).
+ */
+export function extractBlockCommands(
+  language: string,
+  code: string,
+  options?: CommandParseOptions,
+): ParsedCommand[] {
+  const trimmed = code.trim();
+  if (!trimmed) return [];
+  const norm = language.trim().toLowerCase();
+
+  if (norm === "tool_calls" || norm === "tool_call" || norm === "toolcalls") {
+    const parsed = parseToolCalls(trimmed);
+    return Option_isSome(parsed.toolCalls) ? toolCallsToCommands(parsed.toolCalls.v) : [];
+  }
+
+  const execLang =
+    normalizeSupportedLanguage(language) ??
+    (!norm && options?.allowEmptyLangExecute !== false
+      ? (options?.defaultEmptyLang ?? DEFAULT_EMPTY_LANG_EXECUTE)
+      : null);
+  if (execLang) {
+    return [
+      {
+        lang: execLang,
+        timeout: DEFAULT_COMMAND_TIMEOUT,
+        code: trimmed,
+        rawTrigger: "EXECUTE",
+        path: "",
+      },
+    ];
+  }
+
+  if (norm === "json" || norm === "") {
+    const parsed = parseToolCalls(trimmed);
+    return Option_isSome(parsed.toolCalls) ? toolCallsToCommands(parsed.toolCalls.v) : [];
+  }
+
+  return [];
+}
+
+export interface TurnCommandSummary {
+  readonly explicitResult: Except<CommandParseError, ParsedCommand[]>;
+  readonly scriptBlocks: readonly TurnScriptBlock[];
+  readonly manualCommands: ParsedCommand[];
+  readonly autoExecResult: Except<CommandParseError, ParsedCommand[]>;
+}
+
+export function extractTurnScriptBlocksFromTokens(
+  turn: ExtractedTurn,
+  tokens: readonly ResponseToken[],
+  options?: CommandParseOptions,
+): TurnScriptBlock[] {
+  const chat = turn.chatContent ?? "";
+  const tokenBlocks = tokens.flatMap((tok) =>
+    tok.t === "code_block" && tok.closed && tok.code.trim().length > 0
+      ? [{ language: tok.language, code: tok.code.trim() }]
+      : [],
+  );
+  const extraBlocks =
+    turn.codeBlocks.length > 0 && !chat.includes("```")
+      ? turn.codeBlocks.flatMap((cb) => {
+          const cleaned = cleanExtractedCode(cb.code);
+          return cleaned && !chat.includes(cleaned)
+            ? [{ language: cb.language, code: cleaned }]
+            : [];
+        })
+      : [];
+
+  return [...tokenBlocks, ...extraBlocks].flatMap((block) => {
+    const commands = extractBlockCommands(block.language, block.code, options);
+    return commands.length > 0
+      ? [{ language: block.language, code: block.code, commands }]
+      : [];
+  });
+}
+
+export function extractTurnScriptBlocks(
+  turn: ExtractedTurn,
+  options?: CommandParseOptions,
+): TurnScriptBlock[] {
+  const chat = turn.chatContent ?? "";
+  const tokens = chat.trim().length > 0 ? scanResponseTokens(chat) : [];
+  return extractTurnScriptBlocksFromTokens(turn, tokens, options);
+}
+
+function parseExplicitCommandsFromTurnTokens(
+  turn: ExtractedTurn,
+  tokens: readonly ResponseToken[],
+  options?: CommandParseOptions,
+): Except<CommandParseError, ParsedCommand[]> {
+  const markdownResult = parseCommandsFromTurnMarkdown(turn, tokens, options);
+  if (collectCommands(markdownResult).length > 0) return markdownResult;
+
+  const toolCallCommands = parseToolCallCommandsFromTurn(turn, tokens);
+  if (toolCallCommands.length > 0) return Except_ok(toolCallCommands);
+
+  return markdownResult;
+}
+
+/**
+ * Single-pass command summary over pre-scanned `ResponseToken[]`:
+ * computes explicit commands, runnable script blocks, manual fallback commands,
+ * and the strict auto-exec decision without re-scanning the turn text.
+ */
+export function summarizeTurnCommandsFromTokens(
+  turn: ExtractedTurn,
+  tokens: readonly ResponseToken[],
+  options?: CommandParseOptions,
+): TurnCommandSummary {
+  const explicitResult = parseExplicitCommandsFromTurnTokens(turn, tokens, options);
+  const explicitCmds = collectCommands(explicitResult);
+  const scriptBlocks = extractTurnScriptBlocksFromTokens(turn, tokens, options);
+  const manualCommands =
+    explicitCmds.length > 0
+      ? explicitCmds
+      : scriptBlocks.flatMap((b) => b.commands);
+
+  let autoExecResult = explicitResult;
+  if (explicitCmds.length === 0 && scriptBlocks.length === 1) {
+    const only = scriptBlocks[0];
+    if (
+      only &&
+      normalizeSupportedLanguage(only.language) === "python" &&
+      /\bailib\b/.test(only.code)
+    ) {
+      autoExecResult = Except_ok(only.commands);
+    }
+  }
+
+  return { explicitResult, scriptBlocks, manualCommands, autoExecResult };
+}
+
+export function summarizeTurnCommands(
+  turn: ExtractedTurn,
+  options?: CommandParseOptions,
+): TurnCommandSummary {
+  const chat = turn.chatContent ?? "";
+  const tokens = chat.trim().length > 0 ? scanResponseTokens(chat) : [];
+  return summarizeTurnCommandsFromTokens(turn, tokens, options);
+}
+
 /**
  * Parse the commands the model asked us to run in a single scanned pass.
  */
@@ -352,13 +502,31 @@ export function parseCommandsFromTurn(
 ): Except<CommandParseError, ParsedCommand[]> {
   const chat = turn.chatContent ?? "";
   const tokens = chat.trim().length > 0 ? scanResponseTokens(chat) : [];
-  const markdownResult = parseCommandsFromTurnMarkdown(turn, tokens, options);
-  if (collectCommands(markdownResult).length > 0) return markdownResult;
+  return parseExplicitCommandsFromTurnTokens(turn, tokens, options);
+}
 
-  const toolCallCommands = parseToolCallCommandsFromTurn(turn, tokens);
-  if (toolCallCommands.length > 0) return Except_ok(toolCallCommands);
+/**
+ * Commands used by manual `Run N Cmd(s)` when user runs the whole turn:
+ * explicit EXECUTE/tool_calls commands if present, otherwise all runnable script blocks.
+ */
+export function resolveTurnManualCommands(
+  turn: ExtractedTurn,
+  options?: CommandParseOptions,
+): ParsedCommand[] {
+  return summarizeTurnCommands(turn, options).manualCommands;
+}
 
-  return markdownResult;
+/**
+ * Auto-execute command resolver:
+ * - Runs explicit EXECUTE/WRITE/CD/DELETE/tool_calls commands if present.
+ * - Otherwise auto-runs ONLY when there is a single runnable script block in the turn
+ *   whose language is explicitly `python` and whose code references `ailib`.
+ */
+export function parseAutoExecCommandsFromTurn(
+  turn: ExtractedTurn,
+  options?: CommandParseOptions,
+): Except<CommandParseError, ParsedCommand[]> {
+  return summarizeTurnCommands(turn, options).autoExecResult;
 }
 
 export function hasExecutableCommands(text: string, options?: CommandParseOptions): boolean {

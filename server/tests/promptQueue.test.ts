@@ -8,6 +8,7 @@ import {
   clearPromptQueue,
   decideQueueDrain,
   enqueuePrompt,
+  latestTurnHasCommands,
   moveQueuedPrompt,
   removeQueuedPrompt,
   schedulePromptQueueDrain,
@@ -158,5 +159,37 @@ describe("Prompt Queue", () => {
     expect(decideQueueDrain({ ...baseSession, lastCommandFailed: true }, baseCfg, false)).toEqual({
       t: "skip",
     });
+  });
+
+  it("latestTurnHasCommands respects single python+ailib auto-exec vs stopped scripts", () => {
+    expect(
+      latestTurnHasCommands({
+        provider: "aistudio",
+        turns: [
+          {
+            id: "t1",
+            type: "ai_chat",
+            status: "completed",
+            chatContent: "```python\nimport ailib\nprint(1)\n```",
+            codeBlocks: [],
+          },
+        ],
+      }),
+    ).toBe(true);
+
+    expect(
+      latestTurnHasCommands({
+        provider: "aistudio",
+        turns: [
+          {
+            id: "t2",
+            type: "ai_chat",
+            status: "completed",
+            chatContent: "```bash\necho hi\n```",
+            codeBlocks: [],
+          },
+        ],
+      }),
+    ).toBe(false);
   });
 });

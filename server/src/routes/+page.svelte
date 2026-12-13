@@ -111,7 +111,8 @@
 								onWriteBlock={(bId, path, code) =>
 									bridge.writeBlock(bridge.selectedTab!.tabId, bId, path, code)}
 								onExtractMessage={(tId, raw) => bridge.openExtractModal(tId, raw)}
-								onRunTurnCommands={(tId, turnId) => bridge.runTurnCommands(tId, turnId)}
+								onRunTurnCommands={(tId, turnId, selectedBlocks) =>
+									bridge.runTurnCommands(tId, turnId, selectedBlocks)}
 								onSendResult={(tId, res) => bridge.sendExecutionResults(tId, [res])}
 								onSendBatchResults={(tId, results) => bridge.sendExecutionResults(tId, results)}
 							/>

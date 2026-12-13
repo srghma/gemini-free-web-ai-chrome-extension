@@ -1,7 +1,5 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Except_getD } from "../../../../core/types";
-import { getCommandParseOptions, parseCommandsFromTurn } from "../../../../shared/commandParser";
 import type {
   ExtractedTurn,
   LogRotationConfig,
@@ -17,6 +15,7 @@ import {
   checkAndDispatchSettledTurns,
   dispatchCodeBlockExecution,
   dispatchCodeBlockWrite,
+  dispatchTurnManualCommands,
   enqueueBatch,
   handlePreferenceVote,
   sendCodeBlockResult,
@@ -230,23 +229,16 @@ export function handleUiMessage(ws: BridgeSocket, rawText: string): void {
     const turnId = typeof data.turnId === "string" ? data.turnId : "";
     const turn = session.turns.find((t) => t.id === turnId);
     if (turn) {
-      const cmds = Except_getD(
-        parseCommandsFromTurn(turn, getCommandParseOptions(session.provider)),
-        [],
-      );
-      if (cmds.length > 0) {
-        addLog(
-          `Manually dispatched ${cmds.length} command(s) from turn ${turnId.slice(-6)}`,
-          "info",
-        );
-        enqueueBatch({
-          tabId,
-          commands: cmds,
-          autoSubmit: true,
-          action: "execute",
-        });
-        broadcastUiState();
-      }
+      const selectedBlocks = Array.isArray(data.selectedBlocks)
+        ? (data.selectedBlocks as Array<{ blockId?: unknown; lang?: unknown; code?: unknown }>)
+            .filter((b) => b && typeof b === "object")
+            .map((b) => ({
+              blockId: typeof b.blockId === "string" ? b.blockId : undefined,
+              lang: typeof b.lang === "string" ? b.lang : "",
+              code: typeof b.code === "string" ? b.code : "",
+            }))
+        : undefined;
+      dispatchTurnManualCommands(session, turn, selectedBlocks);
     }
     return;
   }

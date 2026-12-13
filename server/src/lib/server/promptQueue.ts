@@ -1,6 +1,9 @@
 import { assertNever } from "../../../../core/asserts";
 import { Except_getD } from "../../../../core/types";
-import { getCommandParseOptions, parseCommandsFromTurn } from "../../../../shared/commandParser";
+import {
+  getCommandParseOptions,
+  parseAutoExecCommandsFromTurn,
+} from "../../../../shared/commandParser";
 import type { PromptQueueConfig, QueuedPromptItem } from "../../../../shared/types";
 import { executionQueue } from "./orchestratorQueueState";
 import { broadcastUiState, sendToExtension } from "./orchestratorTransport";
@@ -24,7 +27,7 @@ export function latestTurnHasCommands(session: Pick<TabSession, "turns" | "provi
   const latest = session.turns[session.turns.length - 1];
   if (!latest || latest.type === "user") return false;
   const cmds = Except_getD(
-    parseCommandsFromTurn(latest, getCommandParseOptions(session.provider)),
+    parseAutoExecCommandsFromTurn(latest, getCommandParseOptions(session.provider)),
     [],
   );
   return cmds.length > 0;

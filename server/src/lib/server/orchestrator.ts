@@ -2,6 +2,7 @@ export {
   checkAndDispatchSettledTurns,
   dispatchCodeBlockExecution,
   dispatchCodeBlockWrite,
+  dispatchTurnManualCommands,
 } from "./orchestratorDispatch";
 export { dispatchCommand, enqueueBatch, waitForQueueIdle } from "./orchestratorQueue";
 export {

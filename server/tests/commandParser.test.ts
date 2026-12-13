@@ -1,9 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import {
   getCommandParseOptions,
+  parseAutoExecCommandsFromTurn,
   parseCommands,
   parseCommandsFromTurn,
+  resolveTurnManualCommands,
+  summarizeTurnCommands,
+  summarizeTurnCommandsFromTokens,
 } from "../../shared/commandParser";
+import { scanResponseTokens } from "../../shared/responseBlocks";
+import {
+  planTurnDispatch,
+  planTurnSelectedBlocksExecution,
+} from "../src/lib/server/orchestratorDispatch";
 
 function parseCmds(text: string, opts?: Parameters<typeof parseCommands>[1]) {
   const res = parseCommands(text, opts);
@@ -305,5 +314,161 @@ describe("tool_calls protocol (via parseCommandsFromTurn)", () => {
     expect(cmds).toHaveLength(1);
     expect(cmds[0]?.lang).toBe("python");
     expect(cmds[0]?.code).toBe("print(1)");
+  });
+
+  it("resolveTurnManualCommands exposes standalone scripts when no EXECUTE is present", () => {
+    const chat = [
+      "Try running these:",
+      "```bash",
+      "echo one",
+      "```",
+      "```python",
+      "print(2)",
+      "```",
+    ].join("\n");
+    const cmds = resolveTurnManualCommands(turn(chat));
+    expect(cmds).toHaveLength(2);
+    expect(cmds[0]).toMatchObject({ lang: "bash", code: "echo one" });
+    expect(cmds[1]).toMatchObject({ lang: "python", code: "print(2)" });
+  });
+
+  it("parseAutoExecCommandsFromTurn auto-runs only when a single python script imports/uses ailib", () => {
+    const singleAilib = turn(["```python", "import ailib", "print(1)", "```"].join("\n"));
+    const resOk = parseAutoExecCommandsFromTurn(singleAilib);
+    expect(resOk.t).toBe("ok");
+    if (resOk.t === "ok") {
+      expect(resOk.v).toHaveLength(1);
+      expect(resOk.v[0]?.lang).toBe("python");
+    }
+
+    const singleNoAilib = turn(["```python", "print(1)", "```"].join("\n"));
+    const resNoAilib = parseAutoExecCommandsFromTurn(singleNoAilib);
+    expect(resNoAilib.t === "ok" ? resNoAilib.v : []).toEqual([]);
+
+    const singleBash = turn(["```bash", "echo ailib", "```"].join("\n"));
+    const resBash = parseAutoExecCommandsFromTurn(singleBash);
+    expect(resBash.t === "ok" ? resBash.v : []).toEqual([]);
+
+    const twoScripts = turn(
+      ["```python", "import ailib", "```", "```python", "import ailib", "```"].join("\n"),
+    );
+    const resTwo = parseAutoExecCommandsFromTurn(twoScripts);
+    expect(resTwo.t === "ok" ? resTwo.v : []).toEqual([]);
+
+    const mixedScripts = turn(
+      ["```python", "import ailib", "```", "```bash", "ls", "```"].join("\n"),
+    );
+    const resMixed = parseAutoExecCommandsFromTurn(mixedScripts);
+    expect(resMixed.t === "ok" ? resMixed.v : []).toEqual([]);
+
+    const untagged = turn(["```", "import ailib", "```"].join("\n"));
+    const resUntagged = parseAutoExecCommandsFromTurn(untagged);
+    expect(resUntagged.t === "ok" ? resUntagged.v : []).toEqual([]);
+  });
+
+  it("planTurnSelectedBlocksExecution extracts commands for checked script blocks", () => {
+    const plan = planTurnSelectedBlocksExecution([
+      { blockId: "b1", lang: "bash", code: "echo selected" },
+    ]);
+    expect(plan.t).toBe("ok");
+    if (plan.t === "ok") {
+      expect(plan.v.blockId).toBe("b1");
+      expect(plan.v.commands).toMatchObject([{ lang: "bash", code: "echo selected" }]);
+    }
+  });
+
+  it("summarizeTurnCommandsFromTokens computes manual, scripts, and autoExec in a single token pass", () => {
+    const md = [
+      "```json",
+      '{"note": "not a tool call"}',
+      "```",
+      "```py",
+      "import ailib",
+      "ailib.log_ok('done')",
+      "```",
+    ].join("\n");
+    const t = turn(md);
+    const summary = summarizeTurnCommandsFromTokens(t, scanResponseTokens(md));
+    expect(summary.scriptBlocks).toHaveLength(1);
+    expect(summary.manualCommands).toHaveLength(1);
+    expect(summary.autoExecResult.t).toBe("ok");
+    if (summary.autoExecResult.t === "ok") {
+      expect(summary.autoExecResult.v).toHaveLength(1);
+      expect(summary.autoExecResult.v[0]?.lang).toBe("python");
+    }
+  });
+
+  it("resolveTurnManualCommands keeps explicit EXECUTE priority while scriptBlocks exposes all scripts", () => {
+    const md = [
+      "EXECUTE",
+      "```bash",
+      "echo explicit",
+      "```",
+      "Optional second script:",
+      "```bash",
+      "echo optional",
+      "```",
+    ].join("\n");
+    const summary = summarizeTurnCommands(turn(md));
+    expect(summary.scriptBlocks).toHaveLength(2);
+    expect(summary.manualCommands).toHaveLength(1);
+    expect(summary.manualCommands[0]?.code).toBe("echo explicit");
+  });
+
+  it("planTurnDispatch auto-enqueues single python+ailib turn and stops on bash or multi-script turns", () => {
+    const baseSession = {
+      isPrinting: false,
+      pendingVariantChoice: null,
+      handledTurnIds: new Set<string>(),
+      provider: "aistudio",
+      autoExecute: true,
+    };
+
+    const autoPlan = planTurnDispatch({
+      ...baseSession,
+      turns: [turn(["```python", "import ailib", "print(1)", "```"].join("\n"))],
+    });
+    expect(autoPlan.t).toBe("some");
+    if (autoPlan.t === "some") expect(autoPlan.v.t).toBe("enqueue");
+
+    const bashPlan = planTurnDispatch({
+      ...baseSession,
+      turns: [turn(["```bash", "echo ailib", "```"].join("\n"))],
+    });
+    expect(bashPlan.t).toBe("some");
+    if (bashPlan.t === "some") expect(bashPlan.v.t).toBe("mark_handled");
+
+    const multiPlan = planTurnDispatch({
+      ...baseSession,
+      turns: [
+        turn(["```python", "import ailib", "```", "```python", "import ailib", "```"].join("\n")),
+      ],
+    });
+    expect(multiPlan.t).toBe("some");
+    if (multiPlan.t === "some") expect(multiPlan.v.t).toBe("mark_handled");
+  });
+
+  it("planTurnSelectedBlocksExecution handles multi-block selection, malformed tool_calls, and empty input", () => {
+    const multi = planTurnSelectedBlocksExecution([
+      { blockId: "b1", lang: "bash", code: "echo 1" },
+      {
+        blockId: "b2",
+        lang: "tool_calls",
+        code: '[{"name":"bash","arguments":{"command":"echo 2"}',
+      },
+    ]);
+    expect(multi.t).toBe("ok");
+    if (multi.t === "ok") {
+      expect(multi.v.blockId).toBeUndefined();
+      expect(multi.v.commands).toMatchObject([
+        { lang: "bash", code: "echo 1" },
+        { lang: "bash", code: "echo 2" },
+      ]);
+    }
+
+    const empty = planTurnSelectedBlocksExecution([
+      { blockId: "b3", lang: "markdown", code: "# hi" },
+    ]);
+    expect(empty.t).toBe("error");
   });
 });
