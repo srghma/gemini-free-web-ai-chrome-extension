@@ -51,6 +51,8 @@ frames**. `providers/shared/{composer,markdown}.ts` hold shared button-detection
 and DOM→Markdown logic.
 
 ### The command protocol the model emits
+- **Tool calls**: when `tools` are supplied, the model may also reply with a fenced ```tool_calls JSON block (emulated tool calling, like `opencode-deepseek`). Parsed by `shared/toolCalls.ts`; prompt injection via `buildToolInstructions()`.
+
 
 ````text
 EXECUTE
@@ -165,6 +167,23 @@ just fmt            # format both
 4. **After every rebuild: reload the extension, then refresh the page.**
 
 ---
+
+## Apply an AI reply offline (`ai-execute`)
+
+`ai-execute` runs the *same* protocol parser and execution primitives the
+server uses, but standalone — no daemon, no browser tab:
+
+```bash
+./ai-execute reply.md                       # apply WRITE/EXECUTE/CD/DELETE blocks
+./ai-execute reply.md --dir ~/scratch       # in a chosen working directory
+cat reply.md | ./ai-execute                 # from stdin
+./ai-execute reply.md --dry-run             # plan only
+./ai-execute reply.md --stop-on-error       # stop on first failure
+```
+
+It understands the native markdown protocol, the ```tool_calls JSON blocks,
+and the `<EXECUTE>`/`<WRITE>`/`<DELETE>`/`<CD>` XML-tag protocol. Exit code
+is 0 if everything succeeded, 1 on command failure, 2 on usage/parse error.
 
 ## Daily workflow
 

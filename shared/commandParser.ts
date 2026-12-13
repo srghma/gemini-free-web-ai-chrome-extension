@@ -1,4 +1,15 @@
-import { type Except, Except_error, Except_ok } from "../core/types";
+import {
+  type Except,
+  Except_error,
+  Except_isOk,
+  Except_ok,
+  Option_isNone,
+  Option_isSome,
+  type Option,
+  Option_none,
+  Option_some,
+} from "../core/types";
+import { type ToolCall, parseToolCalls } from "./toolCalls";
 import type { ExtractedTurn, ParsedCommand, SupportedExecLang } from "./types";
 
 export type { SupportedExecLang };
@@ -81,6 +92,178 @@ export function cleanExtractedCode(code: string): string {
     .trim();
 }
 
+/**
+ * Translate the XML-tag command protocol into the equivalent markdown
+ * protocol so the existing parser handles both forms:
+ *
+ *   <EXECUTE>…</EXECUTE>            →  EXECUTE
+ *   <EXECUTE timeout=5m>…</EXECUTE> →  EXECUTE(timeout=5m)
+ *   <WRITE path>…</WRITE>           →  WRITE path
+ *   <DELETE>path</DELETE>           →  DELETE path
+ *   <CD>path</CD>                   →  CD path
+ *
+ * Both fenced and fenceless payloads (including single-line tags) are supported;
+ * outer fenced code blocks are left untouched so a model can safely *display*
+ * the protocol as an example.
+ */
+type XmlBlockState = {
+  tag: "EXECUTE" | "WRITE";
+  lang: "python" | "text";
+  body: string[];
+  inBodyFence: boolean;
+  useStandaloneClose: boolean;
+};
+
+const XML_EXEC_SINGLE_RE =
+  /^[ \t]*<EXECUTE(?:\s+timeout=["']?([^"'\s>]+)["']?)?\s*>(.*)<\/EXECUTE\s*>[ \t]*$/i;
+const XML_WRITE_SINGLE_RE = /^[ \t]*<WRITE\s+([^\s>]+?)\s*>(.*)<\/WRITE\s*>[ \t]*$/i;
+const XML_EXEC_OPEN_RE =
+  /^[ \t]*<EXECUTE(?:\s+timeout=["']?([^"'\s>]+)["']?)?\s*>[ \t]*$/i;
+const XML_WRITE_OPEN_RE = /^[ \t]*<WRITE\s+([^\s>]+?)\s*>[ \t]*$/i;
+const XML_DELETE_RE = /^[ \t]*<DELETE>([^<]+?)<\/DELETE>[ \t]*$/i;
+const XML_CD_RE = /^[ \t]*<CD>([^<]+?)<\/CD>[ \t]*$/i;
+
+function hasStandaloneClose(
+  lines: string[],
+  fromIdx: number,
+  tag: "EXECUTE" | "WRITE",
+): boolean {
+  const closeRe = new RegExp(`^[ \\t]*<\\/${tag}\\s*>[ \\t]*$`, "i");
+  let fence = false;
+  for (const l of lines.slice(fromIdx)) {
+    if (/^\s*```/.test(l)) {
+      fence = !fence;
+      continue;
+    }
+    if (fence) continue;
+    if (closeRe.test(l)) return true;
+    if (XML_EXEC_OPEN_RE.test(l) || XML_WRITE_OPEN_RE.test(l)) return false;
+  }
+  return false;
+}
+
+function flushXmlBody(pending: XmlBlockState, outputLines: string[]): void {
+  const firstNonEmpty = pending.body.find((l) => l.trim().length > 0);
+  if (firstNonEmpty !== undefined && /^\s*```/.test(firstNonEmpty)) {
+    for (const b of pending.body) outputLines.push(b);
+  } else {
+    outputLines.push(`\`\`\`${pending.lang}`);
+    for (const b of pending.body) outputLines.push(b);
+    outputLines.push("```");
+  }
+}
+
+export function xmlToMarkdown(text: string): string {
+  const inputLines = text.replace(/\r\n/g, "\n").split("\n");
+  const outputLines: string[] = [];
+  let inFence = false;
+  let pending: XmlBlockState | null = null;
+
+  for (let i = 0; i < inputLines.length; i++) {
+    const line = inputLines[i] ?? "";
+
+    if (pending) {
+      if (/^\s*```/.test(line)) {
+        pending.inBodyFence = !pending.inBodyFence;
+        pending.body.push(line);
+        continue;
+      }
+      if (!pending.inBodyFence) {
+        if (pending.useStandaloneClose) {
+          const closeRe = new RegExp(`^[ \\t]*<\\/${pending.tag}\\s*>[ \\t]*$`, "i");
+          if (closeRe.test(line)) {
+            flushXmlBody(pending, outputLines);
+            pending = null;
+            continue;
+          }
+        } else {
+          const inlineCloseRe = new RegExp(`^(.*?)<\\/${pending.tag}\\s*>`, "i");
+          const mClose = line.match(inlineCloseRe);
+          if (mClose) {
+            const lead = mClose[1] ?? "";
+            if (lead.length > 0) pending.body.push(lead);
+            flushXmlBody(pending, outputLines);
+            pending = null;
+            continue;
+          }
+        }
+      }
+      pending.body.push(line);
+      continue;
+    }
+
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      outputLines.push(line);
+      continue;
+    }
+    if (inFence) {
+      outputLines.push(line);
+      continue;
+    }
+
+    const mExecSingle = line.match(XML_EXEC_SINGLE_RE);
+    if (mExecSingle) {
+      const timeout = mExecSingle[1];
+      const body = mExecSingle[2] ?? "";
+      outputLines.push(timeout ? `EXECUTE(timeout=${timeout})` : "EXECUTE");
+      outputLines.push("```python");
+      outputLines.push(body);
+      outputLines.push("```");
+      continue;
+    }
+
+    const mWriteSingle = line.match(XML_WRITE_SINGLE_RE);
+    if (mWriteSingle?.[1]) {
+      const writePath = mWriteSingle[1];
+      const body = mWriteSingle[2] ?? "";
+      outputLines.push(`WRITE ${writePath}`);
+      outputLines.push("```text");
+      outputLines.push(body);
+      outputLines.push("```");
+      continue;
+    }
+
+    const mExecOpen = line.match(XML_EXEC_OPEN_RE);
+    if (mExecOpen) {
+      const timeout = mExecOpen[1];
+      outputLines.push(timeout ? `EXECUTE(timeout=${timeout})` : "EXECUTE");
+      pending = {
+        tag: "EXECUTE",
+        lang: "python",
+        body: [],
+        inBodyFence: false,
+        useStandaloneClose: hasStandaloneClose(inputLines, i + 1, "EXECUTE"),
+      };
+      continue;
+    }
+
+    const mWriteOpen = line.match(XML_WRITE_OPEN_RE);
+    if (mWriteOpen?.[1]) {
+      outputLines.push(`WRITE ${mWriteOpen[1]}`);
+      pending = {
+        tag: "WRITE",
+        lang: "text",
+        body: [],
+        inBodyFence: false,
+        useStandaloneClose: hasStandaloneClose(inputLines, i + 1, "WRITE"),
+      };
+      continue;
+    }
+
+    let transformed = line;
+    transformed = transformed.replace(XML_DELETE_RE, (_m, p: string) => `DELETE ${p.trim()}`);
+    transformed = transformed.replace(XML_CD_RE, (_m, p: string) => `CD ${p.trim()}`);
+    outputLines.push(transformed);
+  }
+
+  if (pending) {
+    for (const b of pending.body) outputLines.push(b);
+  }
+
+  return outputLines.join("\n");
+}
+
 export function parseCommands(
   text: string,
   options?: CommandParseOptions,
@@ -89,8 +272,9 @@ export function parseCommands(
     return Except_error({ type: "empty-input" });
   }
 
+  const normalized = xmlToMarkdown(text);
   const commands: ParsedCommand[] = [];
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const lines = normalized.replace(/\r\n/g, "\n").split("\n");
 
   let inFence = false;
   let fenceLang = "";
@@ -209,7 +393,191 @@ export function parseCommands(
   return Except_ok(commands);
 }
 
-export function parseCommandsFromTurn(
+// ---------------------------------------------------------------------------
+// Tool-call -> ParsedCommand mapping
+//
+// The model may reply with a fenced ```tool_calls JSON block instead of the
+// native EXECUTE/WRITE/CD/DELETE syntax (see `shared/toolCalls.ts`). Each
+// entry is mapped here onto the existing ParsedCommand shape so downstream
+// dispatch needs no changes.
+
+export type ToolCallMapError =
+  | { type: "unrecognized-tool"; name: string }
+  | { type: "missing-argument"; tool: string; argument: string };
+
+interface LangToolSpec {
+  lang: "python" | "bash" | "bun" | "node";
+  argKeys: readonly string[];
+}
+
+const LANG_TOOLS: Record<string, LangToolSpec> = {
+  bash: { lang: "bash", argKeys: ["command", "code", "script"] },
+  shell: { lang: "bash", argKeys: ["command", "code", "script"] },
+  execute: { lang: "bash", argKeys: ["command", "code", "script"] },
+  exec: { lang: "bash", argKeys: ["command", "code", "script"] },
+  run: { lang: "bash", argKeys: ["command", "code", "script"] },
+  run_command: { lang: "bash", argKeys: ["command", "code", "script"] },
+  shell_command: { lang: "bash", argKeys: ["command", "code", "script"] },
+  python: { lang: "python", argKeys: ["code", "script", "command"] },
+  py: { lang: "python", argKeys: ["code", "script", "command"] },
+  python3: { lang: "python", argKeys: ["code", "script", "command"] },
+  ailib: { lang: "python", argKeys: ["code", "script", "command"] },
+  node: { lang: "node", argKeys: ["code", "script", "command"] },
+  nodejs: { lang: "node", argKeys: ["code", "script", "command"] },
+  bun: { lang: "bun", argKeys: ["code", "script", "command"] },
+};
+
+const WRITE_TOOLS = new Set(["write_file", "write", "create_file", "createfile", "save_file"]);
+const DELETE_TOOLS = new Set([
+  "delete_file",
+  "delete",
+  "deletefile",
+  "rm",
+  "remove_file",
+  "unlink",
+]);
+const CD_TOOLS = new Set(["cd", "change_dir", "chdir"]);
+
+const WRITE_PATH_KEYS = ["path", "file_path", "filepath", "file"] as const;
+const WRITE_CONTENT_KEYS = ["content", "text", "data", "contents"] as const;
+const DELETE_PATH_KEYS = WRITE_PATH_KEYS;
+const CD_PATH_KEYS = ["path", "dir", "directory", "target"] as const;
+
+function parseArgs(raw: string): Option<Record<string, unknown>> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isPlainRecord(parsed) ? Option_some(parsed) : Option_none;
+  } catch {
+    return Option_none;
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pickString(
+  args: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): Option<string> {
+  for (const key of keys) {
+    const v = args[key];
+    if (typeof v === "string" && v.length > 0) return Option_some(v);
+  }
+  return Option_none;
+}
+
+/**
+ * Map a single OpenAI-style `ToolCall` to a `ParsedCommand`.
+ *
+ * Returns `Except_error` for unknown tools or missing required args; the
+ * caller (`toolCallsToCommands`) drops those silently — matching the lenient
+ * behaviour of the markdown parser.
+ */
+export function toolCallToCommand(call: ToolCall): Except<ToolCallMapError, ParsedCommand> {
+  const rawName = call.function.name.trim();
+  const name = rawName.toLowerCase();
+  const argsOpt = parseArgs(call.function.arguments);
+  if (Option_isNone(argsOpt)) {
+    return Except_error({ type: "missing-argument", tool: rawName, argument: "arguments" });
+  }
+  const args = argsOpt.v;
+
+  const langSpec = LANG_TOOLS[name];
+  if (langSpec) {
+    const code = pickString(args, langSpec.argKeys);
+    if (Option_isNone(code)) {
+      return Except_error({
+        type: "missing-argument",
+        tool: rawName,
+        argument: langSpec.argKeys[0] ?? "code",
+      });
+    }
+    const timeout = pickString(args, ["timeout"]);
+    return Except_ok({
+      lang: langSpec.lang,
+      timeout: Option_isSome(timeout) ? timeout.v : DEFAULT_COMMAND_TIMEOUT,
+      code: code.v,
+      rawTrigger: "EXECUTE",
+      path: "",
+    });
+  }
+
+  if (WRITE_TOOLS.has(name)) {
+    const path = pickString(args, WRITE_PATH_KEYS);
+    const content = pickString(args, WRITE_CONTENT_KEYS);
+    if (Option_isNone(path)) {
+      return Except_error({ type: "missing-argument", tool: rawName, argument: "path" });
+    }
+    if (Option_isNone(content)) {
+      return Except_error({ type: "missing-argument", tool: rawName, argument: "content" });
+    }
+    return Except_ok({
+      lang: "write_file",
+      timeout: "10s",
+      code: content.v,
+      rawTrigger: "WRITE",
+      path: path.v,
+    });
+  }
+
+  if (DELETE_TOOLS.has(name)) {
+    const path = pickString(args, DELETE_PATH_KEYS);
+    if (Option_isNone(path)) {
+      return Except_error({ type: "missing-argument", tool: rawName, argument: "path" });
+    }
+    return Except_ok({
+      lang: "delete_file",
+      timeout: "10s",
+      code: "",
+      rawTrigger: "DELETE",
+      path: path.v,
+    });
+  }
+
+  if (CD_TOOLS.has(name)) {
+    const path = pickString(args, CD_PATH_KEYS);
+    if (Option_isNone(path)) {
+      return Except_error({ type: "missing-argument", tool: rawName, argument: "path" });
+    }
+    return Except_ok({
+      lang: "cd",
+      timeout: "10s",
+      code: path.v,
+      rawTrigger: "CD",
+      path: "",
+    });
+  }
+
+  return Except_error({ type: "unrecognized-tool", name: rawName });
+}
+
+/**
+ * Map a list of tool calls to `ParsedCommand`s, dropping any call that does
+ * not map cleanly. Never throws.
+ */
+export function toolCallsToCommands(calls: readonly ToolCall[]): ParsedCommand[] {
+  const commands: ParsedCommand[] = [];
+  for (const call of calls) {
+    const result = toolCallToCommand(call);
+    if (Except_isOk(result)) commands.push(result.v);
+  }
+  return commands;
+}
+
+/** Extract `tool_calls` from a turn's chat text and map them to commands. */
+export function parseToolCallCommandsFromTurn(turn: ExtractedTurn): ParsedCommand[] {
+  const chat = turn.chatContent ?? "";
+  if (!chat) return [];
+  const parsed = parseToolCalls(chat);
+  if (Option_isNone(parsed.toolCalls)) return [];
+  return toolCallsToCommands(parsed.toolCalls.v);
+}
+
+// ---------------------------------------------------------------------------
+// Turn parsing
+
+function parseCommandsFromTurnMarkdown(
   turn: ExtractedTurn,
   options?: CommandParseOptions,
 ): Except<CommandParseError, ParsedCommand[]> {
@@ -260,6 +628,34 @@ export function parseCommandsFromTurn(
     synthesized += `\n\`\`\`${cb.language}\n${cb.code}\n\`\`\`\n`;
   }
   return parseCommands(synthesized, options);
+}
+
+function collectCommands(r: Except<CommandParseError, ParsedCommand[]>): ParsedCommand[] {
+  if (Except_isOk(r)) return r.v;
+  if (r.error.type === "unterminated-fence") return r.error.partialCommands;
+  return [];
+}
+
+/**
+ * Parse the commands the model asked us to run.
+ *
+ * Tries the native markdown protocol first (EXECUTE/WRITE/CD/DELETE, plus
+ * their XML-tag variants — see `xmlToMarkdown`), and falls back to the
+ * emulated `tool_calls` protocol (```tool_calls JSON blocks) when the reply
+ * contains no markdown commands. Both protocols share the same return shape
+ * so downstream dispatch is identical.
+ */
+export function parseCommandsFromTurn(
+  turn: ExtractedTurn,
+  options?: CommandParseOptions,
+): Except<CommandParseError, ParsedCommand[]> {
+  const markdownResult = parseCommandsFromTurnMarkdown(turn, options);
+  if (collectCommands(markdownResult).length > 0) return markdownResult;
+
+  const toolCallCommands = parseToolCallCommandsFromTurn(turn);
+  if (toolCallCommands.length > 0) return Except_ok(toolCallCommands);
+
+  return markdownResult;
 }
 
 export function hasExecutableCommands(text: string, options?: CommandParseOptions): boolean {

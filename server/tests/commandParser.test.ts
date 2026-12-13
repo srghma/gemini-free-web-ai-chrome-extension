@@ -150,3 +150,160 @@ describe("Shared Command Parser", () => {
     if (r.t === "ok") expect(r.v).toHaveLength(1);
   });
 });
+
+describe("XML-tag command protocol", () => {
+  it("parses <EXECUTE>…</EXECUTE>", () => {
+    const text = ["<EXECUTE>", "```python", 'print("hi")', "```", "</EXECUTE>"].join("\n");
+    const cmds = parseCmds(text);
+    expect(cmds).toHaveLength(1);
+    expect(cmds[0]?.lang).toBe("python");
+    expect(cmds[0]?.code).toContain('print("hi")');
+  });
+
+  it("parses <EXECUTE timeout=5m>", () => {
+    const text = ["<EXECUTE timeout=5m>", "```bash", "echo hi", "```", "</EXECUTE>"].join("\n");
+    const cmds = parseCmds(text);
+    expect(cmds).toHaveLength(1);
+    expect(cmds[0]?.lang).toBe("bash");
+    expect(cmds[0]?.timeout).toBe("5m");
+  });
+
+  it("parses <WRITE path>…</WRITE>", () => {
+    const text = ["<WRITE src/foo.ts>", "```ts", "export const x = 1", "```", "</WRITE>"].join(
+      "\n",
+    );
+    const cmds = parseCmds(text);
+    expect(cmds).toHaveLength(1);
+    expect(cmds[0]?.lang).toBe("write_file");
+    expect(cmds[0]?.path).toBe("src/foo.ts");
+    expect(cmds[0]?.code).toContain("export const x = 1");
+  });
+
+  it("parses <DELETE> and <CD>", () => {
+    const text = ["<DELETE>old.txt</DELETE>", "<CD>~/projects/thing</CD>"].join("\n");
+    const cmds = parseCmds(text);
+    expect(cmds).toHaveLength(2);
+    expect(cmds[0]?.lang).toBe("delete_file");
+    expect(cmds[0]?.path).toBe("old.txt");
+    expect(cmds[1]?.lang).toBe("cd");
+    expect(cmds[1]?.code).toBe("~/projects/thing");
+  });
+
+  it("parses fenceless single-line <EXECUTE>…</EXECUTE>", () => {
+    const cmds = parseCmds('<EXECUTE>print("hi")</EXECUTE>');
+    expect(cmds).toHaveLength(1);
+    expect(cmds[0]?.lang).toBe("python");
+    expect(cmds[0]?.code).toBe('print("hi")');
+  });
+
+  it("parses fenceless multi-line <EXECUTE>…</EXECUTE>", () => {
+    const text = ["<EXECUTE>", "x = 1", "print(x)", "</EXECUTE>"].join("\n");
+    const cmds = parseCmds(text);
+    expect(cmds).toHaveLength(1);
+    expect(cmds[0]?.lang).toBe("python");
+    expect(cmds[0]?.code).toBe("x = 1\nprint(x)");
+  });
+
+  it("parses fenceless <WRITE foo.txt>…</WRITE>", () => {
+    const cmds = parseCmds("<WRITE foo.txt>hello</WRITE>");
+    expect(cmds).toHaveLength(1);
+    expect(cmds[0]?.lang).toBe("write_file");
+    expect(cmds[0]?.path).toBe("foo.txt");
+    expect(cmds[0]?.code).toBe("hello");
+  });
+
+  it("parses mixed fenced <EXECUTE> and fenceless <WRITE> in order", () => {
+    const text = [
+      "<EXECUTE>",
+      "```bash",
+      "echo one",
+      "```",
+      "</EXECUTE>",
+      "",
+      "<WRITE out.txt>",
+      "two",
+      "</WRITE>",
+    ].join("\n");
+    const cmds = parseCmds(text);
+    expect(cmds).toHaveLength(2);
+    expect(cmds[0]?.lang).toBe("bash");
+    expect(cmds[0]?.code).toBe("echo one");
+    expect(cmds[1]?.lang).toBe("write_file");
+    expect(cmds[1]?.path).toBe("out.txt");
+    expect(cmds[1]?.code).toBe("two");
+  });
+
+  it("leaves XML tags inside fenced code blocks untouched", () => {
+    const text = ["```md", "<EXECUTE>", "print('still text')", "</EXECUTE>", "```"].join("\n");
+    const cmds = parseCmds(text);
+    expect(cmds).toHaveLength(0);
+  });
+});
+
+describe("tool_calls protocol (via parseCommandsFromTurn)", () => {
+  const turn = (chatContent: string): Parameters<typeof parseCommandsFromTurn>[0] => ({
+    id: "t_tc",
+    type: "ai_chat" as const,
+    status: "completed" as const,
+    chatContent,
+    codeBlocks: [],
+  });
+
+  it("maps a bash tool call to a bash command", () => {
+    const chat = [
+      "```tool_calls",
+      JSON.stringify([{ name: "bash", arguments: { command: "echo hi" } }]),
+      "```",
+    ].join("\n");
+    const cmds = parseTurnCmds(turn(chat));
+    expect(cmds).toHaveLength(1);
+    expect(cmds[0]?.lang).toBe("bash");
+    expect(cmds[0]?.code).toBe("echo hi");
+  });
+
+  it("maps write_file/delete_file/cd tool calls", () => {
+    const chat = [
+      "```tool_calls",
+      JSON.stringify([
+        { name: "write_file", arguments: { path: "a.txt", content: "hi" } },
+        { name: "delete_file", arguments: { path: "b.txt" } },
+        { name: "cd", arguments: { path: "/tmp" } },
+      ]),
+      "```",
+    ].join("\n");
+    const cmds = parseTurnCmds(turn(chat));
+    expect(cmds).toHaveLength(3);
+    expect(cmds[0]?.lang).toBe("write_file");
+    expect(cmds[0]?.path).toBe("a.txt");
+    expect(cmds[1]?.lang).toBe("delete_file");
+    expect(cmds[1]?.path).toBe("b.txt");
+    expect(cmds[2]?.lang).toBe("cd");
+    expect(cmds[2]?.code).toBe("/tmp");
+  });
+
+  it("falls back from markdown EXECUTE (markdown wins when both present)", () => {
+    const chat = [
+      "EXECUTE",
+      "```bash",
+      "echo markdown",
+      "```",
+      "```tool_calls",
+      JSON.stringify([{ name: "bash", arguments: { command: "echo tool" } }]),
+      "```",
+    ].join("\n");
+    const cmds = parseTurnCmds(turn(chat));
+    expect(cmds.length).toBeGreaterThanOrEqual(1);
+    expect(cmds[0]?.code).toBe("echo markdown");
+  });
+  it("maps the `ailib` tool name to python", () => {
+    const chat = [
+      "```tool_calls",
+      JSON.stringify([{ name: "ailib", arguments: { code: "print(1)" } }]),
+      "```",
+    ].join("\n");
+    const cmds = parseTurnCmds(turn(chat));
+    expect(cmds).toHaveLength(1);
+    expect(cmds[0]?.lang).toBe("python");
+    expect(cmds[0]?.code).toBe("print(1)");
+  });
+});

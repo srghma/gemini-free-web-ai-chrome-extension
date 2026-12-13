@@ -125,6 +125,7 @@ tested from real captured frames.
 ---
 
 ## Backlog (priority order)
+- **(done)** **Emulated tool calling (`tool_calls`)** — shared parser `shared/toolCalls.ts` (fenced ```tool_calls JSON, XML/DSML, bare JSON), prompt injection `buildToolInstructions()`, and system-instruction section added (mirrors `opencode-deepseek`).
 
 1. **(done)** **Wire `core/` into the codebase** — `@core/*` alias +
    `Except` return types on `shared/commandParser.ts` and the
