@@ -1,7 +1,7 @@
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
-import { isVisible, setFormControlValue, waitForReadyToSubmit } from "../../utils/dom";
-import { setAngularValue, sleep, waitFor } from "./angular";
+import { isVisible, waitForReadyToSubmit } from "../../utils/dom";
+import { setAngularInputValue, setAngularValue, sleep, waitFor } from "./angular";
 
 const PROMPT_TEXTAREA_SELECTORS =
   'ms-prompt-box textarea[formcontrolname="promptText"], ms-prompt-box textarea.textarea, textarea[aria-label*="prompt" i], ms-prompt-box [contenteditable="true"], div.ql-editor[contenteditable="true"]';
@@ -48,9 +48,13 @@ export const findPendingFunctionResponseBox = (): PendingFnResponseBox | null =>
   for (let i = inputs.length - 1; i >= 0; i -= 1) {
     const input = inputs[i];
     if (!input) continue;
-    const turn = input.closest("ms-chat-turn") ?? input.parentElement?.parentElement;
-    if (!turn) continue;
-    const sendBtn = Array.from(turn.querySelectorAll<HTMLButtonElement>("button")).find(
+    const scope =
+      input.closest("form") ??
+      input.closest("ms-function-call-chunk") ??
+      input.closest("ms-chat-turn") ??
+      input.parentElement?.parentElement;
+    if (!scope) continue;
+    const sendBtn = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
       (b) =>
         !b.classList.contains("rerun-button") &&
         (b.classList.contains("ms-button-primary") || /\bsend\b/i.test(b.textContent || ""))
@@ -68,10 +72,10 @@ const submitFunctionResponse = async (
 ): Promise<boolean> => {
   const candidates = [JSON.stringify({ output: text }), text];
   for (const val of candidates) {
-    setFormControlValue(box.input, val);
+    setAngularInputValue(box.input, val);
     const enabled = await waitFor(
       () => (isButtonEnabled(box.sendBtn) ? box.sendBtn : null),
-      800,
+      1500,
       40
     );
     if (enabled) {

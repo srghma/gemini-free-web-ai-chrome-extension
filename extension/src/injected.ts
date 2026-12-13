@@ -90,7 +90,7 @@ import type { ProviderId } from "./types";
   const origOpen = XMLHttpRequest.prototype.open;
   const origSend = XMLHttpRequest.prototype.send;
 
-  type XHRWithMeta = XMLHttpRequest & { _url?: string | URL; _method?: string };
+  type XHRWithMeta = XMLHttpRequest & { _url?: string | URL; _method?: string; _sendId?: number };
 
   const patchOpen = function (
     this: XHRWithMeta,
@@ -102,6 +102,7 @@ import type { ProviderId } from "./types";
   ): void {
     this._method = method;
     this._url = url;
+    this._sendId = (this._sendId ?? 0) + 1;
     if (typeof async === "boolean") {
       const fn = origOpen as (
         m: string,
@@ -127,6 +128,9 @@ import type { ProviderId } from "./types";
     const matched = detectNetworkProvider(url, method);
 
     if (matched) {
+      const sendId = (this._sendId ?? 0) + 1;
+      this._sendId = sendId;
+      const ac = new AbortController();
       let parsedBody: unknown = null;
       let lastText = "";
       let finished = false;
@@ -149,9 +153,19 @@ import type { ProviderId } from "./types";
         payload: parsedBody,
       });
 
+      const readResponseText = (): string => {
+        try {
+          return typeof this.responseText === "string" ? this.responseText : "";
+        } catch {
+          return "";
+        }
+      };
+
       const cacheChunk = () => {
-        if (this.responseText && this.responseText.length > lastText.length) {
-          lastText = this.responseText;
+        if (finished || this._sendId !== sendId) return;
+        const text = readResponseText();
+        if (text && text.length > lastText.length) {
+          lastText = text;
           debugState.lastResponseLength = lastText.length;
           debugState.lastResponseTail = lastText.slice(-400);
           debugState.lastFullResponse = lastText;
@@ -166,15 +180,15 @@ import type { ProviderId } from "./types";
         }
       };
 
-      this.addEventListener("progress", cacheChunk);
-
       const notifyFinished = () => {
-        if (finished) return;
-        if (this.responseText && this.responseText.length > lastText.length) {
-          lastText = this.responseText;
+        if (finished || this._sendId !== sendId) return;
+        const text = readResponseText();
+        if (text && text.length > lastText.length) {
+          lastText = text;
         }
         if (lastText.length > 0) {
           finished = true;
+          ac.abort();
           debugState.lastResponseLength = lastText.length;
           debugState.lastResponseTail = lastText.slice(-400);
           debugState.lastFullResponse = lastText;
@@ -187,16 +201,30 @@ import type { ProviderId } from "./types";
         }
       };
 
-      this.addEventListener("readystatechange", () => {
-        if (this.readyState === 3) cacheChunk();
-        if (this.readyState === 4) notifyFinished();
-      });
-
-      this.addEventListener("abort", notifyFinished);
-      this.addEventListener("loadend", notifyFinished);
-      this.addEventListener("error", () => {
-        dispatch("bridge_generation_error", { provider: matched.provider });
-      });
+      const signal = ac.signal;
+      this.addEventListener("progress", cacheChunk, { signal });
+      this.addEventListener(
+        "readystatechange",
+        () => {
+          if (this._sendId !== sendId) return;
+          if (this.readyState === 3) cacheChunk();
+          if (this.readyState === 4 || (this.readyState === 0 && lastText.length > 0)) {
+            notifyFinished();
+          }
+        },
+        { signal }
+      );
+      this.addEventListener("abort", notifyFinished, { signal });
+      this.addEventListener("loadend", notifyFinished, { signal });
+      this.addEventListener(
+        "error",
+        () => {
+          if (this._sendId !== sendId) return;
+          ac.abort();
+          dispatch("bridge_generation_error", { provider: matched.provider });
+        },
+        { signal }
+      );
     }
 
     origSend.call(this, body);
