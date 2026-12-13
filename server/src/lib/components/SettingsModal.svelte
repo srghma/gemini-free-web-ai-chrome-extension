@@ -1,16 +1,33 @@
 <script lang="ts">
 	import { RotateCcw, Settings, X } from '@lucide/svelte';
-	import type { TabSessionDto } from '../../../../shared/types';
+	import type {
+		LogRotationConfig,
+		PromptQueueConfig,
+		ServerConfigDto,
+		TabSessionDto
+	} from '../../../../shared/types';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 
 	interface Props {
 		open: boolean;
 		selectedTab: TabSessionDto | null;
+		serverConfig: ServerConfigDto;
 		onClose: () => void;
 		onToggleAutoExec: (tabId: string, enabled: boolean) => void;
+		onUpdateServerConfig: (patch: {
+			promptQueue?: Partial<PromptQueueConfig>;
+			logRotation?: Partial<LogRotationConfig>;
+		}) => void;
 	}
 
-	let { open, selectedTab, onClose, onToggleAutoExec }: Props = $props();
+	let {
+		open,
+		selectedTab,
+		serverConfig,
+		onClose,
+		onToggleAutoExec,
+		onUpdateServerConfig
+	}: Props = $props();
 </script>
 
 {#if open}
@@ -34,7 +51,7 @@
 				</button>
 			</header>
 
-			<div class="space-y-4 p-4 text-xs">
+			<div class="max-h-[75vh] space-y-4 overflow-y-auto p-4 text-xs">
 				<section class="space-y-2">
 					<h3 class="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
 						UI Display
@@ -129,6 +146,140 @@
 							/>
 						</label>
 					{/if}
+				</section>
+
+				<section class="space-y-2">
+					<h3 class="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+						Prompt Queue
+					</h3>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<span class="text-zinc-200">Auto-send queued prompts</span>
+						<input
+							type="checkbox"
+							checked={serverConfig.promptQueue.autoSend}
+							onchange={(e) =>
+								onUpdateServerConfig({
+									promptQueue: { autoSend: (e.currentTarget as HTMLInputElement).checked }
+								})}
+							class="h-4 w-4 accent-indigo-500"
+						/>
+					</label>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<span class="text-zinc-200">Send from queue only if didn't find command to execute</span>
+						<input
+							type="checkbox"
+							checked={serverConfig.promptQueue.onlyIfNoCommands}
+							onchange={(e) =>
+								onUpdateServerConfig({
+									promptQueue: {
+										onlyIfNoCommands: (e.currentTarget as HTMLInputElement).checked
+									}
+								})}
+							class="h-4 w-4 accent-indigo-500"
+						/>
+					</label>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<span class="text-zinc-200">Combine all queued prompts into one</span>
+						<input
+							type="checkbox"
+							checked={serverConfig.promptQueue.combineAll}
+							onchange={(e) =>
+								onUpdateServerConfig({
+									promptQueue: { combineAll: (e.currentTarget as HTMLInputElement).checked }
+								})}
+							class="h-4 w-4 accent-indigo-500"
+						/>
+					</label>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<span class="text-zinc-200">Pause auto-send on command error</span>
+						<input
+							type="checkbox"
+							checked={serverConfig.promptQueue.pauseOnError}
+							onchange={(e) =>
+								onUpdateServerConfig({
+									promptQueue: { pauseOnError: (e.currentTarget as HTMLInputElement).checked }
+								})}
+							class="h-4 w-4 accent-indigo-500"
+						/>
+					</label>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<span class="text-zinc-200">Auto-send delay (ms)</span>
+						<input
+							type="number"
+							min={0}
+							step={100}
+							value={serverConfig.promptQueue.delayMs}
+							onchange={(e) => {
+								const val = Number((e.currentTarget as HTMLInputElement).value);
+								if (Number.isFinite(val) && val >= 0) {
+									onUpdateServerConfig({ promptQueue: { delayMs: Math.floor(val) } });
+								}
+							}}
+							class="w-24 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100 focus:border-indigo-500 focus:outline-none"
+						/>
+					</label>
+				</section>
+
+				<section class="space-y-2">
+					<h3 class="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+						Log Rotation
+					</h3>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<span class="text-zinc-200">Max lines per log file</span>
+						<input
+							type="number"
+							min={1}
+							step={10000}
+							value={serverConfig.logRotation.maxLines}
+							onchange={(e) => {
+								const val = Number((e.currentTarget as HTMLInputElement).value);
+								if (Number.isFinite(val) && val >= 1) {
+									onUpdateServerConfig({ logRotation: { maxLines: Math.floor(val) } });
+								}
+							}}
+							class="w-28 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100 focus:border-indigo-500 focus:outline-none"
+						/>
+					</label>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<span class="text-zinc-200">Max chars per log file</span>
+						<input
+							type="number"
+							min={1}
+							step={1000000}
+							value={serverConfig.logRotation.maxChars}
+							onchange={(e) => {
+								const val = Number((e.currentTarget as HTMLInputElement).value);
+								if (Number.isFinite(val) && val >= 1) {
+									onUpdateServerConfig({ logRotation: { maxChars: Math.floor(val) } });
+								}
+							}}
+							class="w-28 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100 focus:border-indigo-500 focus:outline-none"
+						/>
+					</label>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<span class="text-zinc-200">Max backup files</span>
+						<input
+							type="number"
+							min={0}
+							max={50}
+							value={serverConfig.logRotation.maxBackups}
+							onchange={(e) => {
+								const val = Number((e.currentTarget as HTMLInputElement).value);
+								if (Number.isFinite(val) && val >= 0) {
+									onUpdateServerConfig({ logRotation: { maxBackups: Math.floor(val) } });
+								}
+							}}
+							class="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100 focus:border-indigo-500 focus:outline-none"
+						/>
+					</label>
 				</section>
 			</div>
 

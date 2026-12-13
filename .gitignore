@@ -1,4 +1,6 @@
 __pycache__/
 bridge_execution.log
+bridge_execution.log.*
 bridge_websocket_raw.log
+bridge_websocket_raw.log.*
 exports/

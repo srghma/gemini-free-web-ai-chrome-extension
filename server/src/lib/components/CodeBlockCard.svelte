@@ -11,10 +11,13 @@
 		Send,
 		Terminal
 	} from '@lucide/svelte';
+	import { Option_isSome } from '../../../../core/types';
 	import {
 		DEFAULT_EMPTY_LANG_EXECUTE,
 		normalizeSupportedLanguage
 	} from '../../../../shared/commandParser';
+	import { toolCallsToCommands } from '../../../../shared/toolCallMapper';
+	import { parseToolCalls } from '../../../../shared/toolCalls';
 	import type { CodeBlockResultDto } from '../../../../shared/types';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 
@@ -60,13 +63,23 @@
 					: null)
 	);
 
+	const toolCallCommands = $derived.by(() => {
+		const norm = language.trim().toLowerCase();
+		if (norm !== 'tool_calls' && norm !== 'tool_call' && norm !== 'toolcalls' && norm !== 'json' && norm !== '') return [];
+		const parsed = parseToolCalls(code);
+		if (!Option_isSome(parsed.toolCalls)) return [];
+		return toolCallsToCommands(parsed.toolCalls.v);
+	});
+
 	const codeLines = $derived(code.split('\n'));
 	const isFoldable = $derived(codeLines.length > uiConfig.value.maxCodeLines);
 	const isExpanded = $derived(expandedOverride ?? !uiConfig.value.foldCodeBlocks);
 	const displayedCode = $derived(
 		isFoldable && !isExpanded ? codeLines.slice(0, uiConfig.value.maxCodeLines).join('\n') : code
 	);
-	const highlightLang = $derived(language || execLang || '');
+	const highlightLang = $derived(
+		language.trim().toLowerCase() === 'tool_calls' ? 'json' : language || execLang || ''
+	);
 
 	function highlightAction(node: HTMLElement, params: { code: string; language: string }) {
 		const apply = (p: { code: string; language: string }) => {
@@ -155,6 +168,21 @@
 						<Play class="h-3 w-3" />
 					{/if}
 					Run {execLang}
+				</button>
+			{:else if toolCallCommands.length > 0}
+				<button
+					type="button"
+					disabled={running}
+					onclick={() => onExecute(blockId, 'tool_calls', code)}
+					class="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+					title="Execute {toolCallCommands.length} tool call(s) in current pwd"
+				>
+					{#if running}
+						<Loader2 class="h-3 w-3 animate-spin" />
+					{:else}
+						<Play class="h-3 w-3" />
+					{/if}
+					Execute{toolCallCommands.length > 1 ? ` (${toolCallCommands.length})` : ''}
 				</button>
 			{/if}
 

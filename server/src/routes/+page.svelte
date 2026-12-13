@@ -142,7 +142,17 @@
 				<PromptComposer
 					tabId={bridge.selectedTab.tabId}
 					isPrinting={bridge.selectedTab.isPrinting}
+					tabHasActiveTask={bridge.hasActiveTask(bridge.selectedTab.tabId)}
+					promptQueue={bridge.selectedTab.promptQueue}
+					promptQueueConfig={bridge.serverConfig.promptQueue}
 					onSubmit={(id, text) => bridge.submitPrompt(id, text)}
+					onEnqueue={(id, text) => bridge.enqueuePrompt(id, text)}
+					onRemoveQueued={(id, itemId) => bridge.removeQueuedPrompt(id, itemId)}
+					onUpdateQueued={(id, itemId, text) => bridge.updateQueuedPrompt(id, itemId, text)}
+					onClearQueue={(id) => bridge.clearPromptQueue(id)}
+					onMoveQueued={(id, itemId, dir) => bridge.moveQueuedPrompt(id, itemId, dir)}
+					onSendQueuedNow={(id, itemId) => bridge.sendQueuedPromptNow(id, itemId)}
+					onUpdateQueueConfig={(patch) => bridge.setServerConfig({ promptQueue: patch })}
 				/>
 			{/if}
 		</div>
@@ -159,8 +169,10 @@
 	<SettingsModal
 		open={settingsOpen}
 		selectedTab={bridge.selectedTab}
+		serverConfig={bridge.serverConfig}
 		onClose={() => (settingsOpen = false)}
 		onToggleAutoExec={(id, enabled) => bridge.setAutoExecute(id, enabled)}
+		onUpdateServerConfig={(patch) => bridge.setServerConfig(patch)}
 	/>
 
 	<ExtractModal

@@ -9,7 +9,8 @@ import {
   Option_none,
   Option_some,
 } from "../core/types";
-import { type ToolCall, parseToolCalls } from "./toolCalls";
+import type { ResponseToken } from "./responseBlocks";
+import { type ToolCall, parseToolCalls, parseToolCallsFromTokens } from "./toolCalls";
 import type { ExtractedTurn, ParsedCommand } from "./types";
 
 const DEFAULT_COMMAND_TIMEOUT = "1h";
@@ -367,10 +368,15 @@ export function toolCallsToCommands(calls: readonly ToolCall[]): ParsedCommand[]
 }
 
 /** Extract tool calls from a turn's chat text and map them to commands. */
-export function parseToolCallCommandsFromTurn(turn: ExtractedTurn): ParsedCommand[] {
+export function parseToolCallCommandsFromTurn(
+  turn: ExtractedTurn,
+  preScannedTokens?: readonly ResponseToken[],
+): ParsedCommand[] {
   const chat = turn.chatContent ?? "";
   if (!chat) return [];
-  const parsed = parseToolCalls(chat);
+  const parsed = preScannedTokens
+    ? parseToolCallsFromTokens(chat, preScannedTokens)
+    : parseToolCalls(chat);
   if (Option_isNone(parsed.toolCalls)) return [];
   return toolCallsToCommands(parsed.toolCalls.v);
 }

@@ -6,7 +6,11 @@ import { bridgeState, toUiSnapshot } from "./state";
 
 export function broadcastUiState(): void {
   if (bridgeState.uiSockets.size === 0) return;
-  const payload = JSON.stringify(toUiSnapshot(executionQueue.length));
+  const tabQueueDepths = new Map<string, number>();
+  for (const batch of executionQueue) {
+    tabQueueDepths.set(batch.tabId, (tabQueueDepths.get(batch.tabId) ?? 0) + 1);
+  }
+  const payload = JSON.stringify(toUiSnapshot(executionQueue.length, tabQueueDepths));
   for (const ws of bridgeState.uiSockets) {
     try {
       ws.send(payload);
@@ -52,21 +56,24 @@ export function sendCodeBlockResult(
     output: string;
     lang?: string;
     path?: string;
+    formattedReply?: string;
   },
 ): void {
   const truncated = saveAndTruncateOutput(opts.lang || action, opts.output, tabId);
   const formattedReply =
-    action === "execute"
-      ? formatExecutionReply(
-          opts.lang || "python",
-          {
-            output: opts.output,
-            timedOut: opts.timedOut,
-            exitCode: opts.exitCode,
-          },
-          tabId,
-        )
-      : "";
+    opts.formattedReply !== undefined
+      ? opts.formattedReply
+      : action === "execute"
+        ? formatExecutionReply(
+            opts.lang || "python",
+            {
+              output: opts.output,
+              timedOut: opts.timedOut,
+              exitCode: opts.exitCode,
+            },
+            tabId,
+          )
+        : "";
   const dto: CodeBlockResultDto = {
     command: "code_block_result",
     tabId,

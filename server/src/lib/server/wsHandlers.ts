@@ -2,7 +2,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Except_getD } from "../../../../core/types";
 import { getCommandParseOptions, parseCommandsFromTurn } from "../../../../shared/commandParser";
-import type { ExtractedTurn, PreferenceVoteData } from "../../../../shared/types";
+import type {
+  ExtractedTurn,
+  LogRotationConfig,
+  PreferenceVoteData,
+  PromptQueueConfig,
+} from "../../../../shared/types";
 import { REPO_ROOT } from "./env";
 import { applyWriteFiles, executeCd, listDirectories, planWriteFiles } from "./fsOps";
 import { logRawWs } from "./logger";
@@ -17,6 +22,16 @@ import {
   sendCodeBlockResult,
   sendToExtension,
 } from "./orchestrator";
+import {
+  cancelPromptQueueTimer,
+  clearPromptQueue,
+  enqueuePrompt,
+  moveQueuedPrompt,
+  removeQueuedPrompt,
+  schedulePromptQueueDrain,
+  sendQueuedPromptNow,
+  updateQueuedPrompt,
+} from "./promptQueue";
 import { addLog, bridgeState, getOrCreateTab, mergeTabTurns } from "./state";
 import { saveSettings } from "./settings";
 import type { BridgeSocket } from "./types";
@@ -84,6 +99,7 @@ export function handleExtensionMessage(ws: BridgeSocket, rawText: string): void 
       handlePreferenceVote(session, data.preferenceVote as PreferenceVoteData | null | undefined);
     }
     checkAndDispatchSettledTurns(session);
+    schedulePromptQueueDrain(session);
     broadcastUiState();
     return;
   }
@@ -99,6 +115,7 @@ export function handleExtensionMessage(ws: BridgeSocket, rawText: string): void 
   }
 
   if (event === "tab_disconnected") {
+    cancelPromptQueueTimer(tabId);
     bridgeState.tabs.delete(tabId);
     bridgeState.extSockets.delete(tabId);
     addLog(`Tab disabled manually by user: [${tabId}]`, "info");
@@ -290,9 +307,86 @@ export function handleUiMessage(ws: BridgeSocket, rawText: string): void {
         text,
       })
     ) {
+      session.lastCommandFailed = false;
+      cancelPromptQueueTimer(session.tabId);
       addLog(`Submitted prompt from Web UI to [${session.tabId}]`, "info");
       broadcastUiState();
     }
+    return;
+  }
+
+  if (event === "ui_enqueue_prompt" && session) {
+    const text = typeof data.text === "string" ? data.text : "";
+    if (enqueuePrompt(session, text)) {
+      broadcastUiState();
+    }
+    return;
+  }
+
+  if (event === "ui_remove_queued_prompt" && session) {
+    const id =
+      typeof data.id === "string" ? data.id : typeof data.itemId === "string" ? data.itemId : "";
+    if (id && removeQueuedPrompt(session, id)) {
+      broadcastUiState();
+    }
+    return;
+  }
+
+  if (event === "ui_update_queued_prompt" && session) {
+    const id =
+      typeof data.id === "string" ? data.id : typeof data.itemId === "string" ? data.itemId : "";
+    const text = typeof data.text === "string" ? data.text : "";
+    if (id && updateQueuedPrompt(session, id, text)) {
+      broadcastUiState();
+    }
+    return;
+  }
+
+  if (event === "ui_clear_prompt_queue" && session) {
+    if (clearPromptQueue(session) > 0) {
+      broadcastUiState();
+    }
+    return;
+  }
+
+  if (event === "ui_move_queued_prompt" && session) {
+    const id =
+      typeof data.id === "string" ? data.id : typeof data.itemId === "string" ? data.itemId : "";
+    const direction = data.direction === "up" ? "up" : data.direction === "down" ? "down" : null;
+    if (id && direction && moveQueuedPrompt(session, id, direction)) {
+      broadcastUiState();
+    }
+    return;
+  }
+
+  if (event === "ui_send_queued_prompt_now" && session) {
+    const id =
+      typeof data.id === "string"
+        ? data.id
+        : typeof data.itemId === "string"
+          ? data.itemId
+          : undefined;
+    if (sendQueuedPromptNow(session, id)) {
+      broadcastUiState();
+    }
+    return;
+  }
+
+  if (event === "ui_set_server_config") {
+    const promptQueue =
+      data.promptQueue && typeof data.promptQueue === "object"
+        ? (data.promptQueue as Partial<PromptQueueConfig>)
+        : undefined;
+    const logRotation =
+      data.logRotation && typeof data.logRotation === "object"
+        ? (data.logRotation as Partial<LogRotationConfig>)
+        : undefined;
+    saveSettings({ promptQueue, logRotation });
+    addLog("Updated server configuration", "info");
+    for (const tab of bridgeState.tabs.values()) {
+      schedulePromptQueueDrain(tab, { reschedule: true });
+    }
+    broadcastUiState();
     return;
   }
 

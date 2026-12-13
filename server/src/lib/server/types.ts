@@ -4,6 +4,7 @@ import type {
   ExtractedTurn,
   LogEntryDto,
   PreferenceVoteData,
+  QueuedPromptItem,
   TabSessionDto,
 } from "../../../../shared/types";
 
@@ -28,6 +29,10 @@ export interface TabSession {
   pendingVariantChoice: PreferenceVoteData | null;
   handledTurnIds: Set<string>;
   handledVoteKeys: Set<string>;
+  tasksCompleted: number;
+  tasksFailed: number;
+  promptQueue: QueuedPromptItem[];
+  lastCommandFailed: boolean;
 }
 
 export interface WsClientData {

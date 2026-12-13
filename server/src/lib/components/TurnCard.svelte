@@ -61,7 +61,13 @@
 	let batchCopied = $state(false);
 
 	const providerLabel = $derived(
-		provider === 'chatgpt' ? 'CHATGPT' : provider === 'deepseek' ? 'DEEPSEEK' : 'GEMINI'
+		provider === 'chatgpt'
+			? 'CHATGPT'
+			: provider === 'deepseek'
+				? 'DEEPSEEK'
+				: provider === 'qwen'
+					? 'QWEN'
+					: 'GEMINI'
 	);
 
 	const userIsFoldable = $derived.by(() => {
@@ -74,7 +80,10 @@
 	const fullAiMarkdown = $derived.by(() => {
 		let base = turn.chatContent ?? '';
 		if (base && !base.includes('```') && turn.codeBlocks.length > 0) {
-			base += turn.codeBlocks.map((cb) => `\n\n\`\`\`${cb.language}\n${cb.code}\n\`\`\``).join('');
+			const missing = turn.codeBlocks.filter((cb) => !base.includes(cb.code.trim()));
+			if (missing.length > 0) {
+				base += missing.map((cb) => `\n\n\`\`\`${cb.language}\n${cb.code}\n\`\`\``).join('');
+			}
 		}
 		return base;
 	});

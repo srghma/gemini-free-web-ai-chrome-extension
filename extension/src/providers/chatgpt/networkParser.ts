@@ -1,5 +1,6 @@
-import { type Except, Except_error, Except_ok } from "@core/types";
+import { type Except, Except_map, type Option, Option_none, Option_some } from "@core/types";
 import type { ExtractedTurn } from "../../types";
+import { foldSseJsonEvents, type SseParseError } from "../shared/sse";
 
 function partsToText(parts: unknown[], sep = ""): string {
   const out: string[] = [];
@@ -23,150 +24,109 @@ function isTextDeltaPath(path: string | undefined): boolean {
   );
 }
 
-function applyPatchItem(
-  item: Record<string, unknown>,
-  state: { currentPath: string; chunks: string[]; fullSnapshot: string }
-): void {
-  const path = typeof item.p === "string" ? item.p : state.currentPath;
-  if (typeof item.p === "string") {
-    state.currentPath = item.p;
-  }
+interface ChatGptSseState {
+  readonly currentPath: string;
+  readonly chunks: readonly string[];
+  readonly fullSnapshot: string;
+}
+
+function applyPatchItem(state: ChatGptSseState, item: Record<string, unknown>): ChatGptSseState {
+  const currentPath = typeof item.p === "string" ? item.p : state.currentPath;
   const op = typeof item.o === "string" ? item.o.toLowerCase() : "append";
   const val = item.v;
 
-  if (typeof val === "string" && (isTextDeltaPath(path) || (!path && op === "append"))) {
-    if (op === "replace" || op === "set") {
-      state.chunks = [val];
-    } else {
-      state.chunks.push(val);
-    }
-    return;
+  if (
+    typeof val === "string" &&
+    (isTextDeltaPath(currentPath) || (!currentPath && op === "append"))
+  ) {
+    const chunks = op === "replace" || op === "set" ? [val] : [...state.chunks, val];
+    return { ...state, currentPath, chunks };
   }
 
-  if (Array.isArray(val) && isTextDeltaPath(path)) {
+  if (Array.isArray(val) && isTextDeltaPath(currentPath)) {
     const joined = val.filter((v): v is string => typeof v === "string").join("");
-    if (joined) state.chunks.push(joined);
+    const chunks = joined ? [...state.chunks, joined] : state.chunks;
+    return { ...state, currentPath, chunks };
   }
+
+  return { ...state, currentPath };
 }
 
-// ChatGPT streams delta-v1 patches over SSE. Failure modes are modelled as a
-// tagged union (see PLAN.md "No exceptions for control flow"). An empty
-// but well-formed stream that happens to carry no answer text is
-// `Except_ok("")`, not an error — it is a legitimate intermediate state.
+function extractAssistantSnapshot(msg: Record<string, unknown>): string | null {
+  const author = msg.author as Record<string, unknown> | undefined;
+  const content = msg.content as Record<string, unknown> | undefined;
+  if (
+    author?.role === "assistant" &&
+    content?.content_type === "text" &&
+    Array.isArray(content.parts)
+  ) {
+    const text = partsToText(content.parts);
+    return text || null;
+  }
+  return null;
+}
 
-export type ChatGptParseError =
-  | { type: "empty-input" }
-  | { type: "no-data-lines" }
-  | { type: "all-lines-unparsable"; dataLines: number };
+export type ChatGptParseError = SseParseError;
+
+function stepChatGptEvent(state: ChatGptSseState, parsed: unknown): Option<ChatGptSseState> {
+  if (typeof parsed === "string") {
+    const chunks = isTextDeltaPath(state.currentPath) ? [...state.chunks, parsed] : state.chunks;
+    return Option_some({ ...state, chunks });
+  }
+
+  if (!parsed || typeof parsed !== "object") return Option_none;
+  const obj = parsed as Record<string, unknown>;
+
+  if (Array.isArray(obj.v)) {
+    let next = state;
+    for (const entry of obj.v) {
+      if (entry && typeof entry === "object") {
+        next = applyPatchItem(next, entry as Record<string, unknown>);
+      }
+    }
+    return Option_some(next);
+  }
+
+  if ("v" in obj) {
+    if (
+      typeof obj.v === "string" &&
+      (isTextDeltaPath(typeof obj.p === "string" ? obj.p : state.currentPath) ||
+        (!("p" in obj) && !("o" in obj) && state.chunks.length > 0))
+    ) {
+      return Option_some(applyPatchItem(state, obj));
+    }
+    if (typeof obj.p === "string") {
+      return Option_some(applyPatchItem(state, obj));
+    }
+    if (obj.v && typeof obj.v === "object" && !Array.isArray(obj.v)) {
+      const inner = obj.v as Record<string, unknown>;
+      const innerMsg = inner.message as Record<string, unknown> | undefined;
+      const snap = innerMsg ? extractAssistantSnapshot(innerMsg) : null;
+      if (snap) return Option_some({ ...state, fullSnapshot: snap });
+    }
+    return Option_some(state);
+  }
+
+  const msg = obj.message as Record<string, unknown> | undefined;
+  if (msg && typeof msg === "object") {
+    const snap = extractAssistantSnapshot(msg);
+    if (snap) return Option_some({ ...state, fullSnapshot: snap });
+  }
+  return Option_some(state);
+}
 
 export function parseChatGptSse(raw: string): Except<ChatGptParseError, string> {
-  if (!raw || raw.trim().length === 0) {
-    return Except_error({ type: "empty-input" });
-  }
-
-  const state = {
-    currentPath: "",
-    chunks: [] as string[],
-    fullSnapshot: "",
-  };
-  let dataLines = 0;
-  let unparsable = 0;
-
-  for (const rawLine of raw.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line.startsWith("data:")) continue;
-    const dataStr = line.slice(5).trim();
-    if (!dataStr || dataStr === "[DONE]") continue;
-    dataLines += 1;
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(dataStr);
-    } catch {
-      unparsable += 1;
-      continue;
+  return Except_map(
+    foldSseJsonEvents<ChatGptSseState>(
+      raw,
+      () => ({ currentPath: "", chunks: [], fullSnapshot: "" }),
+      stepChatGptEvent
+    ),
+    (s) => {
+      const deltaCombined = s.chunks.join("");
+      return deltaCombined.length >= s.fullSnapshot.length ? deltaCombined : s.fullSnapshot;
     }
-
-    if (typeof parsed === "string") {
-      if (isTextDeltaPath(state.currentPath)) {
-        state.chunks.push(parsed);
-      }
-      continue;
-    }
-
-    if (!parsed || typeof parsed !== "object") {
-      unparsable += 1;
-      continue;
-    }
-    const obj = parsed as Record<string, unknown>;
-
-    if (Array.isArray(obj.v)) {
-      for (const entry of obj.v) {
-        if (entry && typeof entry === "object") {
-          applyPatchItem(entry as Record<string, unknown>, state);
-        }
-      }
-      continue;
-    }
-
-    if ("v" in obj) {
-      if (
-        typeof obj.v === "string" &&
-        (isTextDeltaPath(typeof obj.p === "string" ? obj.p : state.currentPath) ||
-          (!("p" in obj) && !("o" in obj) && state.chunks.length > 0))
-      ) {
-        applyPatchItem(obj, state);
-        continue;
-      }
-      if (typeof obj.p === "string") {
-        applyPatchItem(obj, state);
-        continue;
-      }
-      if (obj.v && typeof obj.v === "object" && !Array.isArray(obj.v)) {
-        const inner = obj.v as Record<string, unknown>;
-        const innerMsg = inner.message as Record<string, unknown> | undefined;
-        if (innerMsg) {
-          const author = innerMsg.author as Record<string, unknown> | undefined;
-          const content = innerMsg.content as Record<string, unknown> | undefined;
-          if (
-            author?.role === "assistant" &&
-            content?.content_type === "text" &&
-            Array.isArray(content.parts)
-          ) {
-            const text = partsToText(content.parts);
-            if (text) state.fullSnapshot = text;
-          }
-        }
-      }
-      continue;
-    }
-
-    const msg = obj.message as Record<string, unknown> | undefined;
-    if (msg && typeof msg === "object") {
-      const author = msg.author as Record<string, unknown> | undefined;
-      const content = msg.content as Record<string, unknown> | undefined;
-      if (
-        author?.role === "assistant" &&
-        content?.content_type === "text" &&
-        Array.isArray(content.parts)
-      ) {
-        const text = partsToText(content.parts);
-        if (text) state.fullSnapshot = text;
-      }
-    }
-  }
-
-  if (dataLines === 0) {
-    return Except_error({ type: "no-data-lines" });
-  }
-  if (unparsable === dataLines) {
-    return Except_error({ type: "all-lines-unparsable", dataLines });
-  }
-
-  const deltaCombined = state.chunks.join("");
-  const answer =
-    deltaCombined.length >= state.fullSnapshot.length ? deltaCombined : state.fullSnapshot;
-  return Except_ok(answer);
+  );
 }
 
 export function parseChatGptRequestTurns(payload: unknown): ExtractedTurn[] {
@@ -174,26 +134,24 @@ export function parseChatGptRequestTurns(payload: unknown): ExtractedTurn[] {
   const obj = payload as Record<string, unknown>;
   if (!Array.isArray(obj.messages)) return [];
 
-  const turns: ExtractedTurn[] = [];
-  for (let i = 0; i < obj.messages.length; i += 1) {
-    const msg = obj.messages[i] as Record<string, unknown> | undefined;
-    if (!msg) continue;
+  return obj.messages.flatMap((rawMsg, i): ExtractedTurn[] => {
+    if (!rawMsg || typeof rawMsg !== "object") return [];
+    const msg = rawMsg as Record<string, unknown>;
     const author = msg.author as Record<string, unknown> | undefined;
-    const role = author?.role;
-    if (role !== "user") continue;
+    if (author?.role !== "user") return [];
 
     const content = msg.content as Record<string, unknown> | undefined;
     const parts = Array.isArray(content?.parts) ? content.parts : [];
     const text = partsToText(parts, "\n").trim();
-    if (text) {
-      turns.push({
+    if (!text) return [];
+    return [
+      {
         id: typeof msg.id === "string" ? msg.id : `cgpt_user_${Date.now()}_${i}`,
         type: "user",
         status: "completed",
         userContent: text,
         codeBlocks: [],
-      });
-    }
-  }
-  return turns;
+      },
+    ];
+  });
 }

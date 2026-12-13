@@ -3,9 +3,11 @@ import type {
   ExtractedTurn,
   LogEntryDto,
   PreferenceVoteData,
+  ServerConfigDto,
   TabSessionDto,
   UiStateSnapshot,
 } from "../../../../shared/types";
+import { scanResponseBlocks } from "../../../../shared/responseBlocks";
 import { loadSettings } from "./settings";
 import type { BridgeState, TabSession } from "./types";
 
@@ -47,6 +49,10 @@ export function getOrCreateTab(tabId: string): TabSession {
       pendingVariantChoice: null,
       handledTurnIds: new Set(),
       handledVoteKeys: new Set(),
+      tasksCompleted: 0,
+      tasksFailed: 0,
+      promptQueue: [],
+      lastCommandFailed: false,
     };
     bridgeState.tabs.set(tabId, session);
   }
@@ -55,14 +61,12 @@ export function getOrCreateTab(tabId: string): TabSession {
 
 export function extractFencedCodeBlocks(text: string): ExtractedTurn["codeBlocks"] {
   if (!text) return [];
-  const blocks: ExtractedTurn["codeBlocks"] = [];
-  const pattern = /```([a-zA-Z0-9_-]+)?\s*\r?\n([\s\S]*?)\r?\n```/g;
-  for (const match of text.matchAll(pattern)) {
-    const language = (match[1] ?? "").toLowerCase();
-    const code = (match[2] ?? "").trim();
-    if (code) blocks.push({ language, code });
-  }
-  return blocks;
+  return scanResponseBlocks(text)
+    .filter(
+      (seg): seg is Extract<typeof seg, { kind: "code" }> =>
+        seg.kind === "code" && seg.closed && seg.code.trim().length > 0,
+    )
+    .map((seg) => ({ language: seg.language, code: seg.code.trim() }));
 }
 
 export function mergeTabTurns(session: TabSession, rawTurns: ExtractedTurn[]): void {
@@ -103,7 +107,7 @@ export function mergeTabTurns(session: TabSession, rawTurns: ExtractedTurn[]): v
     .filter((t): t is ExtractedTurn => t !== undefined);
 }
 
-export function toTabDto(session: TabSession): TabSessionDto {
+export function toTabDto(session: TabSession, tabQueueDepth = 0): TabSessionDto {
   return {
     tabId: session.tabId,
     provider: session.provider,
@@ -116,10 +120,22 @@ export function toTabDto(session: TabSession): TabSessionDto {
     lastSeen: session.lastSeen,
     turns: session.turns,
     pendingVariantChoice: session.pendingVariantChoice,
+    tasksCompleted: session.tasksCompleted,
+    tasksFailed: session.tasksFailed,
+    queueDepth: tabQueueDepth,
+    promptQueue: session.promptQueue.map((item) => ({ ...item })),
   };
 }
 
-export function toUiSnapshot(queueDepth: number): UiStateSnapshot {
+export function toUiSnapshot(
+  queueDepth: number,
+  tabQueueDepths?: ReadonlyMap<string, number>,
+): UiStateSnapshot {
+  const settings = loadSettings();
+  const serverConfig: ServerConfigDto = {
+    promptQueue: settings.promptQueue,
+    logRotation: settings.logRotation,
+  };
   return {
     event: "ui_state",
     tasksCompleted: bridgeState.tasksCompleted,
@@ -127,8 +143,11 @@ export function toUiSnapshot(queueDepth: number): UiStateSnapshot {
     queueDepth,
     currentTask: bridgeState.currentTask,
     homeDir: os.homedir(),
+    serverConfig,
 
-    tabs: Array.from(bridgeState.tabs.values()).map(toTabDto),
+    tabs: Array.from(bridgeState.tabs.values()).map((tab) =>
+      toTabDto(tab, tabQueueDepths?.get(tab.tabId) ?? 0),
+    ),
     logs: bridgeState.logs,
   };
 }

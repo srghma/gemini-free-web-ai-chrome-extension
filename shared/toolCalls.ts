@@ -1,6 +1,6 @@
 /**
  * Tool-calling parser for web-chat & API payloads:
- * - fenced ```tool_calls / ```json blocks
+ * - fenced ```tool_calls / ```json blocks and fenceless `tool_calls` blocks
  * - OpenAI `tools` (`tool_calls`, `function_call`, Responses `function_call`)
  * - Anthropic `tool_use` (JSON `content` blocks and `<function_calls>/<invoke>` XML)
  * - Gemini `functionCall` (`parts` / `candidates`)
@@ -9,9 +9,16 @@
  * Uses `Option` ADTs from `core/types.ts`; never throws for control flow.
  */
 
-import { Option_isSome, Option_none, Option_some } from "../core/types";
-import { coerceCalls } from "./toolCalls/jsonProviders";
-import { execAll, jsonBlocks, removeOnce } from "./toolCalls/jsonScan";
+import { Option_bind, Option_getD, Option_isSome, Option_none, Option_some } from "../core/types";
+import { type ResponseToken, scanResponseTokens } from "./responseBlocks";
+import { callsFromData, coerceCalls } from "./toolCalls/jsonProviders";
+import {
+  firstSomeLazy,
+  jsonBlockSpans,
+  parseJsonLenient,
+  removeOnce,
+  removeSpans,
+} from "./toolCalls/jsonScan";
 import { extractMarkupToolCalls, parseDsml, stripDsmlTokens } from "./toolCalls/markup";
 import type { ParsedToolCalls } from "./toolCalls/types";
 
@@ -23,56 +30,74 @@ export type {
 } from "./toolCalls/types";
 export { buildToolInstructions, normalizeToolSpecs } from "./toolCalls/instructions";
 
-const FENCE_RE = /```[a-zA-Z_]*\s*\n?([\s\S]*?)```/g;
-
 /**
- * Split a model reply into visible prose and normalized `ToolCall`s.
- *
- * Precedence: fenced block (last first — reasoning usually precedes the
- * actual call), then XML/DSML markup, then any balanced JSON block in prose,
- * then the whole reply as JSON.
+ * Split a model reply into visible prose and normalized `ToolCall`s using
+ * already-scanned `ResponseToken[]` (avoiding redundant scans).
  */
-export function parseToolCalls(text: string, allowedNames?: Iterable<string>): ParsedToolCalls {
+export function parseToolCallsFromTokens(
+  text: string,
+  tokens: readonly ResponseToken[],
+  allowedNames?: Iterable<string>,
+): ParsedToolCalls {
   if (!text) return { content: text, toolCalls: Option_none };
+  const normalized = text.replace(/\r\n/g, "\n");
   const allowed: ReadonlySet<string> = new Set(allowedNames ?? []);
 
-  // 1. Fenced blocks, last first.
-  const fences: Array<{ raw: string; body: string }> = [];
-  for (const match of execAll(FENCE_RE, text)) {
-    fences.push({ raw: match[0], body: match[1] ?? "" });
-  }
-  for (let i = fences.length - 1; i >= 0; i -= 1) {
-    const fence = fences[i];
-    if (!fence) continue;
-    const calls = coerceCalls(fence.body, allowed);
-    if (Option_isSome(calls)) {
-      return { content: removeOnce(text, fence.raw).trim(), toolCalls: calls };
-    }
-  }
+  const result = firstSomeLazy<ParsedToolCalls>([
+    // 1. Fenced & bare `tool_calls` blocks from canonical scanner, last first.
+    () => {
+      const codeTokens = tokens.filter(
+        (tok): tok is Extract<ResponseToken, { t: "code_block" }> => tok.t === "code_block",
+      );
+      for (let i = codeTokens.length - 1; i >= 0; i -= 1) {
+        const tok = codeTokens[i];
+        if (!tok) continue;
+        const calls = coerceCalls(tok.code, allowed);
+        if (Option_isSome(calls)) {
+          return Option_some({
+            content: removeOnce(normalized, tok.raw).trim(),
+            toolCalls: calls,
+          });
+        }
+      }
+      return Option_none;
+    },
+    // 2. XML (<tool_calls>, <function_calls>, <invoke>, <tool_use>) / DSML markup.
+    () => extractMarkupToolCalls(text, allowed),
+    () => {
+      const dsml = parseDsml(text, allowed);
+      if (!Option_isSome(dsml)) return Option_none;
+      const cleaned = stripDsmlTokens(removeSpans(text, [{ start: dsml.v.start, end: dsml.v.end }]));
+      return Option_some({ content: cleaned.trim(), toolCalls: Option_some(dsml.v.calls) });
+    },
+    // 3. Any balanced JSON block embedded in prose (stripped by span, no indexOf).
+    () => {
+      for (const span of jsonBlockSpans(text)) {
+        const calls = coerceCalls(span.text, allowed);
+        if (Option_isSome(calls)) {
+          return Option_some({
+            content: removeSpans(text, [span]).trim(),
+            toolCalls: calls,
+          });
+        }
+      }
+      return Option_none;
+    },
+    // 4. The whole reply is JSON.
+    () => {
+      const calls = Option_bind(parseJsonLenient(text), (parsed) => callsFromData(parsed, allowed));
+      return Option_isSome(calls)
+        ? Option_some({ content: "", toolCalls: calls })
+        : Option_none;
+    },
+  ]);
 
-  // 2. XML (<tool_calls>, <function_calls>, <invoke>, <tool_use>) / DSML markup.
-  const markup = extractMarkupToolCalls(text, allowed);
-  if (Option_isSome(markup)) return markup.v;
+  return Option_getD(result, { content: text, toolCalls: Option_none });
+}
 
-  const dsml = parseDsml(text, allowed);
-  if (Option_isSome(dsml)) {
-    const cleaned = stripDsmlTokens(text.slice(0, dsml.v.start) + text.slice(dsml.v.end));
-    return { content: cleaned.trim(), toolCalls: Option_some(dsml.v.calls) };
-  }
-
-  // 3. Any balanced JSON block embedded in prose.
-  for (const block of jsonBlocks(text)) {
-    const calls = coerceCalls(block, allowed);
-    if (Option_isSome(calls)) {
-      return { content: removeOnce(text, block).trim(), toolCalls: calls };
-    }
-  }
-
-  // 4. The whole reply is JSON.
-  const whole = coerceCalls(text, allowed);
-  if (Option_isSome(whole)) return { content: "", toolCalls: whole };
-
-  return { content: text, toolCalls: Option_none };
+export function parseToolCalls(text: string, allowedNames?: Iterable<string>): ParsedToolCalls {
+  if (!text) return { content: text, toolCalls: Option_none };
+  return parseToolCallsFromTokens(text, scanResponseTokens(text), allowedNames);
 }
 
 export function hasToolCalls(parsed: ParsedToolCalls): boolean {

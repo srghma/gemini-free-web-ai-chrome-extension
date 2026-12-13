@@ -37,6 +37,31 @@ export interface ParsedCommand {
   path: string;
 }
 
+export interface QueuedPromptItem {
+  id: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface PromptQueueConfig {
+  autoSend: boolean;
+  onlyIfNoCommands: boolean;
+  combineAll: boolean;
+  delayMs: number;
+  pauseOnError: boolean;
+}
+
+export interface LogRotationConfig {
+  maxLines: number;
+  maxChars: number;
+  maxBackups: number;
+}
+
+export interface ServerConfigDto {
+  promptQueue: PromptQueueConfig;
+  logRotation: LogRotationConfig;
+}
+
 export interface TabSessionDto {
   tabId: string;
   provider?: string;
@@ -49,6 +74,10 @@ export interface TabSessionDto {
   lastSeen: string;
   turns: ExtractedTurn[];
   pendingVariantChoice: PreferenceVoteData | null;
+  tasksCompleted: number;
+  tasksFailed: number;
+  queueDepth: number;
+  promptQueue: QueuedPromptItem[];
 }
 
 export interface LogEntryDto {
@@ -74,6 +103,7 @@ export interface UiStateSnapshot {
   queueDepth: number;
   currentTask: ActiveTaskDto | null;
   homeDir?: string;
+  serverConfig?: ServerConfigDto;
 
   tabs: TabSessionDto[];
   logs: LogEntryDto[];

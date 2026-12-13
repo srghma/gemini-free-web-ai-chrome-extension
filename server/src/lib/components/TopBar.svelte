@@ -47,6 +47,11 @@
 		onToggleLogs,
 		onOpenSettings
 	}: Props = $props();
+
+	const displayCompleted = $derived(selectedTab ? selectedTab.tasksCompleted : tasksCompleted);
+	const displayFailed = $derived(selectedTab ? selectedTab.tasksFailed : tasksFailed);
+	const displayQueueDepth = $derived(selectedTab ? selectedTab.queueDepth : queueDepth);
+	const promptQueueCount = $derived(selectedTab?.promptQueue.length ?? 0);
 </script>
 
 <header
@@ -93,6 +98,11 @@
 					</span>
 					<span class="max-w-32 truncate">{tab.title}</span>
 					<span class="font-mono text-[10px] text-zinc-400">{tab.turns.length}t</span>
+					{#if tab.promptQueue.length > 0}
+						<span class="rounded bg-indigo-500/20 px-1 font-mono text-[9px] text-indigo-300">
+							PQ:{tab.promptQueue.length}
+						</span>
+					{/if}
 					<span class="hidden max-w-36 truncate font-mono text-[10px] text-zinc-500 xl:inline">
 						{homeDir && tab.cwd.startsWith(homeDir)
 							? `~${tab.cwd.slice(homeDir.length) || ''}`
@@ -123,15 +133,24 @@
 		>
 			<span class="inline-flex items-center gap-1 text-emerald-400">
 				<CheckCircle2 class="h-3.5 w-3.5" />
-				{tasksCompleted}
+				{displayCompleted}
 			</span>
 			<span class="text-zinc-700">|</span>
 			<span class="inline-flex items-center gap-1 text-rose-400">
 				<XCircle class="h-3.5 w-3.5" />
-				{tasksFailed}
+				{displayFailed}
 			</span>
 			<span class="text-zinc-700">|</span>
-			<span class="font-mono">Q:{queueDepth}</span>
+			<span class="font-mono">Q:{displayQueueDepth}</span>
+			{#if promptQueueCount > 0}
+				<span class="text-zinc-700">|</span>
+				<span
+					class="font-mono text-indigo-300"
+					title="{promptQueueCount} queued prompt(s) for active tab"
+				>
+					PQ:{promptQueueCount}
+				</span>
+			{/if}
 		</div>
 
 		{#if selectedTab}

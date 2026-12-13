@@ -1,3 +1,7 @@
+import { assertNever } from "../core/asserts";
+import { type Option, Option_isSome, Option_none, Option_some } from "../core/types";
+import { scanResponseTokens } from "./responseBlocks";
+
 export interface FileBlock {
   index: number;
   relativePath: string;
@@ -68,37 +72,30 @@ export function matchListOrLabelPath(line: string): string | null {
   return isLooksLikePath(s) ? s : null;
 }
 
+function matchProsePath(trimmed: string): Option<string> {
+  if (!trimmed) return Option_none;
+
+  const banner = matchFileBanner(trimmed);
+  if (banner) return Option_some(banner);
+
+  const writeDir = matchWriteDirective(trimmed);
+  if (writeDir) return Option_some(writeDir);
+
+  const heading = matchHeadingPath(trimmed);
+  if (heading) return Option_some(heading);
+
+  const listOrLabel = matchListOrLabelPath(trimmed);
+  if (listOrLabel) return Option_some(listOrLabel);
+
+  return Option_none;
+}
+
 export function extractPathFromLines(lines: string[]): string | null {
   let detected: string | null = null;
-
   for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-
-    const banner = matchFileBanner(trimmed);
-    if (banner) {
-      detected = banner;
-      continue;
-    }
-
-    const writeDir = matchWriteDirective(trimmed);
-    if (writeDir) {
-      detected = writeDir;
-      continue;
-    }
-
-    const heading = matchHeadingPath(trimmed);
-    if (heading) {
-      detected = heading;
-      continue;
-    }
-
-    const listOrLabel = matchListOrLabelPath(trimmed);
-    if (listOrLabel) {
-      detected = listOrLabel;
-    }
+    const found = matchProsePath(rawLine.trim());
+    if (Option_isSome(found)) detected = found.v;
   }
-
   return detected;
 }
 
@@ -107,78 +104,60 @@ export function normalizeFileContent(content: string): string {
 }
 
 export function parseMarkdownFiles(rawText: string): FileBlock[] {
-  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
   const files: FileBlock[] = [];
+  let pendingPath: Option<string> = Option_none;
 
-  let currentPath: string | null = null;
-  let currentLang = "";
-  let currentLines: string[] = [];
-  let inFence = false;
-  let blockIdx = 0;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-
-    if (inFence) {
-      if (/^```\s*$/.test(trimmed)) {
-        if (currentPath) {
-          files.push({
-            index: blockIdx,
-            relativePath: currentPath,
-            content: currentLines.join("\n"),
-            language: currentLang,
-          });
-          blockIdx += 1;
+  for (const tok of scanResponseTokens(rawText)) {
+    switch (tok.t) {
+      case "prose_line": {
+        const found = matchProsePath(tok.text.trim());
+        if (Option_isSome(found)) pendingPath = found;
+        break;
+      }
+      case "directive": {
+        const d = tok.directive;
+        if (d.t === "ignore_prev") {
+          if (files.length > 0 && !Option_isSome(pendingPath)) {
+            files.pop();
+          }
+          pendingPath = Option_none;
+        } else if (d.t === "write") {
+          const valid =
+            isLooksLikePath(d.path) || d.path.includes("/") || d.path.includes(".")
+              ? Option_some(d.path)
+              : Option_none;
+          pendingPath = valid;
         }
-        inFence = false;
-        currentPath = null;
-        currentLang = "";
-        currentLines = [];
-      } else if (currentPath) {
-        currentLines.push(line);
+        break;
       }
-      continue;
-    }
-
-    if (/^```/.test(trimmed)) {
-      inFence = true;
-      currentLang = trimmed.slice(3).trim().toLowerCase();
-      currentLines = [];
-      continue;
-    }
-
-    if (trimmed === "IGNORE_PREV") {
-      if (files.length > 0 && currentPath === null) {
-        files.pop();
+      case "code_block": {
+        if (tok.source === "fenced" && tok.closed) {
+          if (Option_isSome(pendingPath)) {
+            files.push({
+              index: files.length,
+              relativePath: pendingPath.v,
+              content: tok.code,
+              language: tok.language,
+            });
+          }
+          pendingPath = Option_none;
+        }
+        break;
       }
-      currentPath = null;
-      currentLines = [];
-      continue;
-    }
-
-    const writeDir = matchWriteDirective(trimmed);
-    if (writeDir) {
-      currentPath = writeDir;
-      currentLines = [];
-      continue;
-    }
-
-    if (/^={3,}\s*FILE:/.test(trimmed)) {
-      currentPath = matchFileBanner(trimmed);
-      currentLines = [];
-      continue;
-    }
-
-    if (/^#{1,6}\s+/.test(trimmed)) {
-      currentPath = matchHeadingPath(trimmed);
-      currentLines = [];
-      continue;
-    }
-
-    const listLabel = matchListOrLabelPath(trimmed);
-    if (listLabel) {
-      currentPath = listLabel;
-      currentLines = [];
+      case "xml_command": {
+        if (tok.kind === "write" && tok.path) {
+          files.push({
+            index: files.length,
+            relativePath: tok.path,
+            content: tok.code,
+            language: tok.language,
+          });
+          pendingPath = Option_none;
+        }
+        break;
+      }
+      default:
+        assertNever(tok);
     }
   }
 

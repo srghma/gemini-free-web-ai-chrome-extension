@@ -4,12 +4,14 @@ import * as path from "node:path";
 import { Except_isOk } from "../../core/types";
 
 import { Option_isSome } from "../../core/types";
-import { parseCommandsFromTurn } from "../../shared/commandParser";
-import { toolCallToCommand } from "../../shared/commandParser";
+import { parseCommandsFromTurn, toolCallToCommand } from "../../shared/commandParser";
 import { CANONICAL_TOOL_DECLARATIONS } from "../../shared/toolCallSchemas";
-
 import { parseToolCalls } from "../../shared/toolCalls";
 import type { ExtractedTurn } from "../../shared/types";
+import { dispatchCodeBlockExecution } from "../src/lib/server/orchestratorDispatch";
+import { executionQueue } from "../src/lib/server/orchestratorQueueState";
+import { getOrCreateTab } from "../src/lib/server/state";
+import { splitMarkdownSegments } from "../src/lib/ui/markdown";
 
 const turn = (chatContent: string): ExtractedTurn => ({
   id: "t_proto",
@@ -226,5 +228,93 @@ describe("toolCalls protocol support (OpenAI, Anthropic, Gemini)", () => {
       });
       expect(Except_isOk(mapped)).toBe(true);
     }
+  });
+
+  it("parses fenceless tool_calls arrays consistently across commandParser, toolCalls, and UI markdown", () => {
+    const raw = [
+      "Let me inspect those files.",
+      "",
+      "tool_calls",
+      "[",
+      '  {"name": "bash", "arguments": {"command": "head -200 lib/core/term.ml"}},',
+      '  {"name": "bash", "arguments": {"command": "head -200 lib/core/value.ml"}}',
+      "]",
+    ].join("\n");
+
+    const parsed = parseToolCalls(raw);
+    expect(Option_isSome(parsed.toolCalls)).toBe(true);
+    expect(parsed.content).toBe("Let me inspect those files.");
+
+    const cmds = parseTurnCmds(turn(raw));
+    expect(cmds).toHaveLength(2);
+    expect(cmds[0]?.lang).toBe("bash");
+    expect(cmds[0]?.code).toBe("head -200 lib/core/term.ml");
+    expect(cmds[1]?.code).toBe("head -200 lib/core/value.ml");
+
+    const segs = splitMarkdownSegments(raw, "t1");
+    expect(segs).toHaveLength(2);
+    expect(segs[0]).toMatchObject({ kind: "prose", text: "Let me inspect those files." });
+    expect(segs[1]).toMatchObject({ kind: "code", language: "tool_calls" });
+  });
+
+  it("dispatches tool_calls blocks from UI execute button", () => {
+    executionQueue.length = 0;
+    const tab = getOrCreateTab("tab-tc-exec");
+    const bad = dispatchCodeBlockExecution(tab, "tool_calls", "not json", "b_bad");
+    expect(bad.ok).toBe(false);
+
+    const payload = JSON.stringify([
+      { name: "bash", arguments: { command: "echo one" } },
+      { name: "bash", arguments: { command: "echo two" } },
+    ]);
+    const ok = dispatchCodeBlockExecution(tab, "tool_calls", payload, "b_ok");
+    expect(ok.ok).toBe(true);
+    executionQueue.length = 0;
+  });
+
+  it("repairs malformed tool_calls JSON missing outer closing braces (Qwen batch bash regression)", () => {
+    const malformedArray = [
+      "[",
+      '  {"name": "bash", "arguments": {"command": "cd /home/srghma/projects/narya && grep -rn \\"^type t =\\" lib/core/term.ml lib/core/value.ml lib/core/raw.ml 2>/dev/null | head -20"},',
+      '  {"name": "bash", "arguments": {"command": "cd /home/srghma/projects/narya && head -200 lib/core/term.ml"},',
+      '  {"name": "bash", "arguments": {"command": "cd /home/srghma/projects/narya && head -200 lib/core/value.ml"},',
+      '  {"name": "bash", "arguments": {"command": "cd /home/srghma/projects/narya && head -200 lib/core/raw.ml"}',
+      "]",
+    ].join("\n");
+
+    // Direct CodeBlockCard path: parseToolCalls(code) must recover all 4 calls
+    const parsedDirect = parseToolCalls(malformedArray);
+    expect(Option_isSome(parsedDirect.toolCalls)).toBe(true);
+    if (Option_isSome(parsedDirect.toolCalls)) {
+      expect(parsedDirect.toolCalls.v).toHaveLength(4);
+    }
+
+    // Fenced, fenceless, and bare malformed arrays
+    for (const raw of [
+      `\`\`\`tool_calls\n${malformedArray}\n\`\`\``,
+      `tool_calls\n${malformedArray}`,
+      malformedArray,
+    ]) {
+      const cmds = parseTurnCmds(turn(raw));
+      expect(cmds).toHaveLength(4);
+      expect(cmds.every((c) => c.lang === "bash")).toBe(true);
+      expect(cmds[3]?.code).toBe("cd /home/srghma/projects/narya && head -200 lib/core/raw.ml");
+
+      const segs = splitMarkdownSegments(raw, "t_malformed");
+      expect(segs.some((seg) => seg.kind === "code" && seg.language === "tool_calls")).toBe(true);
+    }
+
+    // Trailing commas + unclosed trailing braces
+    const truncated = '[{"name": "bash", "arguments": {"command": "echo ok",},';
+    const parsedTruncated = parseToolCalls(truncated);
+    expect(Option_isSome(parsedTruncated.toolCalls)).toBe(true);
+
+    // UI Execute button backend dispatch
+    executionQueue.length = 0;
+    const tab = getOrCreateTab("tab-tc-malformed");
+    const dispatched = dispatchCodeBlockExecution(tab, "tool_calls", malformedArray, "b_malformed");
+    expect(dispatched.ok).toBe(true);
+    expect(executionQueue[0]?.commands).toHaveLength(4);
+    executionQueue.length = 0;
   });
 });

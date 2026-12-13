@@ -4,6 +4,7 @@ import { executeCd, executeDeleteFile, executeWriteFile } from "./fsOps";
 import { logRawWs, logToFile } from "./logger";
 import { executionQueue, idleWaiters, queueState } from "./orchestratorQueueState";
 import { broadcastUiState, sendCodeBlockResult, sendToExtension } from "./orchestratorTransport";
+import { schedulePromptQueueDrain } from "./promptQueue";
 import { DEFAULT_TIMEOUT_MS, executeTask, parseTimeoutMs } from "./runner";
 import { saveSettings } from "./settings";
 import { addLog, bridgeState } from "./state";
@@ -41,6 +42,10 @@ async function processBatch(batch: CommandBatch): Promise<void> {
   broadcastUiState();
 
   const replies: string[] = [];
+  const batchOutputs: string[] = [];
+  let allOk = true;
+  let anyTimedOut = false;
+  let lastFailCode = 0;
   let lastCmd: ParsedCommand | undefined;
   let lastRes: ExecutionResult | undefined;
 
@@ -96,12 +101,24 @@ async function processBatch(batch: CommandBatch): Promise<void> {
     const isOk = !res.timedOut && res.exitCode === 0;
     if (isOk) {
       bridgeState.tasksCompleted += 1;
+      if (session) {
+        session.tasksCompleted += 1;
+        session.lastCommandFailed = false;
+      }
       addLog(`SUCCESS ${cmd.lang.toUpperCase()} in ${elapsedSec}s`, "success");
     } else if (res.timedOut) {
       bridgeState.tasksFailed += 1;
+      if (session) {
+        session.tasksFailed += 1;
+        session.lastCommandFailed = true;
+      }
       addLog(`TIMEOUT ${cmd.lang.toUpperCase()} after ${elapsedSec}s`, "warn");
     } else {
       bridgeState.tasksFailed += 1;
+      if (session) {
+        session.tasksFailed += 1;
+        session.lastCommandFailed = true;
+      }
       addLog(`EXIT ${res.exitCode} ${cmd.lang.toUpperCase()} in ${elapsedSec}s`, "error");
     }
 
@@ -113,6 +130,17 @@ async function processBatch(batch: CommandBatch): Promise<void> {
       tabId,
       `TASK_END (${i + 1}/${total}): Exit ${res.exitCode} in ${elapsedSec}s`,
     );
+
+    if (!isOk) {
+      allOk = false;
+      if (res.timedOut) anyTimedOut = true;
+      lastFailCode = res.exitCode;
+    }
+    if (total > 1) {
+      batchOutputs.push(
+        `[${i + 1}/${total}] ${cmd.lang.toUpperCase()} (exit ${res.exitCode})\n${res.output}`.trim(),
+      );
+    }
 
     const reply = formatExecutionReply(cmd.lang, res, tabId);
     if (reply) replies.push(reply);
@@ -126,16 +154,19 @@ async function processBatch(batch: CommandBatch): Promise<void> {
 
   if (!batch.autoSubmit) {
     if (batch.blockId && lastRes) {
+      const multi = total > 1;
       sendCodeBlockResult(tabId, batch.blockId, batch.action, {
-        ok: !lastRes.timedOut && lastRes.exitCode === 0,
-        exitCode: lastRes.exitCode,
-        timedOut: lastRes.timedOut,
-        output: lastRes.output,
-        lang: lastCmd?.lang ?? "",
+        ok: multi ? allOk : !lastRes.timedOut && lastRes.exitCode === 0,
+        exitCode: multi ? (allOk ? 0 : lastFailCode || 1) : lastRes.exitCode,
+        timedOut: multi ? anyTimedOut : lastRes.timedOut,
+        output: multi ? batchOutputs.join("\n\n") : lastRes.output,
+        lang: multi ? "tool_calls" : (lastCmd?.lang ?? ""),
         path: lastCmd?.path ?? "",
+        formattedReply: multi ? groupReplies(replies) : undefined,
       });
     }
   } else {
+    let replySubmitted = false;
     const composite = groupReplies(replies);
     if (composite) {
       const sent = sendToExtension(tabId, {
@@ -144,10 +175,14 @@ async function processBatch(batch: CommandBatch): Promise<void> {
         text: composite,
       });
       if (sent) {
+        replySubmitted = true;
         addLog(`Dispatched grouped replies (${total} cmds) to prompt box [${tabId}]`, "success");
       }
     } else {
       addLog(`Batch completed with no reply output for [${tabId}]`, "info");
+    }
+    if (session && !replySubmitted && !executionQueue.some((b) => b.tabId === tabId)) {
+      schedulePromptQueueDrain(session);
     }
   }
 

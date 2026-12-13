@@ -2,7 +2,10 @@ import type {
   ActiveTaskDto,
   CodeBlockResultDto,
   LogEntryDto,
+  LogRotationConfig,
   PlannedWriteItem,
+  PromptQueueConfig,
+  ServerConfigDto,
   TabSessionDto,
   UiStateSnapshot,
 } from "../../../../shared/types";
@@ -50,6 +53,20 @@ class BridgeUiStore {
   queueDepth = $state(0);
   currentTask = $state<ActiveTaskDto | null>(null);
   homeDir = $state("");
+  serverConfig = $state<ServerConfigDto>({
+    promptQueue: {
+      autoSend: true,
+      onlyIfNoCommands: true,
+      combineAll: false,
+      delayMs: 500,
+      pauseOnError: true,
+    },
+    logRotation: {
+      maxLines: 1_000_000,
+      maxChars: 50_000_000,
+      maxBackups: 3,
+    },
+  });
 
   tabs = $state<TabSessionDto[]>([]);
   logs = $state<LogEntryDto[]>([]);
@@ -136,6 +153,9 @@ class BridgeUiStore {
       this.queueDepth = snap.queueDepth;
       this.currentTask = snap.currentTask;
       this.homeDir = snap.homeDir ?? "";
+      if (snap.serverConfig) {
+        this.serverConfig = snap.serverConfig;
+      }
 
       this.tabs = snap.tabs;
       this.logs = snap.logs;
@@ -326,6 +346,44 @@ class BridgeUiStore {
 
   submitPrompt(tabId: string, text: string): void {
     this.send("ui_submit_prompt", { tabId, text });
+  }
+
+  hasActiveTask(tabId: string): boolean {
+    const tab = this.tabs.find((t) => t.tabId === tabId);
+    return Boolean(
+      (this.currentTask && this.currentTask.tabId === tabId) || (tab && tab.queueDepth > 0),
+    );
+  }
+
+  enqueuePrompt(tabId: string, text: string): void {
+    this.send("ui_enqueue_prompt", { tabId, text });
+  }
+
+  removeQueuedPrompt(tabId: string, id: string): void {
+    this.send("ui_remove_queued_prompt", { tabId, id });
+  }
+
+  updateQueuedPrompt(tabId: string, id: string, text: string): void {
+    this.send("ui_update_queued_prompt", { tabId, id, text });
+  }
+
+  clearPromptQueue(tabId: string): void {
+    this.send("ui_clear_prompt_queue", { tabId });
+  }
+
+  moveQueuedPrompt(tabId: string, id: string, direction: "up" | "down"): void {
+    this.send("ui_move_queued_prompt", { tabId, id, direction });
+  }
+
+  sendQueuedPromptNow(tabId: string, id?: string): void {
+    this.send("ui_send_queued_prompt_now", id ? { tabId, id } : { tabId });
+  }
+
+  setServerConfig(patch: {
+    promptQueue?: Partial<PromptQueueConfig>;
+    logRotation?: Partial<LogRotationConfig>;
+  }): void {
+    this.send("ui_set_server_config", patch);
   }
 
   exportTab(tabId: string): void {

@@ -1,11 +1,13 @@
+import { type Option, Option_isSome, Option_none, Option_some } from "@core/types";
+import { matchBracket, parseJsonSafe } from "../../../../shared/toolCalls/jsonScan";
 import type { ExtractedTurn } from "../../types";
 
 interface DecodedToolCall {
-  id?: string;
-  type: "function";
-  function: {
-    name: string;
-    arguments: string;
+  readonly id?: string;
+  readonly type: "function";
+  readonly function: {
+    readonly name: string;
+    readonly arguments: string;
   };
 }
 
@@ -34,20 +36,20 @@ function decodeJspbStruct(structArr: unknown): Record<string, unknown> {
   return out;
 }
 
-function decodeFunctionCallPart(part: unknown[]): DecodedToolCall | null {
+function decodeFunctionCallPart(part: unknown[]): Option<DecodedToolCall> {
   const fc = part[10];
-  if (!Array.isArray(fc) || typeof fc[0] !== "string" || !fc[0]) return null;
+  if (!Array.isArray(fc) || typeof fc[0] !== "string" || !fc[0]) return Option_none;
   const name = fc[0];
   const args = fc[1] ? decodeJspbStruct(fc[1]) : {};
   const id = typeof fc[2] === "string" && fc[2] ? fc[2] : undefined;
-  return {
+  return Option_some({
     ...(id ? { id } : {}),
     type: "function",
     function: { name, arguments: JSON.stringify(args) },
-  };
+  });
 }
 
-function formatCandidate(text: string, calls: DecodedToolCall[]): string {
+function formatCandidate(text: string, calls: readonly DecodedToolCall[]): string {
   if (calls.length === 0) return text;
   const fence = `\`\`\`tool_calls\n${JSON.stringify(calls)}\n\`\`\``;
   return text.trim().length > 0 ? `${text}\n\n${fence}` : fence;
@@ -69,9 +71,9 @@ function walkModelContents(
         candidateTexts.set(cIdx, (candidateTexts.get(cIdx) || "") + part[1]);
       }
       const fc = decodeFunctionCallPart(part);
-      if (fc) {
+      if (Option_isSome(fc)) {
         const list = candidateCalls.get(cIdx) ?? [];
-        list.push(fc);
+        list.push(fc.v);
         candidateCalls.set(cIdx, list);
       }
     }
@@ -85,34 +87,9 @@ function walkModelContents(
   }
 }
 
-function findClosingBracket(text: string, start: number): number {
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < text.length; i += 1) {
-    const ch = text.charAt(i);
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-      continue;
-    }
-    if (ch === "[") depth += 1;
-    else if (ch === "]") {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
 function collectCandidates(
-  candidateTexts: Map<number, string>,
-  candidateCalls: Map<number, DecodedToolCall[]>
+  candidateTexts: ReadonlyMap<number, string>,
+  candidateCalls: ReadonlyMap<number, readonly DecodedToolCall[]>
 ): string[] {
   const indices = Array.from(new Set([...candidateTexts.keys(), ...candidateCalls.keys()])).sort(
     (a, b) => a - b
@@ -122,60 +99,50 @@ function collectCandidates(
     .filter((t) => t.trim().length > 0);
 }
 
+function unescapeJsonStringLiteral(rawEscaped: string): string {
+  const parsed = parseJsonSafe(`"${rawEscaped}"`);
+  return Option_isSome(parsed) && typeof parsed.v === "string" ? parsed.v : rawEscaped;
+}
+
 export function extractCandidatesFromClosureResponse(raw: string): string[] {
   if (!raw) return [];
 
   const candidateTexts = new Map<number, string>();
   const candidateCalls = new Map<number, DecodedToolCall[]>();
 
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      walkModelContents(parsed, candidateTexts, candidateCalls);
-      const decoded = collectCandidates(candidateTexts, candidateCalls);
-      if (decoded.length > 0) return decoded;
-    }
-  } catch {
+  const fullParsed = parseJsonSafe(raw);
+  if (Option_isSome(fullParsed) && Array.isArray(fullParsed.v)) {
+    walkModelContents(fullParsed.v, candidateTexts, candidateCalls);
+    const decoded = collectCandidates(candidateTexts, candidateCalls);
+    if (decoded.length > 0) return decoded;
+  } else {
     // Streaming/partial Closure RPC frames may lack an outer closing `]`.
-    // Scan for complete balanced `[...]` blocks containing `"model"` so both
-    // text and functionCall parts still decode mid-stream.
     for (let i = 0; i < raw.length; i += 1) {
       if (raw.charAt(i) !== "[") continue;
-      const end = findClosingBracket(raw, i);
-      if (end < 0) continue;
-      const slice = raw.slice(i, end + 1);
+      const end = matchBracket(raw, i);
+      if (!Option_isSome(end)) continue;
+      const slice = raw.slice(i, end.v + 1);
       if (!slice.includes('"model"')) {
-        i = end;
+        i = end.v;
         continue;
       }
-      try {
-        const chunk: unknown = JSON.parse(slice);
-        if (Array.isArray(chunk)) {
-          walkModelContents(chunk, candidateTexts, candidateCalls);
-          i = end;
-        }
-      } catch {
-        // try inner `[`
+      const chunk = parseJsonSafe(slice);
+      if (Option_isSome(chunk) && Array.isArray(chunk.v)) {
+        walkModelContents(chunk.v, candidateTexts, candidateCalls);
+        i = end.v;
       }
     }
     const partialDecoded = collectCandidates(candidateTexts, candidateCalls);
     if (partialDecoded.length > 0) return partialDecoded;
   }
 
-  // Fallback regex for non-JSON fragments: [null, "text"]], "model", ..., candidateIndex]
   const chunkRegex =
     /\[(?:null|"[^"]*"),"((?:[^"\\]|\\.)*)"\]+\s*,\s*"model"(?:[^\]\n]*?,\s*(\d+))?/g;
 
   for (const match of raw.matchAll(chunkRegex)) {
     const rawMatched = match[1];
     if (!rawMatched) continue;
-    let text = rawMatched;
-    try {
-      text = JSON.parse(`"${rawMatched}"`);
-    } catch {
-      text = rawMatched;
-    }
-
+    const text = unescapeJsonStringLiteral(rawMatched);
     const cIdx = match[2] ? Number.parseInt(match[2], 10) : 0;
     candidateTexts.set(cIdx, (candidateTexts.get(cIdx) || "") + text);
   }
@@ -188,13 +155,7 @@ export function extractCandidatesFromClosureResponse(raw: string): string[] {
   const parts: string[] = [];
   for (const match of raw.matchAll(allRegex)) {
     const m = match[1];
-    if (m) {
-      try {
-        parts.push(JSON.parse(`"${m}"`));
-      } catch {
-        parts.push(m);
-      }
-    }
+    if (m) parts.push(unescapeJsonStringLiteral(m));
   }
 
   const combined = parts.join("");
@@ -202,8 +163,7 @@ export function extractCandidatesFromClosureResponse(raw: string): string[] {
 }
 
 export function extractTextFromClosureResponse(raw: string): string {
-  const candidates = extractCandidatesFromClosureResponse(raw);
-  return candidates[0] || "";
+  return extractCandidatesFromClosureResponse(raw)[0] ?? "";
 }
 
 export function parseTurnsFromRequest(rawRequest: unknown): ExtractedTurn[] {
@@ -211,11 +171,8 @@ export function parseTurnsFromRequest(rawRequest: unknown): ExtractedTurn[] {
   const rawContents = rawRequest[1];
   if (!Array.isArray(rawContents)) return [];
 
-  const turns: ExtractedTurn[] = [];
-
-  for (let i = 0; i < rawContents.length; i++) {
-    const item = rawContents[i];
-    if (!Array.isArray(item)) continue;
+  return rawContents.flatMap((item, i): ExtractedTurn[] => {
+    if (!Array.isArray(item)) return [];
     const rawParts = item[0];
     const role = item[1] === "model" ? "ai_chat" : "user";
 
@@ -224,26 +181,23 @@ export function parseTurnsFromRequest(rawRequest: unknown): ExtractedTurn[] {
     if (Array.isArray(rawParts)) {
       for (const p of rawParts) {
         if (!Array.isArray(p)) continue;
-        if (typeof p[1] === "string") {
-          text += p[1];
-        }
+        if (typeof p[1] === "string") text += p[1];
         const fc = decodeFunctionCallPart(p);
-        if (fc) calls.push(fc);
+        if (Option_isSome(fc)) calls.push(fc.v);
       }
     }
 
     const combined = formatCandidate(text, calls);
-    if (combined) {
-      turns.push({
+    if (!combined) return [];
+    return [
+      {
         id: `net_turn_${i}`,
         type: role,
         status: "completed",
         userContent: role === "user" ? combined : undefined,
         chatContent: role === "ai_chat" ? combined : undefined,
         codeBlocks: [],
-      });
-    }
-  }
-
-  return turns;
+      },
+    ];
+  });
 }

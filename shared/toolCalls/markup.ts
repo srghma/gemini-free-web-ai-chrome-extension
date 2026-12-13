@@ -1,6 +1,21 @@
-import { Option_isSome, Option_none, type Option, Option_some } from "../../core/types";
+import {
+  Option_getD,
+  Option_isSome,
+  Option_map,
+  Option_none,
+  type Option,
+  Option_some,
+} from "../../core/types";
 import { callFromItem, coerceCalls } from "./jsonProviders";
-import { execAll, firstJson, matchBracket, removeOnce } from "./jsonScan";
+import {
+  type TextSpan,
+  execAll,
+  firstJson,
+  firstSomeLazy,
+  matchBracket,
+  parseJsonSafe,
+  removeSpans,
+} from "./jsonScan";
 import type { ParsedToolCalls, ToolCall } from "./types";
 
 const XML_BLOCK_RE = /<((?:antml:)?(?:tool_calls?|function_calls?))\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
@@ -27,11 +42,8 @@ export function parseXmlCalls(
     for (const param of execAll(PARAM_TAG_RE, body)) {
       params[param[2] ?? ""] = (param[3] ?? "").trim();
     }
-    let args: unknown = params;
-    if (Object.keys(params).length === 0) {
-      const json = firstJson(body);
-      args = Option_isSome(json) ? json.v : {};
-    }
+    const args: unknown =
+      Object.keys(params).length > 0 ? params : Option_getD<unknown>(firstJson(body), {});
     const call = callFromItem({ name, arguments: args }, allowed);
     if (Option_isSome(call)) calls.push(call.v);
   }
@@ -39,101 +51,84 @@ export function parseXmlCalls(
   return coerceCalls(inner, allowed);
 }
 
-function parseToolUseXml(text: string, allowed: ReadonlySet<string>): Option<ParsedToolCalls> {
+function collectMarkupMatches(
+  text: string,
+  re: RegExp,
+  extract: (match: RegExpExecArray) => Option<readonly ToolCall[]>,
+): Option<ParsedToolCalls> {
   const calls: ToolCall[] = [];
-  let remaining = text;
-  for (const match of execAll(TOOL_USE_XML_RE, text)) {
-    const body = match[1] ?? "";
-    const nameMatch = TOOL_USE_NAME_RE.exec(body);
-    const name = (nameMatch?.[1] ?? "").trim();
-    if (!name) continue;
-    const inputMatch = TOOL_USE_INPUT_RE.exec(body);
-    let args: unknown = {};
-    if (inputMatch?.[1]) {
-      const rawInput = inputMatch[1].trim();
-      const json = firstJson(rawInput);
-      args = Option_isSome(json) ? json.v : rawInput;
-    }
-    const call = callFromItem({ name, arguments: args }, allowed);
-    if (Option_isSome(call)) {
-      calls.push(call.v);
-      remaining = removeOnce(remaining, match[0]);
+  const spans: TextSpan[] = [];
+  for (const match of execAll(re, text)) {
+    const extracted = extract(match);
+    if (Option_isSome(extracted)) {
+      calls.push(...extracted.v);
+      spans.push({ start: match.index, end: match.index + match[0].length });
     }
   }
   return calls.length > 0
-    ? Option_some({ content: remaining.trim(), toolCalls: Option_some(calls) })
+    ? Option_some({
+        content: removeSpans(text, spans).trim(),
+        toolCalls: Option_some(calls),
+      })
     : Option_none;
+}
+
+function parseToolUseBody(body: string, allowed: ReadonlySet<string>): Option<readonly ToolCall[]> {
+  const name = (TOOL_USE_NAME_RE.exec(body)?.[1] ?? "").trim();
+  if (!name) return Option_none;
+  const inputMatch = TOOL_USE_INPUT_RE.exec(body);
+  const rawInput = inputMatch?.[1]?.trim() ?? "";
+  const args: unknown = rawInput ? Option_getD<unknown>(firstJson(rawInput), rawInput) : {};
+  return Option_map(callFromItem({ name, arguments: args }, allowed), (c) => [c]);
 }
 
 export function extractMarkupToolCalls(
   text: string,
   allowed: ReadonlySet<string>,
 ): Option<ParsedToolCalls> {
-  const blockCalls: ToolCall[] = [];
-  let remaining = text;
-  for (const match of execAll(XML_BLOCK_RE, text)) {
-    const calls = parseXmlCalls(match[2] ?? "", allowed);
-    if (Option_isSome(calls)) {
-      blockCalls.push(...calls.v);
-      remaining = removeOnce(remaining, match[0]);
-    }
-  }
-  if (blockCalls.length > 0) {
-    return Option_some({ content: remaining.trim(), toolCalls: Option_some(blockCalls) });
-  }
-
-  const bareCalls: ToolCall[] = [];
-  remaining = text;
-  for (const match of execAll(FUNC_TAG_RE, text)) {
-    const single = parseXmlCalls(match[0], allowed);
-    if (Option_isSome(single)) {
-      bareCalls.push(...single.v);
-      remaining = removeOnce(remaining, match[0]);
-    }
-  }
-  if (bareCalls.length > 0) {
-    return Option_some({ content: remaining.trim(), toolCalls: Option_some(bareCalls) });
-  }
-
-  return parseToolUseXml(text, allowed);
+  return firstSomeLazy([
+    () => collectMarkupMatches(text, XML_BLOCK_RE, (m) => parseXmlCalls(m[2] ?? "", allowed)),
+    () => collectMarkupMatches(text, FUNC_TAG_RE, (m) => parseXmlCalls(m[0], allowed)),
+    () => collectMarkupMatches(text, TOOL_USE_XML_RE, (m) => parseToolUseBody(m[1] ?? "", allowed)),
+  ]);
 }
 
-interface DsmlResult {
+export interface DsmlResult {
   calls: ToolCall[];
   start: number;
   end: number;
+}
+
+function findJsonOpener(text: string, from: number): Option<number> {
+  for (let i = from; i < text.length; i += 1) {
+    const ch = text.charAt(i);
+    if (ch === "{" || ch === "[") return Option_some(i);
+  }
+  return Option_none;
 }
 
 export function parseDsml(text: string, allowed: ReadonlySet<string>): Option<DsmlResult> {
   const match = DSML_SEP_RE.exec(text);
   if (!match) return Option_none;
   const name = match[1] ?? "";
-  let args: unknown = {};
-  let end = match.index + match[0].length;
+  const afterHeader = match.index + match[0].length;
 
-  let brace = -1;
-  for (let i = end; i < text.length; i += 1) {
-    const ch = text.charAt(i);
-    if (ch === "{" || ch === "[") {
-      brace = i;
-      break;
-    }
-  }
-  if (brace >= 0) {
-    const close = matchBracket(text, brace);
-    if (Option_isSome(close)) {
-      try {
-        args = JSON.parse(text.slice(brace, close.v + 1)) as unknown;
-        end = close.v + 1;
-      } catch {
-        // leave args as {}
-      }
-    }
-  }
-  const call = callFromItem({ name, arguments: args }, allowed);
-  return Option_isSome(call)
-    ? Option_some({ calls: [call.v], start: match.index, end })
-    : Option_none;
+  const jsonMatch: { args: unknown; end: number } = (() => {
+    const opener = findJsonOpener(text, afterHeader);
+    if (!Option_isSome(opener)) return { args: {}, end: afterHeader };
+    const close = matchBracket(text, opener.v);
+    if (!Option_isSome(close)) return { args: {}, end: afterHeader };
+    const parsed = parseJsonSafe(text.slice(opener.v, close.v + 1));
+    return Option_isSome(parsed)
+      ? { args: parsed.v, end: close.v + 1 }
+      : { args: {}, end: afterHeader };
+  })();
+
+  return Option_map(callFromItem({ name, arguments: jsonMatch.args }, allowed), (call) => ({
+    calls: [call],
+    start: match.index,
+    end: jsonMatch.end,
+  }));
 }
 
 export function stripDsmlTokens(text: string): string {
