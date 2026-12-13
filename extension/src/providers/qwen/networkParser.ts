@@ -1,5 +1,6 @@
 import { type Except, Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
+import { OpenAiSseToolCallAccumulator } from "../shared/openaiSseTools";
 
 // Qwen streams OpenAI-style SSE. Each `data:` line is a JSON object whose
 // choices[0].delta carries an incremental token. Verified live schema:
@@ -7,13 +8,9 @@ import type { ExtractedTurn } from "../../types";
 //       delta.extra.summary_thought.content (NOT delta.content, which is "")
 //   delta.phase === "answer"           -> the reply; delta.content is the
 //       incremental answer token to append
+//   delta.tool_calls                   -> OpenAI-style streaming tool call deltas
 //   delta.status === "finished"        -> terminal (no content)
 // We keep only the "answer" phase and drop any "thinking*" phase.
-//
-// Wire-format failures are modelled as a tagged union so callers can branch
-// exhaustively (see PLAN.md "No exceptions for control flow"). A stream that
-// is simply empty *by design* (no answer tokens yet) is `Except_ok("")` — it
-// is not a failure.
 
 export type QwenParseError =
   | { type: "empty-input" }
@@ -26,6 +23,7 @@ export function parseQwenSse(raw: string): Except<QwenParseError, string> {
   }
 
   const chunks: string[] = [];
+  const toolAcc = new OpenAiSseToolCallAccumulator();
   let dataLines = 0;
   let unparsable = 0;
 
@@ -61,6 +59,8 @@ export function parseQwenSse(raw: string): Except<QwenParseError, string> {
     const phase = typeof delta.phase === "string" ? delta.phase : "";
     if (phase.startsWith("thinking")) continue;
 
+    toolAcc.feedDelta(delta);
+
     const content = delta.content;
     if (typeof content === "string" && content) {
       chunks.push(content);
@@ -73,7 +73,8 @@ export function parseQwenSse(raw: string): Except<QwenParseError, string> {
   if (unparsable === dataLines) {
     return Except_error({ type: "all-lines-unparsable", dataLines });
   }
-  return Except_ok(chunks.join(""));
+  const text = chunks.join("");
+  return Except_ok(text + toolAcc.formatFence(text.length > 0));
 }
 
 export function parseQwenRequestTurns(payload: unknown): ExtractedTurn[] {

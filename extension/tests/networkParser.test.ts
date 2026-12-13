@@ -24,4 +24,75 @@ describe("Closure RPC Response Decoder", () => {
     expect(candidates[0]).toBe("Option 1 text");
     expect(candidates[1]).toBe("Option 2 text");
   });
+
+  it("decodes real captured AI Studio functionCall part[10] into a tool_calls block", () => {
+    const realFrame =
+      '[[[[[[[[null,null,null,null,null,null,null,null,null,null,["bash",[[["command",[null,null,"echo hello_from_function_call && pwd"]]]],"call_5404898400915471647"],null,null,null,"EvUBCvIB..."]],"model"]]],null,[123,26,164,null,[[1,123]],null,[[1,26]],null,null,15],null,null,null,null,"v1_ChdhS2tl"],[[[[[[null,""]],"model"],1]],null,[123,26,164,null,[[1,123]],null,[[1,26]],null,null,15],null,null,null,null,"v1_ChdhS2tl"],[null,null,null,["1797171561078061",90866994,2634502277]]]]';
+    const candidates = extractCandidatesFromClosureResponse(realFrame);
+    expect(candidates).toHaveLength(1);
+    const out = candidates[0] ?? "";
+    expect(out).toContain("```tool_calls");
+    const jsonLine = out.split("\n")[1] ?? "";
+    const parsed = JSON.parse(jsonLine) as Array<{
+      id: string;
+      function: { name: string; arguments: string };
+    }>;
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.id).toBe("call_5404898400915471647");
+    expect(parsed[0]?.function.name).toBe("bash");
+    expect(JSON.parse(parsed[0]?.function.arguments ?? "{}")).toEqual({
+      command: "echo hello_from_function_call && pwd",
+    });
+  });
+
+  it("decodes typed JSPB struct fields (number, bool, list, nested struct, null) in functionCall", () => {
+    const frame = JSON.stringify([
+      [
+        [
+          [
+            [
+              [
+                [
+                  null,
+                  "Calling tool",
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  [
+                    "edit_file",
+                    [
+                      [
+                        ["count", [null, 3]],
+                        ["replace_all", [null, null, null, true]],
+                        ["tags", [null, null, null, null, null, [[[null, null, "a"], [null, 2]]]]],
+                        ["meta", [null, null, null, null, [[["empty", [0]]]]]],
+                      ],
+                    ],
+                    "call_typed",
+                  ],
+                ],
+              ],
+              "model",
+            ],
+          ],
+        ],
+      ],
+    ]);
+    const out = extractTextFromClosureResponse(frame);
+    expect(out.startsWith("Calling tool\n\n```tool_calls")).toBe(true);
+    const jsonLine = out.split("\n")[3] ?? "";
+    const parsed = JSON.parse(jsonLine) as Array<{ function: { name: string; arguments: string } }>;
+    expect(parsed[0]?.function.name).toBe("edit_file");
+    expect(JSON.parse(parsed[0]?.function.arguments ?? "{}")).toEqual({
+      count: 3,
+      replace_all: true,
+      tags: ["a", 2],
+      meta: { empty: null },
+    });
+  });
 });

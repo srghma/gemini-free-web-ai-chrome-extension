@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AI Studio Defaults",
-  "version": "1.0.0",
-  "description": "Auto-select system instruction by index and default thinking level on new Google AI Studio chats.",
+  "version": "1.1.0",
+  "description": "Auto-select system instruction, default thinking level, and Function Calling declarations on new Google AI Studio chats.",
   "permissions": ["storage"],
   "action": {
     "default_popup": "popup.html",
@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["https://aistudio.google.com/*"],
-      "js": ["content.js"],
+      "js": ["content.ts"],
       "run_at": "document_end"
     }
   ]

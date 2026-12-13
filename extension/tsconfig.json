@@ -31,5 +31,5 @@
       "@core/*": ["../core/*"]
     }
   },
-  "include": ["src", "manifest.json", "vite.config.ts"]
+  "include": ["src", "aistudio-select-system-instruction-on-enter-chrome-extension-src", "../shared/toolCallSchemas.ts", "manifest.json", "vite.config.ts", "vite.aistudio-defaults.config.ts"]
 }

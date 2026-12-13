@@ -8,7 +8,7 @@
         color-scheme: light dark;
       }
       body {
-        width: 280px;
+        width: 300px;
         margin: 0;
         padding: 14px;
         font-family: system-ui, -apple-system, sans-serif;
@@ -25,6 +25,12 @@
         display: block;
         margin-bottom: 4px;
         font-weight: 600;
+      }
+      label.checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
       }
       input[type="number"],
       select {
@@ -74,7 +80,17 @@
       </select>
     </div>
 
+    <div class="field">
+      <label class="checkbox-row" for="enable-function-calling">
+        <input id="enable-function-calling" type="checkbox" />
+        <span>Enable Function calling</span>
+      </label>
+      <div id="fc-hint" class="hint">
+        Disables Grounding with Google Search, enables Function calling, and inserts embedded tool declarations.
+      </div>
+    </div>
+
     <div id="status"></div>
-    <script src="popup.js"></script>
+    <script type="module" src="./popup.ts"></script>
   </body>
 </html>

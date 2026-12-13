@@ -64,4 +64,17 @@ describe("DeepSeek SSE & Request Parser", () => {
       expect(res.error.type).toBe("all-lines-unparsable");
     }
   });
+
+  it("accumulates OpenAI-style choices delta.tool_calls into a fenced tool_calls block", () => {
+    const sse = [
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c2","type":"function","function":{"name":"python","arguments":"{\\"code\\":\\"print(1)\\"}"}}]}}]}',
+      "data: [DONE]",
+    ].join("\n");
+    const res = parseDeepSeekSse(sse);
+    expect(res.t).toBe("ok");
+    if (res.t === "ok") {
+      expect(res.v).toContain("```tool_calls");
+      expect(res.v).toContain('"name":"python"');
+    }
+  });
 });

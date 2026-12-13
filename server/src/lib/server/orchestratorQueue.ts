@@ -1,0 +1,181 @@
+import type { ParsedCommand } from "../../../../shared/types";
+import { formatExecutionReply, groupReplies } from "./formatter";
+import { executeCd, executeDeleteFile, executeWriteFile } from "./fsOps";
+import { logRawWs, logToFile } from "./logger";
+import { executionQueue, idleWaiters, queueState } from "./orchestratorQueueState";
+import { broadcastUiState, sendCodeBlockResult, sendToExtension } from "./orchestratorTransport";
+import { DEFAULT_TIMEOUT_MS, executeTask, parseTimeoutMs } from "./runner";
+import { saveSettings } from "./settings";
+import { addLog, bridgeState } from "./state";
+import type { CommandBatch, ExecutionResult, TabSession } from "./types";
+
+export async function dispatchCommand(
+  cmd: ParsedCommand,
+  session: TabSession | undefined,
+  timeoutMs: number,
+  onChunk?: (streamType: "o" | "e", text: string) => void,
+): Promise<ExecutionResult> {
+  if (cmd.lang === "cd") {
+    if (!session) return { output: "[e]No session", timedOut: false, exitCode: 1 };
+    const res = executeCd(session, cmd.code);
+    if (res.exitCode === 0) {
+      saveSettings({ cwd: session.cwd });
+    }
+    return res;
+  }
+  if (cmd.lang === "write_file") {
+    return executeWriteFile(session, cmd.path, cmd.code);
+  }
+  if (cmd.lang === "delete_file") {
+    return executeDeleteFile(session, cmd.path);
+  }
+  return executeTask(cmd.lang, cmd.code, timeoutMs, session?.cwd, onChunk);
+}
+
+async function processBatch(batch: CommandBatch): Promise<void> {
+  const { tabId, commands } = batch;
+  const session = bridgeState.tabs.get(tabId);
+  const total = commands.length;
+
+  addLog(`Processing batch of ${total} command(s) for [${tabId}]`, "info");
+  broadcastUiState();
+
+  const replies: string[] = [];
+  let lastCmd: ParsedCommand | undefined;
+  let lastRes: ExecutionResult | undefined;
+
+  for (let i = 0; i < total; i += 1) {
+    const cmd = commands[i];
+    if (!cmd) continue;
+
+    const timeoutMs = parseTimeoutMs(cmd.timeout, DEFAULT_TIMEOUT_MS);
+    const start = Date.now();
+    const tail: string[] = [];
+
+    bridgeState.currentTask = {
+      tabId,
+      lang: cmd.lang,
+      timeout: timeoutMs / 1000,
+      start: start / 1000,
+      idx: i + 1,
+      total,
+      tail: [],
+    };
+    addLog(`[${i + 1}/${total}] Executing ${cmd.lang.toUpperCase()}`, "info");
+    broadcastUiState();
+
+    logToFile(
+      `EXECUTE [${tabId}] (${i + 1}/${total}) ${cmd.lang.toUpperCase()}\n--- CODE ---\n${cmd.code}\n--- END CODE ---`,
+    );
+    logRawWs("EVENT", tabId, `TASK_START (${i + 1}/${total}): ${cmd.lang.toUpperCase()}`);
+
+    sendToExtension(tabId, {
+      status: "running",
+      type: cmd.lang,
+      timeout: `${timeoutMs / 1000}s`,
+    });
+
+    const res = await dispatchCommand(cmd, session, timeoutMs, (streamType, chunk) => {
+      for (const line of chunk.split(/\r?\n/)) {
+        if (line.trim()) {
+          tail.push(`${streamType === "e" ? "[e]" : ""}${line}`);
+          if (tail.length > 15) tail.shift();
+        }
+      }
+      if (bridgeState.currentTask) {
+        bridgeState.currentTask.tail = [...tail];
+        broadcastUiState();
+      }
+    });
+
+    lastCmd = cmd;
+    lastRes = res;
+    const elapsedSec = ((Date.now() - start) / 1000).toFixed(2);
+    bridgeState.currentTask = null;
+
+    const isOk = !res.timedOut && res.exitCode === 0;
+    if (isOk) {
+      bridgeState.tasksCompleted += 1;
+      addLog(`SUCCESS ${cmd.lang.toUpperCase()} in ${elapsedSec}s`, "success");
+    } else if (res.timedOut) {
+      bridgeState.tasksFailed += 1;
+      addLog(`TIMEOUT ${cmd.lang.toUpperCase()} after ${elapsedSec}s`, "warn");
+    } else {
+      bridgeState.tasksFailed += 1;
+      addLog(`EXIT ${res.exitCode} ${cmd.lang.toUpperCase()} in ${elapsedSec}s`, "error");
+    }
+
+    logToFile(
+      `RESULT [${tabId}] (${i + 1}/${total}) Exit ${res.exitCode} in ${elapsedSec}s\n--- OUTPUT ---\n${res.output}\n--- END OUTPUT ---\n`,
+    );
+    logRawWs(
+      "EVENT",
+      tabId,
+      `TASK_END (${i + 1}/${total}): Exit ${res.exitCode} in ${elapsedSec}s`,
+    );
+
+    const reply = formatExecutionReply(cmd.lang, res, tabId);
+    if (reply) replies.push(reply);
+    broadcastUiState();
+
+    if (!isOk) {
+      addLog(`Command ${i + 1}/${total} failed, aborting remaining commands in batch`, "error");
+      break;
+    }
+  }
+
+  if (!batch.autoSubmit) {
+    if (batch.blockId && lastRes) {
+      sendCodeBlockResult(tabId, batch.blockId, batch.action, {
+        ok: !lastRes.timedOut && lastRes.exitCode === 0,
+        exitCode: lastRes.exitCode,
+        timedOut: lastRes.timedOut,
+        output: lastRes.output,
+        lang: lastCmd?.lang ?? "",
+        path: lastCmd?.path ?? "",
+      });
+    }
+  } else {
+    const composite = groupReplies(replies);
+    if (composite) {
+      const sent = sendToExtension(tabId, {
+        command: "submit_prompt",
+        tabId,
+        text: composite,
+      });
+      if (sent) {
+        addLog(`Dispatched grouped replies (${total} cmds) to prompt box [${tabId}]`, "success");
+      }
+    } else {
+      addLog(`Batch completed with no reply output for [${tabId}]`, "info");
+    }
+  }
+
+  broadcastUiState();
+}
+
+async function drainQueue(): Promise<void> {
+  if (queueState.workerRunning) return;
+  queueState.workerRunning = true;
+  try {
+    while (executionQueue.length > 0) {
+      const next = executionQueue.shift();
+      if (next) await processBatch(next);
+    }
+  } finally {
+    queueState.workerRunning = false;
+    while (idleWaiters.length > 0) {
+      idleWaiters.shift()?.();
+    }
+  }
+}
+
+export function enqueueBatch(batch: CommandBatch): void {
+  executionQueue.push(batch);
+  void drainQueue();
+}
+
+export function waitForQueueIdle(): Promise<void> {
+  if (!queueState.workerRunning && executionQueue.length === 0) return Promise.resolve();
+  return new Promise((resolve) => idleWaiters.push(resolve));
+}

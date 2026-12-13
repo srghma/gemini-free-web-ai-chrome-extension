@@ -9,6 +9,7 @@ import type { ProviderId } from "./types";
     lastRequestPayload: unknown;
     lastResponseLength: number;
     lastResponseTail: string;
+    lastFullResponse: string;
   }
 
   interface BridgeWindow extends Window {
@@ -27,6 +28,7 @@ import type { ProviderId } from "./types";
     lastRequestPayload: null,
     lastResponseLength: 0,
     lastResponseTail: "",
+    lastFullResponse: "",
   };
   win.__bridgeDebug = debugState;
 
@@ -152,6 +154,7 @@ import type { ProviderId } from "./types";
           lastText = this.responseText;
           debugState.lastResponseLength = lastText.length;
           debugState.lastResponseTail = lastText.slice(-400);
+          debugState.lastFullResponse = lastText;
           if (matched.provider !== "aistudio") {
             dispatch("bridge_generation_chunk", {
               provider: matched.provider,
@@ -167,13 +170,14 @@ import type { ProviderId } from "./types";
 
       const notifyFinished = () => {
         if (finished) return;
-        if (lastText.length === 0 && this.responseText) {
+        if (this.responseText && this.responseText.length > lastText.length) {
           lastText = this.responseText;
         }
         if (lastText.length > 0) {
           finished = true;
           debugState.lastResponseLength = lastText.length;
           debugState.lastResponseTail = lastText.slice(-400);
+          debugState.lastFullResponse = lastText;
           dispatch("bridge_generation_end", {
             provider: matched.provider,
             model: reqModel,
@@ -286,6 +290,7 @@ import type { ProviderId } from "./types";
         if (fullResponse.length > 0 || abortErr === undefined) {
           debugState.lastResponseLength = fullResponse.length;
           debugState.lastResponseTail = fullResponse.slice(-400);
+          debugState.lastFullResponse = fullResponse;
           dispatch("bridge_generation_end", {
             provider: matched.provider,
             model: reqModel,
@@ -326,6 +331,7 @@ import type { ProviderId } from "./types";
           if (fullResponse) {
             debugState.lastResponseLength = fullResponse.length;
             debugState.lastResponseTail = fullResponse.slice(-400);
+            debugState.lastFullResponse = fullResponse;
             dispatch("bridge_generation_chunk", {
               provider: matched.provider,
               model: reqModel,

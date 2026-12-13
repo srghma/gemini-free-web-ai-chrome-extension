@@ -1,10 +1,13 @@
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
-import { waitForReadyToSubmit } from "../../utils/dom";
+import { isVisible, setFormControlValue, waitForReadyToSubmit } from "../../utils/dom";
 import { setAngularValue, sleep, waitFor } from "./angular";
 
 const PROMPT_TEXTAREA_SELECTORS =
   'ms-prompt-box textarea[formcontrolname="promptText"], ms-prompt-box textarea.textarea, textarea[aria-label*="prompt" i], ms-prompt-box [contenteditable="true"], div.ql-editor[contenteditable="true"]';
+
+const FUNCTION_RESPONSE_INPUT_SELECTORS =
+  'input[aria-label*="function response" i], textarea[aria-label*="function response" i], input[placeholder*="function response" i], textarea[placeholder*="function response" i]';
 
 const SPINNER_SELECTORS = "mat-progress-spinner, mat-spinner, .mat-mdc-progress-spinner, .spinner";
 
@@ -24,6 +27,62 @@ export const closeAnyPaidApiKeyDialog = (): boolean => {
 
 export const getPromptTextarea = (): HTMLTextAreaElement | null =>
   document.querySelector<HTMLTextAreaElement>(PROMPT_TEXTAREA_SELECTORS);
+
+interface PendingFnResponseBox {
+  input: HTMLInputElement | HTMLTextAreaElement;
+  sendBtn: HTMLButtonElement;
+}
+
+const isButtonEnabled = (btn: HTMLButtonElement): boolean =>
+  !btn.disabled &&
+  btn.getAttribute("aria-disabled") !== "true" &&
+  !btn.classList.contains("invalid");
+
+export const findPendingFunctionResponseBox = (): PendingFnResponseBox | null => {
+  const inputs = Array.from(
+    document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      FUNCTION_RESPONSE_INPUT_SELECTORS
+    )
+  ).filter((el) => isVisible(el));
+
+  for (let i = inputs.length - 1; i >= 0; i -= 1) {
+    const input = inputs[i];
+    if (!input) continue;
+    const turn = input.closest("ms-chat-turn") ?? input.parentElement?.parentElement;
+    if (!turn) continue;
+    const sendBtn = Array.from(turn.querySelectorAll<HTMLButtonElement>("button")).find(
+      (b) =>
+        !b.classList.contains("rerun-button") &&
+        (b.classList.contains("ms-button-primary") || /\bsend\b/i.test(b.textContent || ""))
+    );
+    if (sendBtn && isVisible(sendBtn)) {
+      return { input, sendBtn };
+    }
+  }
+  return null;
+};
+
+const submitFunctionResponse = async (
+  box: PendingFnResponseBox,
+  text: string
+): Promise<boolean> => {
+  const candidates = [JSON.stringify({ output: text }), text];
+  for (const val of candidates) {
+    setFormControlValue(box.input, val);
+    const enabled = await waitFor(
+      () => (isButtonEnabled(box.sendBtn) ? box.sendBtn : null),
+      800,
+      40
+    );
+    if (enabled) {
+      enabled.click();
+      await sleep(150);
+      return true;
+    }
+  }
+  console.warn("[Bridge] AI Studio function response Send button stayed disabled");
+  return false;
+};
 
 export const getSubmitButton = (): HTMLButtonElement | null => {
   const promptBox = document.querySelector<HTMLElement>("ms-prompt-box");
@@ -73,20 +132,22 @@ export const isRunButtonLoading = (btn?: HTMLButtonElement | null): boolean => {
 export const getPromptBoxStatus = (isNetworkStreaming = false): PromptBoxStatus => {
   const textarea = getPromptTextarea();
   const runBtn = getSubmitButton();
+  const fnBox = findPendingFunctionResponseBox();
 
   const labelEl = runBtn?.querySelector<HTMLElement>(".run-button-label");
   const rawLabel = (labelEl?.textContent || runBtn?.textContent || "").trim();
   const isAiPrinting = isNetworkStreaming || isRunButtonLoading(runBtn);
-  const promptText = textarea?.value ?? "";
+  const promptText = fnBox ? fnBox.input.value : (textarea?.value ?? "");
   const charCount = promptText.length;
-  const isButtonDisabled =
-    !runBtn || runBtn.getAttribute("aria-disabled") === "true" || !!runBtn.disabled;
+  const isButtonDisabled = fnBox
+    ? false
+    : !runBtn || runBtn.getAttribute("aria-disabled") === "true" || !!runBtn.disabled;
 
   return {
     hasText: charCount > 0,
     charCount,
     promptText,
-    buttonLabel: isAiPrinting ? "Stop" : rawLabel.split("\n")[0] || "Run",
+    buttonLabel: isAiPrinting ? "Stop" : fnBox ? "Send" : rawLabel.split("\n")[0] || "Run",
     isButtonDisabled,
     isAiPrinting,
   };
@@ -104,6 +165,8 @@ export const submitPrompt = async (
     isNetworkStreaming,
     isUiGenerating: () => isRunButtonLoading(),
     isInputEmpty: () => {
+      const fnBox = findPendingFunctionResponseBox();
+      if (fnBox) return fnBox.input.value.trim().length === 0;
       const textarea = getPromptTextarea();
       return !!textarea && textarea.value.trim().length === 0;
     },
@@ -116,6 +179,11 @@ export const submitPrompt = async (
   if (!isReady) {
     console.warn("[Bridge] AI Studio submitPrompt aborted: prompt box was not ready");
     return false;
+  }
+
+  const fnBox = findPendingFunctionResponseBox();
+  if (fnBox) {
+    return submitFunctionResponse(fnBox, text);
   }
 
   const promptInput = getPromptTextarea();

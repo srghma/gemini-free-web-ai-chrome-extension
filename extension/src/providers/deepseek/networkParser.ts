@@ -1,5 +1,6 @@
 import { type Except, Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
+import { OpenAiSseToolCallAccumulator } from "../shared/openaiSseTools";
 
 function isResponseContentPath(
   path: string,
@@ -43,6 +44,8 @@ export function parseDeepSeekSse(raw: string): Except<DeepSeekParseError, string
   let lastFragmentIndex = -1;
   const fragmentTypes = new Map<string, string>();
   const chunks: string[] = [];
+  const toolAcc = new OpenAiSseToolCallAccumulator();
+
   let dataLines = 0;
   let unparsable = 0;
 
@@ -70,6 +73,7 @@ export function parseDeepSeekSse(raw: string): Except<DeepSeekParseError, string
     if (Array.isArray(obj.choices)) {
       const first = obj.choices[0] as Record<string, unknown> | undefined;
       const delta = first?.delta as Record<string, unknown> | undefined;
+      if (delta) toolAcc.feedDelta(delta);
       if (typeof delta?.content === "string") {
         chunks.push(delta.content);
       }
@@ -137,7 +141,8 @@ export function parseDeepSeekSse(raw: string): Except<DeepSeekParseError, string
   if (unparsable === dataLines) {
     return Except_error({ type: "all-lines-unparsable", dataLines });
   }
-  return Except_ok(chunks.join(""));
+  const text = chunks.join("");
+  return Except_ok(text + toolAcc.formatFence(text.length > 0));
 }
 
 export function parseDeepSeekRequestTurns(payload: unknown): ExtractedTurn[] {

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && vite build --config vite.aistudio-defaults.config.ts",
     "format": "biome format --write .",
     "check": "biome check --write ."
   },

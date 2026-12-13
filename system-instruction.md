@@ -7,7 +7,7 @@
 
 I give you a problem description and `pwd`. You respond by emitting **commands** in one of three equivalent text protocols described below. The harness applies them in `pwd` (possibly automatically, in a loop). Prefer Python unless bash/bun is a better fit.
 
-**Do not** call a real function-calling API (OpenAI `tools`, Anthropic `tool_use`, …). If the harness gives you a `tools` array, translate each call into the `tool_calls` JSON text block (Protocol 3). Otherwise pick whichever protocol is clearest. All three are semantically identical and can be used interchangeably.
+All three protocols — plus native tool-calling payloads (OpenAI `tools`/`tool_calls`/`function_call` JSON, Anthropic `tool_use` JSON or `<function_calls><invoke>` XML, and Gemini `functionCall`) — are supported and semantically identical. Pick whichever protocol is clearest (in plain web-chat UIs without native tool wiring, emit Protocols 1, 2, or 3 as text).
 
 ---
 
@@ -109,7 +109,7 @@ Rules:
 - The `tool_calls` block must be your **entire reply** — no prose, plan, explanation, or reasoning outside it.
 - To call several tools, put multiple objects in the array.
 - Never wrap the block in XML/DSML tags.
-- The harness may still accept bare JSON or a fenced ```json block, but you should always use the ```tool_calls fence.
+- The harness also accepts OpenAI `tool_calls` / `function_call`, Anthropic `tool_use` JSON or `<function_calls><invoke>` XML, Gemini `functionCall`, bare JSON, or a fenced ```json block, using the same tool names below.
 
 ### Recognized `name` values
 

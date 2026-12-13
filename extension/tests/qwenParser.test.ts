@@ -43,4 +43,20 @@ describe("Qwen SSE & Request Parser", () => {
       expect(res.error.type).toBe("all-lines-unparsable");
     }
   });
+
+  it("accumulates streaming delta.tool_calls into a fenced tool_calls block", () => {
+    const sse = [
+      'data: {"choices":[{"delta":{"role":"assistant","phase":"answer","tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"bash","arguments":""}}]}}]}',
+      'data: {"choices":[{"delta":{"phase":"answer","tool_calls":[{"index":0,"function":{"arguments":"{\\"command\\":"}}]}}]}',
+      'data: {"choices":[{"delta":{"phase":"answer","tool_calls":[{"index":0,"function":{"arguments":"\\"ls\\"}"}}]}}]}',
+      "data: [DONE]",
+    ].join("\n");
+    const res = parseQwenSse(sse);
+    expect(res.t).toBe("ok");
+    if (res.t === "ok") {
+      expect(res.v).toContain("```tool_calls");
+      expect(res.v).toContain('"name":"bash"');
+      expect(res.v).toContain('\\"command\\":\\"ls\\"');
+    }
+  });
 });

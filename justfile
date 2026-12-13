@@ -17,6 +17,10 @@ all: ext-lint ext-test ext-build srv-check srv-lint srv-test srv-build
 
 # Format both Extension and Server sources
 fmt: ext-fmt srv-fmt
+# Regenerate google-ai-functions.json from shared/toolCallSchemas.ts
+gen-functions:
+    ./gen-google-ai-functions.ts
+
 
 # Convenience aliases
 check: srv-check
@@ -32,7 +36,7 @@ ext-fmt:
     cd extension && bun run check
 
 ext-lint:
-    cd extension && bunx biome check src vite.config.ts
+    cd extension && bunx biome check src aistudio-select-system-instruction-on-enter-chrome-extension-src vite.config.ts vite.aistudio-defaults.config.ts
 
 ext-test:
     cd extension && bun test
