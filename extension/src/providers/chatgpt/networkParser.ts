@@ -35,6 +35,10 @@ function applyPatchItem(state: ChatGptSseState, item: Record<string, unknown>): 
   const op = typeof item.o === "string" ? item.o.toLowerCase() : "append";
   const val = item.v;
 
+  if (op === "remove") {
+    return { ...state, currentPath };
+  }
+
   if (
     typeof val === "string" &&
     (isTextDeltaPath(currentPath) || (!currentPath && op === "append"))
