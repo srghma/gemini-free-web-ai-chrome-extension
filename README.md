@@ -221,10 +221,3 @@ is 0 if everything succeeded, 1 on command failure, 2 on usage/parse error.
    fixture, then write the parser. Every provider bug so far came from coding
    against an assumed format.
 3. **Idempotent, inspect-before-write edits.**
-
----
-
-## Known issues / next steps
-
-See **[PLAN.md](./PLAN.md)** → Backlog. Highlights: Groq virtual tab;
-cap `bridge_websocket_raw.log`.

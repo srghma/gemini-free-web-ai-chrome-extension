@@ -1,167 +1,86 @@
-# PLAN
+## Summary of Work Done
 
-Living roadmap + design principles. Update this when direction changes.
+### 1. Installed `ddgs` in Nix profile
+- Installed `nixpkgs#python314Packages.ddgs` (v9.16.1, includes `click`, `lxml`, `primp`) via `nix profile add nixpkgs#python314Packages.ddgs`.
+- Available at `/home/srghma/.nix-profile/bin/ddgs` (symlinked to `/nix/store/s1k7sc57v6rv2m4libqsv4yfcq8w3fsy-python3.14-ddgs-9.16.1/bin/ddgs`).
 
----
+### 2. Added `web_search` helpers to `~/.dotfiles/python/ailib`
+- Created `/home/srghma/.dotfiles/python/ailib/lib/web.py` with `web_search`, `web_search_many`, and `format_web_search`.
+  - Dynamically resolves `ddgs` site-packages from `.ddgs-wrapped` when running under `.venv` (`python3` in `/home/srghma/projects/gemini-free-web-ai/.venv/bin/python3` does not otherwise see Nix `site-packages`).
+  - Normalizes Mojeek relative `/go/...` links to `https://www.mojeek.com/go/...`.
+  - Currently tries `ddgs` backends in order: `yahoo` -> `auto` -> `brave,startpage,duckduckgo,mojeek,wikipedia`.
+- Updated `/home/srghma/.dotfiles/python/ailib/__init__.py` to export `from .lib.web import *`.
 
-## Design principles (apply to all future code)
+### 3. Inspected `/home/srghma/projects/gemini-free-web-ai` (no files modified in the repo yet)
+- **`shared/toolCalls.ts`**: Already parses bare JSON arrays, fenced ` ```tool_calls ` / ` ```json `, fenceless `tool_calls`, XML `<invoke>`/`<tool_use>`, and Gemini `functionCall` payloads into `ToolCall[]`.
+- **`shared/toolCallMapper.ts`**: Maps `ToolCall` -> `Except<ToolCallMapError, ParsedCommand>`. Agentic tools (`read_file`, `edit_file`, `list_dir`, `grep`, `glob`, `pwd`) use `pyJsonCmd(payload, body)` (`lang: "python"`).
+- **`server/src/lib/server/runner.ts` & `env.ts`**: Prepends `import os, sys, ailib\nfrom pathlib import Path\n` to every Python execution and adds `~/.dotfiles/python` to `PYTHONPATH` and `~/.nix-profile/bin` to `PATH`.
+- **`shared/toolCallSchemas.ts` & `google-ai-functions.json`**: `CANONICAL_TOOL_DECLARATIONS` is synced to `google-ai-functions.json` via `just gen-functions` (`./gen-google-ai-functions.ts`) and also imported by `extension/aistudio-select-system-instruction-on-enter-chrome-extension-src/{content,popup}.ts`.
+- **`server/tests/toolCalls.test.ts`**: Enforces `google-ai-functions.json` == `CANONICAL_TOOL_DECLARATIONS` and tests mapping every declared tool (`required` fields currently default to `"x"` in the test loop, which needs `ARRAY` handling for `queries`).
+- **`shared/commandParser.ts` & `server/src/lib/components/CodeBlockCard.svelte`**: Automatically support new tools once mapped by `toolCallMapper.ts`.
 
-### 1. No exceptions for control flow — use the ADTs in `core/types.ts`
-
-`core/` is a vendored, framework-free ADT library (Lean/Haskell-flavoured).
-It is wired in via the `@core/*` tsconfig `paths` alias + Vite `resolve.alias`
-in both `extension/` and `server/`; `shared/commandParser.ts` uses a relative
-`../core/types` import (Bun's `bun test` from `server/` cannot resolve `@core/*`
-for files under `../shared/`). All parsers return tagged-union `Except`s. The rule:
-
-> Functions that can fail return `Except<Error, T>` (or `Option<T>` /
-> `Sum<L, R>`). Do **not** `throw` to signal an expected failure, and do not
-> use `try/catch` as a branch. `throw` is reserved for *programmer error*
-> (assertions, `assertNever`) and truly unrecoverable conditions at the edge
-> (e.g. a top-level `main`).
-
-Available in `core/types.ts`:
-
-| Type | Constructors | Meaning |
-|---|---|---|
-| `Option<A>` | `Option_none`, `Option_some(v)` | optional value |
-| `Sum<L, R>` | `Sum_l(l)`, `Sum_r(r)` | two-case sum |
-| `Except<E, A>` | `Except_ok(v)`, `Except_error(e)` | ok / error |
-
-Helpers: `Option_map/bind/getD`, `Except_map/mapError/bind/bimap/getD`,
-`Except_foldrM`, `Except_partition`, `Except_appTraverse(Fast)`,
-`Except_makeArrayParser`, `Except_isOk/isError`, `Sum_mapl/mapr/partition`.
-
-For domain errors, prefer a **tagged union**, not `Error` subclasses:
-
-```ts
-type ParseError =
-  | { type: "not-sse"; firstLine: string }
-  | { type: "bad-json"; line: number; raw: string }
-  | { type: "empty" };
-
-function parseSse(raw: string): Except<ParseError, string> { ... }
-```
-
-`switch (err.type)` with `assertNever(err)` gives exhaustiveness checking —
-adding a variant becomes a compile error until handled.
-
-### 2. Real data before parser code
-
-Twice now, a provider parser was written against an assumed wire format
-(Kimi Connect-RPC, then an outdated ChatGPT schema) and was wrong. Rule:
-**capture a real frame from the live site first**, encode it as a unit-test
-fixture, then write the parser against it. The Qwen provider (verified SSE)
-and the DeepSeek `-1`-fragment and ChatGPT `parts`/abort bugs are the model
-to follow.
-
-### 3. Idempotent, inspect-before-write edits
-
-Scripts may re-run. Read before writing, anchor edits, never guess line
-numbers, keep `ailib.Report` steps and `sys.exit(0 if r.all_ok else 1)`.
+### 4. Search Backend Findings (tested from this machine / Cambodia IP)
+- Plain `urllib`/`curl` is blocked or degraded on DuckDuckGo (`202` anomaly challenge), Brave (`429`), Startpage (Anubis JS PoW), Mojeek (`403` on quoted queries), and Bing (returns unrelated results without session/cookies).
+- `ddgs` `yahoo` engine returned 5/5 accurate results (including direct PDF URLs) for all 5 target queries in one run, but hit transient `500` / `peer closed connection without sending TLS close_notify` (`h2_client.pool`) when called repeatedly.
+- In `ddgs` 9.16.1, `google`, `bing`, and `yandex` have `disabled = True` in `ddgs/engines/`, so `-b google` silently falls back to `auto`.
+- `primp.Client(impersonate="chrome_131")` failed with `Invalid impersonate: "chrome_131"` in `primp` 2.0.1.
+- Open academic APIs that returned `200` directly without keys: OpenAlex (`api.openalex.org/works`), Crossref (`api.crossref.org/works`), arXiv HTTPS (`export.arxiv.org/api/query`), HAL (`api.archives-ouvertes.fr/search/`).
 
 ---
 
-## Architecture (as of now)
+## Plan for Next Chat
 
-```
-Chrome page (MAIN world)          Chrome page (ISOLATED world)
-  injected.ts                       content.ts
-   - XHR hook                        - WS client (ws://localhost:5173/ws)
-   - fetch hook (clone+salvage)      - provider registry dispatch
-   - detectNetworkProvider           - DOM hydration (cold-load history)
-   - dispatches bridge_generation_*  - forwards turns to daemon
-        │                                    │
-        └──────────── WebSocket ─────────────┘
-                          │
-                  server (Bun, :5173)
-                  - wsHandlers: tab_connected / tab_chat_update / ui_*
-                  - orchestrator: enqueueBatch → runner → formatter
-                  - executes EXECUTE/WRITE/CD/DELETE in the tab's cwd
-                  - submits results back into the page's prompt box
-                  - SvelteKit UI (bridge.svelte.ts over /ui)
-```
+1. **Make `ailib.lib.web` (`/home/srghma/.dotfiles/python/ailib/lib/web.py`) reliable across transient `ddgs`/Yahoo errors**:
+   - Inspect `primp` 2.0.1 supported impersonation profiles / `ddgs`'s `HttpClient` (`ddgs/http_client.py`) and see why Yahoo threw `unexpected-eof` (e.g., retry with fresh `DDGS()` client / backoff, or test `curl-impersonate` / `primp` / fallback to OpenAlex+Crossref+arXiv when general engines fail).
+   - Verify `python3 -c 'import ailib; ...'` reliably returns non-empty results for all 5 queries in the prompt as well as general queries.
 
-Two channels per tab: **extension** (`/ws`) and **UI** (`/ui`). All providers
-are Chrome tabs — **except** `ailib.groq_*`, which is server-side/Python
-(see Backlog: "Groq virtual tab").
+2. **Add `web_search` schema to `/home/srghma/projects/gemini-free-web-ai/shared/toolCallSchemas.ts` and regenerate `google-ai-functions.json`**:
+   - Add `items?: GeminiParamProperty;` to `GeminiParamProperty`.
+   - Add `web_search` to `CANONICAL_TOOL_DECLARATIONS` (`queries: ARRAY` of `STRING`, optional `max_results: INTEGER`, `required: ["queries"]`).
+   - Run `just gen-functions` in `/home/srghma/projects/gemini-free-web-ai`.
 
-### Providers
+3. **Add `web_search` mapping to `/home/srghma/projects/gemini-free-web-ai/shared/toolCallMapper.ts`**:
+   - Add `WEB_SEARCH_TOOLS` (`web_search`, `search_web`, `internet_search`, `google_search`, `ddg_search`, `duckduckgo_search`, `bing_search`, `search`).
+   - Accept `queries` (`string[]` or `string`) as well as singular/alias keys (`query`, `q`, `search_query`, `search_queries`, `keywords`, `terms`), plus optional `max_results` (`max_results`, `num_results`, `limit`, `count`), `region`, `timelimit` (`timelimit`, `time_limit`, `recency`), and `backend` (`backend`, `engine`).
+   - Return `{ type: "missing-argument", tool: rawName, argument: "queries" }` if no non-empty queries are provided.
+   - Map to `pyJsonCmd(...)` calling `ailib.web_search_many(...)` and `print(ailib.format_web_search(_res))`.
 
-| Provider | Host | Transport | Parser |
-|---|---|---|---|
-| AI Studio | aistudio.google.com | XHR (Closure RPC) | `aistudio/networkParser.ts` |
-| ChatGPT | chatgpt.com | fetch SSE (delta-v1 patches) | `chatgpt/networkParser.ts` |
-| DeepSeek | chat.deepseek.com | fetch SSE (relative `-1` fragments) | `deepseek/networkParser.ts` |
-| Qwen | chat.qwen.ai | fetch SSE (OpenAI-style, `phase`) | `qwen/networkParser.ts` |
-| Kimi | www.kimi.com | **broken** — real transport is Connect-RPC over fetch; current code matches a non-existent endpoint | `kimi/networkParser.ts` (dead) |
-
-Shared: `providers/shared/{composer.ts, markdown.ts}` (button detection,
-DOM→Markdown). Parsers are pure functions `(raw: string) => string`, unit
-tested from real captured frames.
+4. **Update tests & verify**:
+   - Update `server/tests/toolCalls.test.ts`:
+     - Handle `ARRAY` properties in the `CANONICAL_TOOL_DECLARATIONS` loop (`["x"]`).
+     - Add unit tests for the exact 5-query `web_search` payload (bare JSON, fenced ` ```tool_calls `, Gemini `functionCall`), singular `query` alias, `max_results`, and missing/empty `queries` error.
+   - Run `just all` in `/home/srghma/projects/gemini-free-web-ai` (`ext-lint`, `ext-test`, `ext-build`, `srv-check`, `srv-lint`, `srv-test`, `srv-build`).
+   - Test `./ai-execute --dry-run` and live `./ai-execute` on the exact `web_search` payload from the prompt.
 
 ---
 
-## Done (recent, by commit)
+## Context to Copy into the New Chat
 
-- `90f7b98` salvage streamed bytes when the page aborts the fetch (ChatGPT
-  "only user turns" root cause — full body arrived, then AbortError discarded it)
-- `8adf279` vendored `core/` ADT library
-- wired `core/` in: `@core/*` alias (tsconfig + Vite, both packages);
-  `parseCommands`/`parseCommandsFromTurn`/`parseQwenSse`/`parseChatGptSse`/
-  `parseDeepSeekSse` return `Except<tagged-union, …>`; the old
-  `extract*TextFromSse`/`extractCommandsFrom*` wrappers were removed and
-  callers migrated to the `Except` API
-- refactor `90f7b98` fetch-spy salvage into a single `finish(abortErr?)`
-  helper (one exit for clean + aborted streams; also fixes a latent
-  double-`dispatch` when a `bridge_generation_*` listener threw)
-- `9974131` ChatGPT: accept object-shaped `content.parts`
-- `a9d7e95` Qwen provider (verified against live SSE)
-- `fb6561d` fetch spy returns the original Response (abort-safe)
-- `122d000` Kimi provider + shared helpers + DeepSeek THINK-leak fix
-- `8b6edba` auto-exec: stop re-dispatching replayed history on reconnect
-- dotfiles: `ailib` split into `ailib/lib/*` package; `groq_chat`/`groq_agent`
-
----
-
-## Backlog (priority order)
-- **(done)** **Emulated tool calling (`tool_calls`)** — shared parser `shared/toolCalls.ts` (fenced ```tool_calls JSON, XML/DSML, bare JSON), prompt injection `buildToolInstructions()`, and system-instruction section added (mirrors `opencode-deepseek`).
-
-1. **(done)** **Wire `core/` into the codebase** — `@core/*` alias +
-   `Except` return types on `shared/commandParser.ts` and the
-   qwen/chatgpt/deepseek network parsers. Kimi was left unconverted and
-   is now stripped (see #2).
-2. **(done)** **Kimi: removed.** Files kept on disk (renamed `*.ts_`) so
-   they are not compiled; the provider is no longer wired anywhere:
-   `providers/registry.ts` no longer routes kimi hosts, `injected.ts`
-   no longer detects `/ChatService/Chat` (kimi-specific code is commented
-   out, not deleted), `manifest.json` no longer loads on kimi hosts. Do
-   not re-enable without implementing the Connect-RPC transport.
-3. **Groq virtual tab** — a daemon-only tab (`kind: "groq"`) where
-   `submit_prompt` calls `groq_chat` (option 1) or `groq_agent` (option 2)
-   server-side instead of forwarding to an extension. Needs: `TabSession`
-   without an extension socket, `wsHandlers` branch, "New Groq Chat" button
-   in `TopBar`, and results routing back into the conversation.
-4. **(done)** **`parseCommandsFromTurn` positional-pairing bug** — fixed:
-   pairing only when every trigger is a *bare* `EXECUTE` line
-   (`EXEC_TRIGGER_RE`, i.e. nothing else on that line) AND
-   `triggerLines.length === turn.codeBlocks.length`. Otherwise falls back
-   to the synthesized path, where `parseCommands` enforces adjacency
-   (EXECUTE on its own line immediately before the fence). Regression
-   tests in `server/tests/commandParser.test.ts`.
-
----
-
-## Known constraints / gotchas
-
-- Chrome extension must be reloaded from `extension/dist` after rebuilds; the
-  page then needs a refresh.
-- `res.clone().body` reader can throw `AbortError` **after** delivering the full
-  body (SPAs abort speculative requests) → always salvage partial `fullResponse`
-  in the fetch-spy catch (done in `90f7b98`).
-- Provider DOM selectors are best-effort and only affect *cold-load history*;
-  live replies come from the network parsers.
-- `noUncheckedIndexedAccess` is on in the extension — index into arrays with
-  `?? fallback`.
-- Daemon is single-process Bun; port 5173 (dev proxies an internal 18765).
-```
+- **Goal**: Add `web_search` tool support to `/home/srghma/projects/gemini-free-web-ai` (and finish hardening `~/.dotfiles/python/ailib/lib/web.py`).
+- **Already done**:
+  - `nix profile add nixpkgs#python314Packages.ddgs` is installed (`/home/srghma/.nix-profile/bin/ddgs`).
+  - `/home/srghma/.dotfiles/python/ailib/lib/web.py` exists and is exported from `/home/srghma/.dotfiles/python/ailib/__init__.py`, but needs reliability hardening against Yahoo `unexpected-eof` / rate-limits.
+  - `/home/srghma/projects/gemini-free-web-ai` is currently unmodified (`git status` clean).
+- **Target test payload**:
+  ```json
+  [
+    {
+      "name": "web_search",
+      "arguments": {
+        "queries": [
+          "\"Bounded linear types in a resource semiring\" Dan Ghica pdf",
+          "\"A core quantitative coeffect calculus\" Aloïs Brunel pdf",
+          "\"A semantic account of metric preservation\" Arthur Azevedo de Amorim pdf",
+          "\"Generalized bounded linear logic and its categorical semantics\" Yōji Fukihara pdf",
+          "\"Vilem-Benjamin Liepelt\" \"Danielle Marshall\" \"Dominic Orchard\" 2025 pdf"
+        ]
+      }
+    }
+  ]
+  ```
+- **Target files to edit next**:
+  1. `/home/srghma/.dotfiles/python/ailib/lib/web.py`
+  2. `/home/srghma/projects/gemini-free-web-ai/shared/toolCallSchemas.ts`
+  3. `/home/srghma/projects/gemini-free-web-ai/google-ai-functions.json` (via `just gen-functions`)
+  4. `/home/srghma/projects/gemini-free-web-ai/shared/toolCallMapper.ts`
+  5. `/home/srghma/projects/gemini-free-web-ai/server/tests/toolCalls.test.ts`
