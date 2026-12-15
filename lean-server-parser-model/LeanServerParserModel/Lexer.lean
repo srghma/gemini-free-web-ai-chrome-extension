@@ -1,4 +1,5 @@
 import LeanServerParserModel.Types
+import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
 import LeanServerParserModel.LangDetect
 import LeanServerParserModel.MdExtractor
@@ -379,7 +380,7 @@ private def computeLineOffsets (lines : List String) : Array Nat :=
 
 private def emitXmlToken (st : ScanState) (turnId : String) (kind : XmlKind) (timeout : String)
     (explicitLang : Option String) (outerFenceLang : String) (writePath : String)
-    (body : List String) (raw : String) : ScanState :=
+    (body : List String) (raw : String) (closed : Bool := true) : ScanState :=
   let (language, code) := extractXmlPayload kind body explicitLang outerFenceLang
   let tok : ResponseToken := .xmlCommand
     s!"{turnId}_c_{st.blockIdx}"
@@ -388,6 +389,7 @@ private def emitXmlToken (st : ScanState) (turnId : String) (kind : XmlKind) (ti
     code
     (if kind == .execute then timeout else "10s")
     (if kind == .write then writePath else "")
+    closed
     raw
   { st with
     tokensRev := tok :: st.tokensRev
@@ -406,7 +408,7 @@ private def emitCodeBlockTagToken (st : ScanState) (turnId : String) (language p
       | none => detectCommentPath code
   let tok : ResponseToken := .codeBlock
     s!"{turnId}_c_{st.blockIdx}"
-    .fenced
+    .codeBlockTag
     resolvedLang
     code
     closed
@@ -788,33 +790,9 @@ def scanResponseTokens (rawText : String) (turnId : String := "seg") : List Resp
               | none => { acc with tokensRev := .proseLine trailing :: acc.tokensRev }
           ) st2
         | none =>
-          bodyRev.reverse.foldl (fun acc b =>
-            { acc with tokensRev := .proseLine b :: acc.tokensRev }
-          ) endState
+          emitXmlToken endState turnId tag timeout explicitLang "" writePath bodyRev.reverse (sliceChars normArr startOffset normArr.size) false
       | .top => endState
 
     finalState.tokensRev.reverse
-
-def tokensToResponseSegments (tokens : List ResponseToken) : List ResponseSegment :=
-  let flushProse (proseRev : List String) (acc : List ResponseSegment) : List ResponseSegment :=
-    let text := trimStr (joinWith "\n" proseRev.reverse)
-    if text.isEmpty then acc else .prose text :: acc
-  let (segsRev, proseRev) := tokens.foldl (fun (acc : List ResponseSegment × List String) tok =>
-    let (segs, pRev) := acc
-    match tok with
-    | .proseLine text => (segs, text :: pRev)
-    | .directive _ rawLine => (segs, rawLine :: pRev)
-    | .codeBlock _ _ lang code closed _ detectedPath =>
-      let segs1 := flushProse pRev segs
-      (.code lang code closed detectedPath :: segs1, [])
-    | .xmlCommand _ kind lang code _ path _ =>
-      let segs1 := flushProse pRev segs
-      let dp := if kind == .write then some path else none
-      (.code lang code true dp :: segs1, [])
-  ) ([], [])
-  (flushProse proseRev segsRev).reverse
-
-def scanResponseBlocks (rawText : String) (turnId : String := "seg") : List ResponseSegment :=
-  tokensToResponseSegments (scanResponseTokens rawText turnId)
 
 end LeanServerParserModel

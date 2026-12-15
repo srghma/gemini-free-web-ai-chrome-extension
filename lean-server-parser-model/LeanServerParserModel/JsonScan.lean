@@ -1,9 +1,20 @@
+import Lean.Data.Json
 import LeanServerParserModel.Types
+import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
 
 namespace LeanServerParserModel
 
 open Lean
+open NonEmpty.String
+
+private def mkKeySeg (k : String) : Option JsonPathSegment :=
+  (NonEmptyString.fromString? k).map JsonPathSegment.key
+
+private def pushKey (p : JsonPath) (k : String) : JsonPath :=
+  match mkKeySeg k with
+  | some seg => p ++ [seg]
+  | none => p
 
 def getField? (j : Json) (k : String) : Option Json :=
   match j with
@@ -374,7 +385,7 @@ private def nonToolBlockTypes : List String := [
   "text", "thinking", "reasoning", "redacted_thinking", "tool_result", "output_text", "input_text"
 ]
 
-def callFromItem (item : Json) : Option ToolCall :=
+def callFromItem (path : JsonPath) (item : Json) (allowMissingName : Bool := false) : Option RawToolCall :=
   if !isJsonObj item then none
   else
     let typeSkip :=
@@ -398,66 +409,84 @@ def callFromItem (item : Json) : Option ToolCall :=
         getField? item "recipient_name" >>= getNonEmptyStr?,
         getField? fn "name" >>= getNonEmptyStr?
       ]
+      let args := match firstSomeOpt [
+        getField? item "arguments",
+        getField? fn "arguments",
+        getField? item "parameters",
+        getField? item "args",
+        getField? fn "args",
+        getField? item "input",
+        getField? fn "input"
+      ] with
+      | some v => v
+      | none => Json.mkObj []
+      let argsString := match args with
+        | .str s => s
+        | other => other.compress
+      let cid := match firstSomeOpt [
+        getField? item "id" >>= getNonEmptyStr?,
+        getField? item "call_id" >>= getNonEmptyStr?,
+        getField? fn "id" >>= getNonEmptyStr?
+      ] with
+      | some s => s
+      | none => "call_model"
       match name? with
-      | none => none
-      | some name =>
-        let args := match firstSomeOpt [
-          getField? item "arguments",
-          getField? fn "arguments",
-          getField? item "parameters",
-          getField? item "args",
-          getField? fn "args",
-          getField? item "input",
-          getField? fn "input"
-        ] with
-        | some v => v
-        | none => Json.mkObj []
-        let argsString := match args with
-          | .str s => s
-          | other => other.compress
-        let cid := match firstSomeOpt [
-          getField? item "id" >>= getNonEmptyStr?,
-          getField? item "call_id" >>= getNonEmptyStr?,
-          getField? fn "id" >>= getNonEmptyStr?
-        ] with
-        | some s => s
-        | none => "call_model"
-        some { id := cid, name := name, arguments := argsString }
+      | some name => some { id := cid, name := name, arguments := argsString, basePath := path }
+      | none =>
+        if allowMissingName then
+          some { id := cid, name := "", arguments := argsString, basePath := path }
+        else none
 
 mutual
-private def collectFromArray (items : List Json) (remDepth : Nat) : Option (List ToolCall) :=
+private def collectFromArray (basePath : JsonPath) (items : List Json) (remDepth : Nat) (allowMissingName : Bool := false) : Option (List RawToolCall) :=
   match remDepth with
   | 0 => none
   | rem' + 1 =>
-    let calls := items.foldl (fun acc item =>
-      match callFromItem item with
-      | some c => acc ++ [c]
-      | none =>
-        if isJsonObj item || isJsonArr item then
-          match callsFromDataRem item rem' with
-          | some nested => acc ++ nested
-          | none => acc
-        else acc
-    ) []
+    let (_, calls) := items.foldl (fun (acc : Nat × List RawToolCall) item =>
+      let (idx, cs) := acc
+      let itemPath := basePath ++ [.index idx]
+      let cs' :=
+        match callFromItem itemPath item allowMissingName with
+        | some c => cs ++ [c]
+        | none =>
+          if isJsonObj item || isJsonArr item then
+            match callsFromDataRem itemPath item rem' with
+            | some nested => cs ++ nested
+            | none => cs
+          else cs
+      (idx + 1, cs')
+    ) (0, [])
     if calls.isEmpty then none else some calls
 
-private def callsFromDataRem (data : Json) (remDepth : Nat) : Option (List ToolCall) :=
+private def callsFromDataRem (basePath : JsonPath) (data : Json) (remDepth : Nat) : Option (List RawToolCall) :=
   match remDepth with
   | 0 => none
   | rem' + 1 =>
     match data with
-    | .arr arr => collectFromArray arr.toList rem'
+    | .arr arr => collectFromArray basePath arr.toList rem' true
     | .obj _ =>
       let choicesCalls :=
         match getField? data "choices" >>= getArr? with
         | some arr =>
-          let mapped := arr.toList.map fun c =>
-            if isJsonObj c then
-              match firstSomeOpt [getField? c "message", getField? c "delta"] with
-              | some m => m
-              | none => c
-            else c
-          collectFromArray mapped rem'
+          let (_, cs) := arr.toList.foldl (fun (acc : Nat × List RawToolCall) c =>
+            let (idx, out) := acc
+            let cPath : JsonPath := (pushKey basePath "choices") ++ [JsonPathSegment.index idx]
+            let out' :=
+              if isJsonObj c then
+                let (mPath, m) :=
+                  match getField? c "message" with
+                  | some msg => (pushKey cPath "message", msg)
+                  | none =>
+                    match getField? c "delta" with
+                    | some d => (pushKey cPath "delta", d)
+                    | none => (cPath, c)
+                match callsFromDataRem mPath m rem' with
+                | some nested => out ++ nested
+                | none => out
+              else out
+            (idx + 1, out')
+          ) (0, [])
+          if cs.isEmpty then none else some cs
         | none => none
       match choicesCalls with
       | some cs => some cs
@@ -465,52 +494,73 @@ private def callsFromDataRem (data : Json) (remDepth : Nat) : Option (List ToolC
         let candCalls :=
           match getField? data "candidates" >>= getArr? with
           | some arr =>
-            let mapped := arr.toList.map fun c =>
-              if isJsonObj c then
-                match getField? c "content" with
-                | some ct => ct
-                | none => c
-              else c
-            collectFromArray mapped rem'
+            let (_, cs) := arr.toList.foldl (fun (acc : Nat × List RawToolCall) c =>
+              let (idx, out) := acc
+              let cPath : JsonPath := (pushKey basePath "candidates") ++ [JsonPathSegment.index idx]
+              let out' :=
+                if isJsonObj c then
+                  let (mPath, m) :=
+                    match getField? c "content" with
+                    | some ct => (pushKey cPath "content", ct)
+                    | none => (cPath, c)
+                  match callsFromDataRem mPath m rem' with
+                  | some nested => out ++ nested
+                  | none => out
+                else out
+              (idx + 1, out')
+            ) (0, [])
+            if cs.isEmpty then none else some cs
           | none => none
         match candCalls with
         | some cs => some cs
         | none =>
-          let container? := firstSomeOpt [
-            getField? data "tool_calls",
-            getField? data "tool_call",
-            getField? data "function_call",
-            getField? data "functionCall",
-            getField? data "calls",
-            getField? data "output",
-            getField? data "content",
-            getField? data "parts"
+          let namedContainers : List (String × Option Json) := [
+            ("tool_calls", getField? data "tool_calls"),
+            ("tool_call", getField? data "tool_call"),
+            ("function_call", getField? data "function_call"),
+            ("functionCall", getField? data "functionCall"),
+            ("calls", getField? data "calls"),
+            ("output", getField? data "output"),
+            ("content", getField? data "content"),
+            ("parts", getField? data "parts")
           ]
-          let containerCalls :=
-            match container? with
-            | some (.arr arr) => collectFromArray arr.toList rem'
-            | some c => if isJsonObj c then callsFromDataRem c rem' else none
+          let containerCalls := namedContainers.findSome? fun (k, v?) =>
+            match (v? : Option Json) with
+            | some (.arr arr) =>
+              let isExplicitTc := k == "tool_calls" || k == "tool_call" || k == "calls"
+              collectFromArray (pushKey basePath k) arr.toList rem' isExplicitTc
+            | some c => if isJsonObj c then callsFromDataRem (pushKey basePath k) c rem' else none
             | none => none
           match containerCalls with
           | some cs => some cs
           | none =>
             let msgCalls :=
               match getField? data "message" with
-              | some m => if isJsonObj m then callsFromDataRem m rem' else none
+              | some m => if isJsonObj m then callsFromDataRem (pushKey basePath "message") m rem' else none
               | none => none
             match msgCalls with
             | some cs => some cs
             | none =>
-              match callFromItem data with
+              match callFromItem basePath data false with
               | some c => some [c]
               | none => none
     | _ => none
 end
 
-def callsFromData (data : Json) (_depth : Nat := 0) : Option (List ToolCall) :=
-  callsFromDataRem data 7
+def callsFromData (data : Json) (_depth : Nat := 0) : Option (List RawToolCall) :=
+  callsFromDataRem [] data 7
 
-def coerceCalls (raw : String) : Option (List ToolCall) :=
+def isEmptyToolCallJson (raw : String) : Bool :=
+  match parseJsonLenient raw with
+  | some (.arr arr) => arr.isEmpty
+  | some j@(.obj _) =>
+    ["tool_calls", "tool_call", "calls", "function_calls"].any fun k =>
+      match getField? j k with
+      | some (.arr arr) => arr.isEmpty
+      | _ => false
+  | _ => false
+
+def coerceCalls (raw : String) : Option (List RawToolCall) :=
   let trimmed := trimStr raw
   if trimmed.isEmpty then none
   else
@@ -612,54 +662,66 @@ private def findTagBlocks (text : String) (tagNames : List String) : List (Strin
       else acc.reverse
   scan 0 (arr.size + 1) []
 
-private def parseXmlCalls (inner : String) : Option (List ToolCall) :=
+private def parseXmlCalls (inner : String) : Option (List RawToolCall) :=
   let invokeTags := [
     "antml:function", "antml:tool", "antml:invoke",
     "function", "tool", "invoke"
   ]
   let paramTags := ["antml:parameter", "parameter"]
   let blocks := findTagBlocks inner invokeTags
-  let calls := blocks.filterMap fun (attrs, body, _, _) =>
-    match findAttrName attrs with
-    | none => none
-    | some name =>
-      let pblocks := findTagBlocks body paramTags
-      let params := pblocks.filterMap fun (pattrs, pbody, _, _) =>
-        (findAttrName pattrs).map fun pname => (pname, Json.str (trimStr pbody))
-      let argsJson :=
-        if !params.isEmpty then Json.mkObj params
-        else match firstJson body with
-          | some j => j
-          | none => Json.mkObj []
-      callFromItem (Json.mkObj [("name", Json.str name), ("arguments", argsJson)])
+  let (_, calls) := blocks.foldl (fun (acc : Nat × List RawToolCall) (attrs, body, _, _) =>
+    let (idx, out) := acc
+    let call? : Option RawToolCall :=
+      match findAttrName attrs with
+      | none => none
+      | some name =>
+        let pblocks := findTagBlocks body paramTags
+        let params := pblocks.filterMap fun (pattrs, pbody, _, _) =>
+          (findAttrName pattrs).map fun pname => (pname, Json.str (trimStr pbody))
+        let argsJson :=
+          if !params.isEmpty then Json.mkObj params
+          else match firstJson body with
+            | some j => j
+            | none => Json.mkObj []
+        callFromItem [.index idx] (Json.mkObj [("name", Json.str name), ("arguments", argsJson)])
+    match call? with
+    | some c => (idx + 1, out ++ [c])
+    | none => (idx + 1, out)
+  ) (0, [])
   if !calls.isEmpty then some calls
   else coerceCalls inner
 
-private def parseToolUseXml (text : String) : Option (List ToolCall) :=
+private def parseToolUseXml (text : String) : Option (List RawToolCall) :=
   let blocks := findTagBlocks text ["tool_use"]
-  let calls := blocks.filterMap fun (_, body, _, _) =>
+  let (_, calls) := blocks.foldl (fun (acc : Nat × List RawToolCall) (_, body, _, _) =>
+    let (idx, out) := acc
     let name? :=
       match findTagBlocks body ["name"] with
       | (_, nb, _, _) :: _ =>
         let t := trimStr nb
         if t.isEmpty then none else some t
       | [] => none
-    match name? with
-    | none => none
-    | some name =>
-      let rawInput :=
-        match findTagBlocks body ["input", "arguments", "args"] with
-        | (_, ib, _, _) :: _ => trimStr ib
-        | [] => ""
-      let argsJson :=
-        if rawInput.isEmpty then Json.mkObj []
-        else match firstJson rawInput with
-          | some j => j
-          | none => Json.str rawInput
-      callFromItem (Json.mkObj [("name", Json.str name), ("arguments", argsJson)])
+    let call? :=
+      match name? with
+      | none => none
+      | some name =>
+        let rawInput :=
+          match findTagBlocks body ["input", "arguments", "args"] with
+          | (_, ib, _, _) :: _ => trimStr ib
+          | [] => ""
+        let argsJson :=
+          if rawInput.isEmpty then Json.mkObj []
+          else match firstJson rawInput with
+            | some j => j
+            | none => Json.str rawInput
+        callFromItem [.index idx] (Json.mkObj [("name", Json.str name), ("arguments", argsJson)])
+    match call? with
+    | some c => (idx + 1, out ++ [c])
+    | none => (idx + 1, out)
+  ) (0, [])
   if calls.isEmpty then none else some calls
 
-def extractMarkupToolCalls (text : String) : Option (List ToolCall) :=
+def extractMarkupToolCalls (text : String) : Option (List RawToolCall) :=
   let xmlBlocks := findTagBlocks text ["antml:tool_calls", "antml:tool_call", "antml:function_calls", "antml:function_call", "tool_calls", "tool_call", "function_calls", "function_call"]
   let fromOuter := xmlBlocks.foldl (fun acc (_, inner, _, _) =>
     match parseXmlCalls inner with
@@ -671,7 +733,7 @@ def extractMarkupToolCalls (text : String) : Option (List ToolCall) :=
   | some cs => some cs
   | none => parseToolUseXml text
 
-private def findDsmlToolCalls (text : String) : Option (List ToolCall) :=
+def findDsmlToolCalls (text : String) : Option (List RawToolCall) :=
   match findSubstrCI? text "function" with
   | none => none
   | some idx =>
@@ -701,12 +763,12 @@ private def findDsmlToolCalls (text : String) : Option (List ToolCall) :=
                 | none => Json.mkObj []
               | none => Json.mkObj []
             | none => Json.mkObj []
-          match callFromItem (Json.mkObj [("name", Json.str name), ("arguments", argsJson)]) with
+          match callFromItem [] (Json.mkObj [("name", Json.str name), ("arguments", argsJson)]) with
           | some c => some [c]
           | none => none
       else none
 
-private def removeSpansText (text : String) (spans : List (Nat × Nat)) : String :=
+def removeSpansText (text : String) (spans : List (Nat × Nat)) : String :=
   if spans.isEmpty then text
   else
     let arr := text.toList.toArray
@@ -725,9 +787,9 @@ private def removeOnceText (hay needle : String) : String :=
   | none => hay
   | some idx => removeSpansText hay [(idx, idx + needle.length)]
 
-private def extractMarkupToolCallsWithContent (text : String) : Option ParsedToolCalls :=
+def extractMarkupToolCallsWithContent (text : String) : Option ParsedToolCalls :=
   let xmlBlocks := findTagBlocks text ["antml:tool_calls", "antml:tool_call", "antml:function_calls", "antml:function_call", "tool_calls", "tool_call", "function_calls", "function_call"]
-  let (fromOuter, outerSpans) := xmlBlocks.foldl (fun (acc : List ToolCall × List (Nat × Nat)) (_, inner, st, en) =>
+  let (fromOuter, outerSpans) := xmlBlocks.foldl (fun (acc : List RawToolCall × List (Nat × Nat)) (_, inner, st, en) =>
     match parseXmlCalls inner with
     | some cs => (acc.1 ++ cs, (st, en) :: acc.2)
     | none => acc
@@ -736,7 +798,7 @@ private def extractMarkupToolCallsWithContent (text : String) : Option ParsedToo
     some { content := trimStr (removeSpansText text outerSpans), toolCalls := some fromOuter }
   else
     let invokeBlocks := findTagBlocks text ["antml:function", "antml:tool", "antml:invoke", "function", "tool", "invoke"]
-    let (fromInvoke, invSpans) := invokeBlocks.foldl (fun (acc : List ToolCall × List (Nat × Nat)) (_, _, st, en) =>
+    let (fromInvoke, invSpans) := invokeBlocks.foldl (fun (acc : List RawToolCall × List (Nat × Nat)) (_, _, st, en) =>
       let fullTag := sliceChars text.toList.toArray st en
       match parseXmlCalls fullTag with
       | some cs => (acc.1 ++ cs, (st, en) :: acc.2)
@@ -746,7 +808,7 @@ private def extractMarkupToolCallsWithContent (text : String) : Option ParsedToo
       some { content := trimStr (removeSpansText text invSpans), toolCalls := some fromInvoke }
     else
       let tuBlocks := findTagBlocks text ["tool_use"]
-      let (fromTu, tuSpans) := tuBlocks.foldl (fun (acc : List ToolCall × List (Nat × Nat)) (_, _, st, en) =>
+      let (fromTu, tuSpans) := tuBlocks.foldl (fun (acc : List RawToolCall × List (Nat × Nat)) (_, _, st, en) =>
         let fullTag := sliceChars text.toList.toArray st en
         match parseToolUseXml fullTag with
         | some cs => (acc.1 ++ cs, (st, en) :: acc.2)
@@ -762,12 +824,16 @@ def parseToolCallsFromTokens (text : String) (tokens : List ResponseToken) : Par
     let normalized := normalizeNewlines text
     let codeBlocksRev := tokens.foldl (fun acc tok =>
       match tok with
-      | .codeBlock _ _ _ code _ raw _ => (code, raw) :: acc
+      | .codeBlock _ srcKind lang code _ raw _ => (srcKind, lang, code, raw) :: acc
       | _ => acc
     ) []
-    let fromBlocks := codeBlocksRev.findSome? (fun (code, raw) =>
-      (coerceCalls code).map fun cs =>
-        { content := trimStr (removeOnceText normalized raw), toolCalls := some cs }
+    let fromBlocks := codeBlocksRev.findSome? (fun (srcKind, lang, code, raw) =>
+      match coerceCalls code with
+      | some cs => some { content := trimStr (removeOnceText normalized raw), toolCalls := some cs }
+      | none =>
+        if (srcKind == .toolCalls || toLowerAscii lang == "tool_calls" || toLowerAscii lang == "toolcalls") && isEmptyToolCallJson code then
+          some { content := trimStr (removeOnceText normalized raw), toolCalls := none, isEmptyToolCalls := true }
+        else none
     )
     match fromBlocks with
     | some res => res

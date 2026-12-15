@@ -1,4 +1,6 @@
-for small edits and analysis You can write x.py file that I will put into /home/srghma/projects/gemini-free-web-ai and execute and return You the output. This script may import `ailib`
+for small edits and analysis You give me code of x.py file that I will put into /home/srghma/projects/gemini-free-web-ai dir and execute and return You the output. This script may import `ailib`
+
+to write some file - write `WRITE relpath\n```...content````, but no need to write `WRITE x.py\n```python\n...code\n```` - instead write `EXECUTE\n```python\n...code\n````
 
 - Always use `r = ailib.Report()`, `with r.step("...") as s: s.add(...)`, gate dependent steps with `if r.all_ok:`, and end with `r.finish(); sys.exit(0 if r.all_ok else 1)`.
 - Make scripts idempotent (re-runs happen). Never guess line numbers or blindly overwrite existing files; inspect first, edit bottom-to-top, use `expect_start`/`expect_end` or anchors.
@@ -36,5 +38,3 @@ for small edits and analysis You can write x.py file that I will put into /home/
   - `groq_agent(task, *, model="openai/gpt-oss-120b", cwd=None, max_steps=20, command_timeout=300, system=None, quiet=False) -> str` (hands a long task to a Groq subagent: it runs `EXECUTE` fenced blocks in `cwd`, sees output, loops until it replies without any `EXECUTE` — returns that final message)
   - `GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"`
 - `ailib` is a package: `~/.dotfiles/python/ailib/{__init__.py,lib/}`; implementation in `lib/` (`_core`, `files`, `run`, `cargo`, `git`, `tools`, `lean`, `report`, `groq`), `__init__` re-exports all names (private helpers stay reachable via `ailib.groq.*`).
-
-also if You want to write some file - write `WRITE relpath\n```...content````

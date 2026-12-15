@@ -55,6 +55,10 @@ WRITE abs_or_rel_path
 
 <CodeBlock language="python" editable>print("hi")</CodeBlock>
 
+or
+
+<CodeBlock python>print("hi")</CodeBlock>
+
 <CodeBlock>
 print("hi")
 </CodeBlock>

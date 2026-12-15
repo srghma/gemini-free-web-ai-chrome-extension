@@ -8,3 +8,20 @@ name = "LeanServerParserModel"
 [[lean_exe]]
 name = "lean-server-parser-model"
 root = "Main"
+
+[[require]]
+name = "spec"
+path = "/home/srghma/projects/lean-spec"
+# rev = "main"
+# git = "https://github.com/srghma/lean-spec.git"
+
+[[require]]
+name = "nonempty"
+path = "/home/srghma/projects/lean-nonempty"
+# rev = "main"
+# git = "https://github.com/srghma/lean-spec.git"
+
+[[require]]
+name = "ParseIt"
+git = "https://github.com/fgdorais/lean4-parseit"
+rev = "main"

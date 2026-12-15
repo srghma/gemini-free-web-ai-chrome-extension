@@ -1,54 +1,15 @@
-import Lean.Data.Json
+import NonEmpty.String.Basic
+import NonEmpty.ListCorrectByConstruction.Basic
+import LeanServerParserModel.ValidMinutesDuration
+import LeanServerParserModel.ValidFilePath
+import LeanServerParserModel.AilibCommand
 
 namespace LeanServerParserModel
 
-open Lean
+open NonEmpty.String
+open NonEmpty.ListCorrectByConstruction
 
-inductive Directive where
-  | cd (path : String)
-  | delete (path : String)
-  | write (path : String)
-  | execute (timeout : String)
-  | ignorePrev
-  deriving Repr, BEq, Inhabited
-
-inductive CodeSource where
-  | fenced
-  | toolCalls
-  deriving Repr, BEq, Inhabited
-
-inductive XmlKind where
-  | execute
-  | write
-  deriving Repr, BEq, Inhabited
-
-inductive ResponseToken where
-  | proseLine (text : String)
-  | directive (dir : Directive) (rawLine : String)
-  | codeBlock (id : String) (source : CodeSource) (language : String) (code : String)
-      (closed : Bool) (raw : String) (detectedPath : Option String)
-  | xmlCommand (id : String) (kind : XmlKind) (language : String) (code : String)
-      (timeout : String) (path : String) (raw : String)
-  deriving Repr, BEq, Inhabited
-
-inductive ResponseSegment where
-  | prose (text : String)
-  | code (language : String) (code : String) (closed : Bool) (detectedPath : Option String)
-  deriving Repr, BEq, Inhabited
-
-instance : ToJson ResponseSegment where
-  toJson
-    | .prose text =>
-        Json.mkObj [("kind", Json.str "prose"), ("text", Json.str text)]
-    | .code language code closed detectedPath =>
-        Json.mkObj [
-          ("kind", Json.str "code"),
-          ("language", Json.str language),
-          ("code", Json.str code),
-          ("closed", Json.bool closed),
-          ("detectedPath", match detectedPath with | some p => Json.str p | none => Json.null)
-        ]
-
+/-- Supported execution languages. -/
 inductive ExecLang where
   | python
   | bash
@@ -56,133 +17,95 @@ inductive ExecLang where
   | node
   deriving Repr, BEq, Inhabited
 
-def ExecLang.toString : ExecLang → String
-  | .python => "python"
-  | .bash => "bash"
-  | .bun => "bun"
-  | .node => "node"
-
-inductive CmdLang where
-  | python
-  | bash
-  | bun
-  | node
-  | cd
-  | writeFile
-  | deleteFile
+/-- Typed language tag for code blocks (never raw untyped `String`). -/
+inductive CodeLanguage where
+  | exec (lang : ExecLang)
+  | json
+  | markdown
+  | xml
+  | html
+  | text
+  | toolCalls
+  | unknown
+  | other (name : NonEmptyString)
   deriving Repr, BEq, Inhabited
 
-def CmdLang.toString : CmdLang → String
-  | .python => "python"
-  | .bash => "bash"
-  | .bun => "bun"
-  | .node => "node"
-  | .cd => "cd"
-  | .writeFile => "write_file"
-  | .deleteFile => "delete_file"
+/-- Typed JSON path segment for pointing to faulty tool calls / arguments. -/
+inductive JsonPathSegment where
+  | key (name : NonEmptyString)
+  | index (idx : Nat)
+  deriving Repr, BEq, DecidableEq
 
-def ExecLang.toCmdLang : ExecLang → CmdLang
-  | .python => .python
-  | .bash => .bash
-  | .bun => .bun
-  | .node => .node
+abbrev JsonPath := List JsonPathSegment
 
-instance : ToJson CmdLang where
-  toJson l := Json.str l.toString
+/-- Typed reason why a tool call entry could not be mapped. -/
+inductive UnsupportedToolReason where
+  | unknownTool (name : NonEmptyString)
+  | missingArgument (arg : NonEmptyString)
+  | invalidArgument (arg : NonEmptyString) (expected : NonEmptyString)
+  | invalidFilePath (raw : String)
+  | emptyCode
+  | malformedArguments
+  deriving Repr, BEq
 
-structure ParsedCommand where
-  lang : CmdLang
-  timeout : String
-  code : String
-  rawTrigger : String
-  path : String
-  deriving Repr, BEq, Inhabited
+/-- Unsupported or invalid tool call entry with typed path, name, and reason. -/
+structure UnsupportedToolCommand where
+  path : JsonPath
+  name : Option NonEmptyString
+  reason : UnsupportedToolReason
+  deriving Repr, BEq
 
-instance : ToJson ParsedCommand where
-  toJson c :=
-    Json.mkObj [
-      ("lang", toJson c.lang),
-      ("timeout", Json.str c.timeout),
-      ("code", Json.str c.code),
-      ("rawTrigger", Json.str c.rawTrigger),
-      ("path", Json.str c.path)
-    ]
+/-- Base executable or file-mutating command. -/
+inductive Command where
+  | execute
+      (language : ExecLang)
+      (code : NonEmptyString)
+      (timeout : ValidMinutesDuration := ValidMinutesDuration.default1h)
+  | write
+      (path : ValidFilePath)
+      (code : NonEmptyString)
+      (language : CodeLanguage := .text)
+  | cd (path : ValidFilePath)
+  | delete (path : ValidFilePath)
+  deriving Repr, BEq
 
-inductive CommandParseError where
-  | emptyInput
-  | unterminatedFence (fenceLang : String) (partialCommands : List ParsedCommand)
-  deriving Repr, BEq, Inhabited
+/-- Command inside a `tool_calls` segment (core command or native `ailib` command). -/
+inductive ToolCommand where
+  | core (cmd : Command)
+  | ailib (cmd : AilibCommand)
+  deriving Repr, BEq
 
-instance : ToJson CommandParseError where
-  toJson
-    | .emptyInput =>
-        Json.mkObj [("type", Json.str "empty-input")]
-    | .unterminatedFence fenceLang partialCmds =>
-        Json.mkObj [
-          ("type", Json.str "unterminated-fence"),
-          ("fenceLang", Json.str fenceLang),
-          ("partialCommands", toJson partialCmds)
-        ]
+/-- Canonical parsed segment of an AI response. -/
+inductive Segment where
+  | markdown (text : NonEmptyString)
+  | code
+      (language : CodeLanguage)
+      (code : NonEmptyString)
+      (detectedPath : Option ValidFilePath := none)
+  | command (cmd : Command)
+  | toolCalls (commands : NonEmptyList (Sum ToolCommand UnsupportedToolCommand))
+  | ignorePrev
+  deriving Repr, BEq
 
-inductive CommandParseResult where
-  | ok (commands : List ParsedCommand)
-  | error (err : CommandParseError)
-  deriving Repr, BEq, Inhabited
+/-- Faulty segment inside an AI response (reported back to AI without losing valid segments). -/
+inductive ErroredSegment where
+  | unterminatedFence (fenceLang : CodeLanguage) (partialCode : String)
+  | unterminatedCodeBlock (language : CodeLanguage) (partialCode : String)
+  | unterminatedXmlTag (tag : NonEmptyString) (partialCode : String)
+  | emptyCodeBlock (language : CodeLanguage)
+  | emptyToolCalls
+  | invalidCommand (reason : NonEmptyString) (raw : NonEmptyString)
+  deriving Repr, BEq
 
-instance : ToJson CommandParseResult where
-  toJson
-    | .ok cmds => Json.mkObj [("t", Json.str "ok"), ("v", toJson cmds)]
-    | .error err => Json.mkObj [("t", Json.str "error"), ("error", toJson err)]
+/-- Top-level parse result: `[]` denotes empty input; each entry is valid or errored. -/
+abbrev ParseResult := List (Except ErroredSegment Segment)
 
+/-- Derived file block projection for markdown/write extraction. -/
 structure FileBlock where
   index : Nat
-  relativePath : String
-  content : String
-  language : String
-  deriving Repr, BEq, Inhabited
-
-instance : ToJson FileBlock where
-  toJson f :=
-    Json.mkObj [
-      ("index", Json.num f.index),
-      ("relativePath", Json.str f.relativePath),
-      ("content", Json.str f.content),
-      ("language", Json.str f.language)
-    ]
-
-structure ToolCall where
-  id : String
-  name : String
-  arguments : String
-  deriving Repr, BEq, Inhabited
-
-structure ParsedToolCalls where
-  content : String
-  toolCalls : Option (List ToolCall)
-  deriving Repr, BEq, Inhabited
-
-structure TurnScriptBlock where
-  language : String
-  code : String
-  commands : List ParsedCommand
-  deriving Repr, BEq, Inhabited
-
-structure GoldenOutput where
-  explicit : CommandParseResult
-  manual : List ParsedCommand
-  autoExec : CommandParseResult
-  files : List FileBlock
-  segments : List ResponseSegment
-  deriving Repr, BEq, Inhabited
-
-instance : ToJson GoldenOutput where
-  toJson g :=
-    Json.mkObj [
-      ("explicit", toJson g.explicit),
-      ("manual", toJson g.manual),
-      ("autoExec", toJson g.autoExec),
-      ("files", toJson g.files),
-      ("segments", toJson g.segments)
-    ]
+  path : ValidFilePath
+  content : NonEmptyString
+  language : CodeLanguage
+  deriving Repr, BEq
 
 end LeanServerParserModel

@@ -1,7 +1,11 @@
+import NonEmpty.String.Basic
 import LeanServerParserModel.Types
+import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
 
 namespace LeanServerParserModel
+
+open NonEmpty.String
 
 private def isCleanTrimChar (c : Char) : Bool :=
   isWsChar c || c == '`' || c == '*' || c == ':' || c == '#'
@@ -188,16 +192,19 @@ def parseMarkdownFilesFromTokens (tokens : List ResponseToken) : List FileBlock 
     | .codeBlock _ src lang code closed _ _ =>
       if src == .fenced && closed then
         let files' :=
-          match pendingPath with
-          | some p =>
-            { index := files.length, relativePath := p, content := code, language := lang } :: files
-          | none => files
+          match pendingPath >>= ValidFilePath.fromString?, NonEmptyString.fromString? code with
+          | some vp, some contentNes =>
+            { index := files.length, path := vp, content := contentNes, language := CodeLanguage.ofString lang } :: files
+          | _, _ => files
         (files', none)
       else (files, pendingPath)
-    | .xmlCommand _ kind lang code _ path _ =>
-      if kind == .write && !path.isEmpty then
-        let fb : FileBlock := { index := files.length, relativePath := path, content := code, language := lang }
-        (fb :: files, none)
+    | .xmlCommand _ kind lang code _ path closed _ =>
+      if kind == .write && closed then
+        match ValidFilePath.fromString? path, NonEmptyString.fromString? code with
+        | some vp, some contentNes =>
+          let fb : FileBlock := { index := files.length, path := vp, content := contentNes, language := CodeLanguage.ofString lang }
+          (fb :: files, none)
+        | _, _ => (files, pendingPath)
       else (files, pendingPath)
   ) ([], none)
   filesRev.reverse
