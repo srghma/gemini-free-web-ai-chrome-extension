@@ -1,81 +1,12 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": []
-  },
-  "manual": [
-    {
-      "lang": "python",
-      "timeout": "1h",
-      "code": "pass",
-      "rawTrigger": "EXECUTE",
-      "path": ""
-    },
-    {
-      "lang": "bun",
-      "timeout": "1h",
-      "code": "export {}",
-      "rawTrigger": "EXECUTE",
-      "path": ""
-    }
-  ],
-  "autoExec": {
-    "t": "ok",
-    "v": []
-  },
-  "files": [
-    {
-      "index": 0,
-      "relativePath": "src/server.py",
-      "content": "pass",
-      "language": "python"
-    },
-    {
-      "index": 1,
-      "relativePath": "src/index.ts",
-      "content": "export {}",
-      "language": "ts"
-    },
-    {
-      "index": 2,
-      "relativePath": "./config.json",
-      "content": "{}",
-      "language": "json"
-    }
-  ],
-  "segments": [
-    {
-      "kind": "prose",
-      "text": "==== FILE: src/server.py ===="
-    },
-    {
-      "kind": "code",
-      "language": "python",
-      "code": "pass",
-      "closed": true,
-      "detectedPath": "src/server.py"
-    },
-    {
-      "kind": "prose",
-      "text": "1. **`src/index.ts`**:"
-    },
-    {
-      "kind": "code",
-      "language": "ts",
-      "code": "export {}",
-      "closed": true,
-      "detectedPath": "src/index.ts"
-    },
-    {
-      "kind": "prose",
-      "text": "File: ./config.json"
-    },
-    {
-      "kind": "code",
-      "language": "json",
-      "code": "{}",
-      "closed": true,
-      "detectedPath": "./config.json"
-    }
-  ]
-}
+- markdown
+  | ==== FILE: src/server.py ====
+- code(python, path="src/server.py")
+  | pass
+- markdown
+  | 1. **`src/index.ts`**:
+- code(bun, path="src/index.ts")
+  | export {}
+- markdown
+  | File: ./config.json
+- code(json, path="./config.json")
+  | {}

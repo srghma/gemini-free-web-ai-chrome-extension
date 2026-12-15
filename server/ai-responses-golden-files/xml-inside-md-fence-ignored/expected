@@ -1,21 +1,4 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": []
-  },
-  "manual": [],
-  "autoExec": {
-    "t": "ok",
-    "v": []
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "code",
-      "language": "md",
-      "code": "<EXECUTE>\nprint('still text')\n</EXECUTE>",
-      "closed": true,
-      "detectedPath": null
-    }
-  ]
-}
+- code(markdown)
+  | <EXECUTE>
+  | print('still text')
+  | </EXECUTE>

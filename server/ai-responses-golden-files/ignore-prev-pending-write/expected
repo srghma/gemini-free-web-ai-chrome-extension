@@ -1,25 +1,3 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": []
-  },
-  "manual": [],
-  "autoExec": {
-    "t": "ok",
-    "v": []
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "prose",
-      "text": "WRITE wrong.txt\nIGNORE_PREV"
-    },
-    {
-      "kind": "code",
-      "language": "txt",
-      "code": "not written",
-      "closed": true,
-      "detectedPath": "wrong.txt"
-    }
-  ]
-}
+- ignore_prev
+- code(text, path="wrong.txt")
+  | not written

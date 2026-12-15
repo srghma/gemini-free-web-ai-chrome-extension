@@ -1,0 +1,8 @@
+should handle<EXECUTE bash>
+somebash
+</EXECUTE>
+
+and ```txt
+just text
+```<EXECUTE bash>somebash
+</EXECUTE>

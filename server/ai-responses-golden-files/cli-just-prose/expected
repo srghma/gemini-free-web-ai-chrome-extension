@@ -1,18 +1,2 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": []
-  },
-  "manual": [],
-  "autoExec": {
-    "t": "ok",
-    "v": []
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "prose",
-      "text": "Just prose, no commands."
-    }
-  ]
-}
+- markdown
+  | Just prose, no commands.

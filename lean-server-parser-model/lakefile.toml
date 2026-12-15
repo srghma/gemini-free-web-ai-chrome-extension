@@ -7,7 +7,7 @@ name = "LeanServerParserModel"
 
 [[lean_exe]]
 name = "lean-server-parser-model"
-root = "Main"
+root = "Test"
 
 [[require]]
 name = "spec"

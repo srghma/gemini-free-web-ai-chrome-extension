@@ -1,3 +1,4 @@
+import Lean.Data.Json
 import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
 import LeanServerParserModel.ValidMinutesDuration
@@ -13,22 +14,14 @@ open NonEmpty.ListCorrectByConstruction
 inductive ExecLang where
   | python
   | bash
-  | bun
-  | node
+  | bun -- code block that will activate this mode is `js` or `ts` or `bun` (because bun preffered)
+  | node -- code block that will activate this mode is only `node` (thought node can run `js` and `ts` too)
   deriving Repr, BEq, Inhabited
 
-/-- Typed language tag for code blocks (never raw untyped `String`). -/
-inductive CodeLanguage where
-  | exec (lang : ExecLang)
-  | json
-  | markdown
-  | xml
-  | html
-  | text
-  | toolCalls
-  | unknown
-  | other (name : NonEmptyString)
-  deriving Repr, BEq, Inhabited
+abbrev NonExecLang := String -- TODO: ascii without spaces. can be empty String
+
+-- used only for highlighting, but ui should also add "Run" button if lang was detected by parser as executable, but should never run in "Run N Cmd(s)" mode
+abbrev MaybeExecLang := Sum ExecLang NonExecLang
 
 /-- Typed JSON path segment for pointing to faulty tool calls / arguments. -/
 inductive JsonPathSegment where
@@ -55,16 +48,23 @@ structure UnsupportedToolCommand where
   reason : UnsupportedToolReason
   deriving Repr, BEq
 
+/-- Extracted tool call before command mapping (holds parsed `Lean.Json` directly). -/
+structure ExtractedToolCall where
+  name : String
+  args : Lean.Json
+  basePath : JsonPath := []
+  deriving BEq
+
 /-- Base executable or file-mutating command. -/
 inductive Command where
   | execute
-      (language : ExecLang)
+      (language : ExecLang) -- only known languages are allowed
       (code : NonEmptyString)
-      (timeout : ValidMinutesDuration := ValidMinutesDuration.default1h)
+      (timeout : ValidMinutesDuration)
   | write
       (path : ValidFilePath)
       (code : NonEmptyString)
-      (language : CodeLanguage := .text)
+      (language : MaybeExecLang)
   | cd (path : ValidFilePath)
   | delete (path : ValidFilePath)
   deriving Repr, BEq
@@ -79,7 +79,7 @@ inductive ToolCommand where
 inductive Segment where
   | markdown (text : NonEmptyString)
   | code
-      (language : CodeLanguage)
+      (language : MaybeExecLang)
       (code : NonEmptyString)
       (detectedPath : Option ValidFilePath := none)
   | command (cmd : Command)
@@ -89,10 +89,10 @@ inductive Segment where
 
 /-- Faulty segment inside an AI response (reported back to AI without losing valid segments). -/
 inductive ErroredSegment where
-  | unterminatedFence (fenceLang : CodeLanguage) (partialCode : String)
-  | unterminatedCodeBlock (language : CodeLanguage) (partialCode : String)
+  | unterminatedFence (fenceLang : MaybeExecLang) (partialCode : String)
+  | unterminatedCodeBlock (language : MaybeExecLang) (partialCode : String)
   | unterminatedXmlTag (tag : NonEmptyString) (partialCode : String)
-  | emptyCodeBlock (language : CodeLanguage)
+  | emptyCodeBlock (language : MaybeExecLang)
   | emptyToolCalls
   | invalidCommand (reason : NonEmptyString) (raw : NonEmptyString)
   deriving Repr, BEq
@@ -100,12 +100,13 @@ inductive ErroredSegment where
 /-- Top-level parse result: `[]` denotes empty input; each entry is valid or errored. -/
 abbrev ParseResult := List (Except ErroredSegment Segment)
 
+--- TODO: why this is here? seems like something for internal logic? move?
 /-- Derived file block projection for markdown/write extraction. -/
 structure FileBlock where
   index : Nat
   path : ValidFilePath
   content : NonEmptyString
-  language : CodeLanguage
+  language : MaybeExecLang
   deriving Repr, BEq
 
 end LeanServerParserModel

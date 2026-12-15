@@ -1,21 +1,4 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": []
-  },
-  "manual": [],
-  "autoExec": {
-    "t": "ok",
-    "v": []
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "code",
-      "language": "md",
-      "code": "EXECUTE\nWRITE foo.txt\nDELETE bar.txt",
-      "closed": true,
-      "detectedPath": null
-    }
-  ]
-}
+- code(markdown)
+  | EXECUTE
+  | WRITE foo.txt
+  | DELETE bar.txt

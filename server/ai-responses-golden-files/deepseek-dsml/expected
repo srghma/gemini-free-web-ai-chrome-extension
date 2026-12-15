@@ -1,0 +1,12 @@
+- markdown
+  | prose
+  | prose
+- tool_calls
+  * execute(bash)
+    | cd /home/srghma/projects/gemini-free-web-ai
+    | python3 - <<'PY'
+    | ...some python
+    | PY
+- markdown
+  | prose
+  | prose

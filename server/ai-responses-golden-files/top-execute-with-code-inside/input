@@ -1,0 +1,16 @@
+EXECUTE
+```python
+import subprocess, pathlib
+
+# ---------------- write handoff ----------------
+handoff = r'''# HANDOFF 2 — state after Option C for fenced tool_calls
+
+Verify with:
+```bash
+git diff HEAD -- server/ai-responses-golden-files | less
+```
+'''
+p = pathlib.Path(root) / "lean-server-parser-model" / "HANDOFF2.md"
+p.write_text(handoff)
+print("\nWROTE", p)
+```

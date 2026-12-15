@@ -3,7 +3,7 @@ import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
 import LeanServerParserModel.LangDetect
 import LeanServerParserModel.MdExtractor
-import LeanServerParserModel.JsonScan
+import LeanServerParserModel.JsonToolProviders
 
 namespace LeanServerParserModel
 
@@ -93,7 +93,7 @@ private def detectCommentPath (code : String) : Option String :=
       else none
 
 private def isToolCallJson (candidate : String) : Bool :=
-  (parseJsonLenient candidate >>= (fun p => callsFromData p 0)).isSome
+  (parseJsonLenient candidate >>= callsFromData).isSome
 
 private def normalizeFenceLang (raw : String) : String :=
   let norm := toLowerAscii (trimStr raw)

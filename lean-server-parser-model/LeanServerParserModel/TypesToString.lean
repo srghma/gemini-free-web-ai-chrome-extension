@@ -2,7 +2,7 @@ import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
 import LeanServerParserModel.ValidMinutesDuration
 import LeanServerParserModel.ValidFilePath
-import LeanServerParserModel.AilibCommand
+import LeanServerParserModel.Types
 
 namespace LeanServerParserModel
 

@@ -1,21 +1,3 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": []
-  },
-  "manual": [],
-  "autoExec": {
-    "t": "ok",
-    "v": []
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "code",
-      "language": "tool_calls",
-      "code": "[{\"name\":\"unknown_tool\",\"arguments\":{}},{\"name\":\"bash\",\"arguments\":{}}]",
-      "closed": true,
-      "detectedPath": null
-    }
-  ]
-}
+- tool_calls
+  ! unsupported(path=$[0], name="unknown_tool", reason=unknown_tool(unknown_tool))
+  ! unsupported(path=$[1].arguments, name="bash", reason=missing_argument(command))

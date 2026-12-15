@@ -1,3 +1,4 @@
+-- TODO: remove?
 namespace LeanServerParserModel
 
 def isSpaceOrTab (c : Char) : Bool :=
@@ -204,4 +205,3 @@ theorem length_dropWhile_le {α : Type} (p : α → Bool) :
     · exact Nat.le_refl _
 
 end LeanServerParserModel
-

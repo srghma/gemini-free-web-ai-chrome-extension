@@ -1,42 +1,4 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": [
-      {
-        "lang": "bash",
-        "timeout": "1h",
-        "code": "echo dsml",
-        "rawTrigger": "EXECUTE",
-        "path": ""
-      }
-    ]
-  },
-  "manual": [
-    {
-      "lang": "bash",
-      "timeout": "1h",
-      "code": "echo dsml",
-      "rawTrigger": "EXECUTE",
-      "path": ""
-    }
-  ],
-  "autoExec": {
-    "t": "ok",
-    "v": [
-      {
-        "lang": "bash",
-        "timeout": "1h",
-        "code": "echo dsml",
-        "rawTrigger": "EXECUTE",
-        "path": ""
-      }
-    ]
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "prose",
-      "text": "function<|tool_sep|>bash\n{\"command\": \"echo dsml\"}"
-    }
-  ]
-}
+- markdown
+  | function<|tool_sep|>bash
+- markdown
+  | {"command": "echo dsml"}

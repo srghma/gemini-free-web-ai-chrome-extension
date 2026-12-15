@@ -1,43 +1,4 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": []
-  },
-  "manual": [
-    {
-      "lang": "python",
-      "timeout": "1h",
-      "code": "import ailib",
-      "rawTrigger": "EXECUTE",
-      "path": ""
-    },
-    {
-      "lang": "python",
-      "timeout": "1h",
-      "code": "import ailib",
-      "rawTrigger": "EXECUTE",
-      "path": ""
-    }
-  ],
-  "autoExec": {
-    "t": "ok",
-    "v": []
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "code",
-      "language": "python",
-      "code": "import ailib",
-      "closed": true,
-      "detectedPath": null
-    },
-    {
-      "kind": "code",
-      "language": "python",
-      "code": "import ailib",
-      "closed": true,
-      "detectedPath": null
-    }
-  ]
-}
+- code(python)
+  | import ailib
+- code(python)
+  | import ailib

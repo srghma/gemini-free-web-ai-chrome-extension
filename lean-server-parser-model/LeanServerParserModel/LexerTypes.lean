@@ -30,17 +30,4 @@ inductive ResponseToken where
       (timeout : String) (path : String) (closed : Bool) (raw : String)
   deriving Repr, BEq, Inhabited
 
-structure RawToolCall where
-  id : String
-  name : String
-  arguments : String
-  basePath : JsonPath := []
-  deriving Repr, BEq
-
-structure ParsedToolCalls where
-  content : String
-  toolCalls : Option (List RawToolCall)
-  isEmptyToolCalls : Bool := false
-  deriving Repr, BEq
-
 end LeanServerParserModel

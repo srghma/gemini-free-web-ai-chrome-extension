@@ -2,9 +2,10 @@ import Lean.Data.Json
 import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
 import LeanServerParserModel.Types
+import LeanServerParserModel.TypesToString
 import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
-import LeanServerParserModel.JsonScan
+import LeanServerParserModel.JsonToolProviders
 
 namespace LeanServerParserModel
 
@@ -133,7 +134,7 @@ private def grepTools : List String := ["grep", "grep_search", "search_files", "
 private def globTools : List String := ["glob", "find_files", "fd"]
 private def pwdTools : List String := ["pwd"]
 
-def toolCallToEntry (call : RawToolCall) : Sum ToolCommand UnsupportedToolCommand :=
+def toolCallToEntry (call : ExtractedToolCall) : Sum ToolCommand UnsupportedToolCommand :=
   let rawName := trimStr call.name
   let name := toLowerAscii rawName
   let base := call.basePath
@@ -141,7 +142,7 @@ def toolCallToEntry (call : RawToolCall) : Sum ToolCommand UnsupportedToolComman
   | none =>
     mkErr base call.name (.missingArgument (nes "name"))
   | some nameNes =>
-    match parseJsonSafe call.arguments with
+    match (some call.args : Option Json) with
     | none => mkErr (argsPath base) rawName .malformedArguments
     | some args =>
       if !isJsonObj args then
@@ -462,7 +463,7 @@ def toolCallToEntry (call : RawToolCall) : Sum ToolCommand UnsupportedToolComman
           else
             mkErr base rawName (.unknownTool nameNes)
 
-def toolCallsToEntries (calls : List RawToolCall) :
+def toolCallsToEntries (calls : List ExtractedToolCall) :
     Option (NonEmptyList (Sum ToolCommand UnsupportedToolCommand)) :=
   match calls.map toolCallToEntry with
   | [] => none

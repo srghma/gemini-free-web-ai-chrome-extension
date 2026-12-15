@@ -1,5 +1,6 @@
 import NonEmpty.String.Basic
 import LeanServerParserModel.Types
+import LeanServerParserModel.TypesToString
 import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
 

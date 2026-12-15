@@ -1,70 +1,7 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": [
-      {
-        "lang": "bash",
-        "timeout": "1h",
-        "code": "head -200 lib/core/term.ml",
-        "rawTrigger": "EXECUTE",
-        "path": ""
-      },
-      {
-        "lang": "bash",
-        "timeout": "1h",
-        "code": "head -200 lib/core/value.ml",
-        "rawTrigger": "EXECUTE",
-        "path": ""
-      }
-    ]
-  },
-  "manual": [
-    {
-      "lang": "bash",
-      "timeout": "1h",
-      "code": "head -200 lib/core/term.ml",
-      "rawTrigger": "EXECUTE",
-      "path": ""
-    },
-    {
-      "lang": "bash",
-      "timeout": "1h",
-      "code": "head -200 lib/core/value.ml",
-      "rawTrigger": "EXECUTE",
-      "path": ""
-    }
-  ],
-  "autoExec": {
-    "t": "ok",
-    "v": [
-      {
-        "lang": "bash",
-        "timeout": "1h",
-        "code": "head -200 lib/core/term.ml",
-        "rawTrigger": "EXECUTE",
-        "path": ""
-      },
-      {
-        "lang": "bash",
-        "timeout": "1h",
-        "code": "head -200 lib/core/value.ml",
-        "rawTrigger": "EXECUTE",
-        "path": ""
-      }
-    ]
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "prose",
-      "text": "Let me inspect those files."
-    },
-    {
-      "kind": "code",
-      "language": "tool_calls",
-      "code": "[\n  {\"name\": \"bash\", \"arguments\": {\"command\": \"head -200 lib/core/term.ml\"}},\n  {\"name\": \"bash\", \"arguments\": {\"command\": \"head -200 lib/core/value.ml\"}}\n]",
-      "closed": true,
-      "detectedPath": null
-    }
-  ]
-}
+- markdown
+  | Let me inspect those files.
+- tool_calls
+  * execute(bash)
+    | head -200 lib/core/term.ml
+  * execute(bash)
+    | head -200 lib/core/value.ml

@@ -1,0 +1,11 @@
+prose
+prose<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="EXECUTE">
+<｜｜DSML｜｜ parameter name="code" string="true">cd /home/srghma/projects/gemini-free-web-ai
+python3 - <<'PY'
+...some python
+PY
+</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>prose
+prose

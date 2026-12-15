@@ -1,18 +1,4 @@
-{
-  "explicit": {
-    "t": "ok",
-    "v": []
-  },
-  "manual": [],
-  "autoExec": {
-    "t": "ok",
-    "v": []
-  },
-  "files": [],
-  "segments": [
-    {
-      "kind": "prose",
-      "text": "<escape>Press Enter</escape>\nPress <escape> to exit."
-    }
-  ]
-}
+- markdown
+  | <escape>Press Enter</escape>
+- markdown
+  | Press <escape> to exit.

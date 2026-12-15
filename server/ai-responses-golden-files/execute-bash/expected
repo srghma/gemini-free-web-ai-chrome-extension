@@ -1,0 +1,10 @@
+- markdown
+  | should handle
+- execute(bash)
+  | somebash
+- markdown
+  | and
+- code(text)
+  | just text
+- execute(bash)
+  | somebash
