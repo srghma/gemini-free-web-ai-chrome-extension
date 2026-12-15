@@ -1,0 +1,43 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [
+    {
+      "lang": "bun",
+      "timeout": "1h",
+      "code": "// src/hello.ts\nexport const a = 1;",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    },
+    {
+      "lang": "python",
+      "timeout": "1h",
+      "code": "# ==== FILE: app/main.py ====\nprint(1)",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "ts",
+      "code": "// src/hello.ts\nexport const a = 1;",
+      "closed": true,
+      "detectedPath": "src/hello.ts"
+    },
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "# ==== FILE: app/main.py ====\nprint(1)",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

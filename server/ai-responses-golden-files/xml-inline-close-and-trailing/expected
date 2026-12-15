@@ -1,0 +1,49 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "python",
+        "timeout": "1h",
+        "code": "print(1)",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "python",
+      "timeout": "1h",
+      "code": "print(1)",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "python",
+        "timeout": "1h",
+        "code": "print(1)",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "print(1)",
+      "closed": true,
+      "detectedPath": null
+    },
+    {
+      "kind": "prose",
+      "text": "EXECUTE\n```bash\necho after\n```"
+    }
+  ]
+}

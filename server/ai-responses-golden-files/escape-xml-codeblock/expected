@@ -1,0 +1,43 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [
+    {
+      "lang": "python",
+      "timeout": "1h",
+      "code": "import ailib\nprint(1)",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    },
+    {
+      "lang": "python",
+      "timeout": "1h",
+      "code": "print(2)",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "import ailib\nprint(1)",
+      "closed": true,
+      "detectedPath": null
+    },
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "print(2)",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

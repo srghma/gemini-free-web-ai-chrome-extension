@@ -1,0 +1,6 @@
+<escape>
+EXECUTE
+```bash
+echo wrapped
+```
+</escape>

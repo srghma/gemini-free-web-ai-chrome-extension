@@ -736,7 +736,7 @@ private def extractMarkupToolCallsWithContent (text : String) : Option ParsedToo
     some { content := trimStr (removeSpansText text outerSpans), toolCalls := some fromOuter }
   else
     let invokeBlocks := findTagBlocks text ["antml:function", "antml:tool", "antml:invoke", "function", "tool", "invoke"]
-    let (fromInvoke, invSpans) := invokeBlocks.foldl (fun (acc : List ToolCall × List (Nat × Nat)) (attrs, body, st, en) =>
+    let (fromInvoke, invSpans) := invokeBlocks.foldl (fun (acc : List ToolCall × List (Nat × Nat)) (_, _, st, en) =>
       let fullTag := sliceChars text.toList.toArray st en
       match parseXmlCalls fullTag with
       | some cs => (acc.1 ++ cs, (st, en) :: acc.2)
@@ -746,7 +746,7 @@ private def extractMarkupToolCallsWithContent (text : String) : Option ParsedToo
       some { content := trimStr (removeSpansText text invSpans), toolCalls := some fromInvoke }
     else
       let tuBlocks := findTagBlocks text ["tool_use"]
-      let (fromTu, tuSpans) := tuBlocks.foldl (fun (acc : List ToolCall × List (Nat × Nat)) (_, body, st, en) =>
+      let (fromTu, tuSpans) := tuBlocks.foldl (fun (acc : List ToolCall × List (Nat × Nat)) (_, _, st, en) =>
         let fullTag := sliceChars text.toList.toArray st en
         match parseToolUseXml fullTag with
         | some cs => (acc.1 ++ cs, (st, en) :: acc.2)

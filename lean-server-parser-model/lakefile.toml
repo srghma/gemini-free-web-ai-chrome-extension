@@ -8,5 +8,3 @@ name = "LeanServerParserModel"
 [[lean_exe]]
 name = "lean-server-parser-model"
 root = "Main"
-
-testDriver = "lean-server-parser-model"

@@ -1,0 +1,6 @@
+<EXECUTE python>
+print(1)</EXECUTE>
+EXECUTE
+```bash
+echo after
+```

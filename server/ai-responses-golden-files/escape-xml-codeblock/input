@@ -1,0 +1,5 @@
+<escape><CodeBlock language="python" editable>
+import ailib
+print(1)
+</CodeBlock></escape>
+<escape><CodeBlock language="python">print(2)</CodeBlock></escape>

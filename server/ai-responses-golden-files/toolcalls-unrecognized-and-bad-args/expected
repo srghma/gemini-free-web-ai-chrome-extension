@@ -1,0 +1,21 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "tool_calls",
+      "code": "[{\"name\":\"unknown_tool\",\"arguments\":{}},{\"name\":\"bash\",\"arguments\":{}}]",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

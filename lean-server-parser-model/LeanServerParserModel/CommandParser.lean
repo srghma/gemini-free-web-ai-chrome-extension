@@ -207,7 +207,6 @@ def parseResponseToGolden (input : String) : GoldenOutput :=
     segments := segments
   }
 
-end LeanServerParserModel
 
 private def cleanExtractedCode (code : String) : String :=
   let lines := splitLines (normalizeNewlines code)
@@ -237,7 +236,7 @@ def parseCommandsFromTurn (turn : ExtractedTurn) (opts : CommandParseOptions := 
       if !paired.isEmpty then .ok paired
       else .ok []
     else
-      let syn := turn.codeBlocks.enum.map fun (idx, cb) =>
+      let syn := ((List.range turn.codeBlocks.length).zip turn.codeBlocks).map fun (idx, cb) =>
         ResponseToken.codeBlock s!"syn_{idx}" .fenced (toLowerAscii (trimStr cb.language)) (cleanExtractedCode cb.code) true cb.code none
       let mdRes := parseCommandsFromTokens (tokens ++ syn) opts
       if !(collectCommands mdRes).isEmpty then mdRes
@@ -247,3 +246,5 @@ def parseCommandsFromTurn (turn : ExtractedTurn) (opts : CommandParseOptions := 
   else
     let tc := parseToolCallCommandsFromTurn turn.chatContent tokens
     if !tc.isEmpty then .ok tc else direct
+
+end LeanServerParserModel

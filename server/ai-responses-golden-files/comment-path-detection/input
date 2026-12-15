@@ -1,0 +1,8 @@
+```ts
+// src/hello.ts
+export const a = 1;
+```
+```python
+# ==== FILE: app/main.py ====
+print(1)
+```

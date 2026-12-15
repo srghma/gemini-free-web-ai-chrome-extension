@@ -1,0 +1,2 @@
+<CodeBlock language="python" path="foo.py">
+print(1)

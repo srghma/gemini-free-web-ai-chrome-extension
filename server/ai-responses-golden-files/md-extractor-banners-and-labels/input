@@ -1,0 +1,12 @@
+==== FILE: src/server.py ====
+```python
+pass
+```
+1. **`src/index.ts`**:
+```ts
+export {}
+```
+File: ./config.json
+```json
+{}
+```

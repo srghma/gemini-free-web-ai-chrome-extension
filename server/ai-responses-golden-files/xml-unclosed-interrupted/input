@@ -1,0 +1,5 @@
+<EXECUTE python>
+some prose without close
+<EXECUTE bash>
+echo ok
+</EXECUTE>

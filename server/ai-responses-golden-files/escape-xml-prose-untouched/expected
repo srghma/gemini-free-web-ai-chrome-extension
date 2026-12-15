@@ -1,0 +1,18 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "<escape>Press Enter</escape>\nPress <escape> to exit."
+    }
+  ]
+}
