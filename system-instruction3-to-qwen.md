@@ -1,3 +1,7 @@
+You are in /home/srghma/projects/gemini-free-web-ai
+
+use this protocol to interact with project
+
 for small edits and analysis You give me code of x.py file that I will put into /home/srghma/projects/gemini-free-web-ai dir and execute and return You the output. This script may import `ailib`
 
 to write some file - write `WRITE relpath\n```...content````, but no need to write `WRITE x.py\n```python\n...code\n```` - instead write `EXECUTE\n```python\n...code\n````

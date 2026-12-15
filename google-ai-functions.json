@@ -1,243 +1,593 @@
-[
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "command"
-      ],
-      "properties": {
-        "timeout": {
-          "type": "STRING",
-          "description": "Optional timeout, e.g. '5m' or '1h'"
-        },
-        "command": {
-          "type": "STRING",
-          "description": "Shell command to execute"
-        }
-      }
-    },
-    "name": "bash",
-    "description": "Run a bash command in pwd and return stdout/stderr."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "code"
-      ],
-      "properties": {
-        "timeout": {
-          "type": "STRING",
-          "description": "Optional timeout, e.g. '5m' or '1h'"
-        },
-        "code": {
-          "type": "STRING",
-          "description": "Python script to execute"
-        }
-      }
-    },
-    "name": "python",
-    "description": "Run Python code in pwd (os, sys, pathlib.Path, and ailib are pre-imported) and return stdout/stderr."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "code"
-      ],
-      "properties": {
-        "timeout": {
-          "type": "STRING",
-          "description": "Optional timeout, e.g. '5m' or '1h'"
-        },
-        "code": {
-          "type": "STRING",
-          "description": "JavaScript code to execute"
-        }
-      }
-    },
-    "name": "node",
-    "description": "Run JavaScript code with Node.js in pwd and return stdout/stderr."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "code"
-      ],
-      "properties": {
-        "timeout": {
-          "type": "STRING",
-          "description": "Optional timeout, e.g. '5m' or '1h'"
-        },
-        "code": {
-          "type": "STRING",
-          "description": "TypeScript/JavaScript code to execute"
-        }
-      }
-    },
-    "name": "bun",
-    "description": "Run TypeScript or JavaScript code with Bun in pwd and return stdout/stderr."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "path",
-        "content"
-      ],
-      "properties": {
-        "path": {
-          "type": "STRING",
-          "description": "Target file path"
-        },
-        "content": {
-          "type": "STRING",
-          "description": "Full file content to write"
-        }
-      }
-    },
-    "name": "write_file",
-    "description": "Create or overwrite a file at path (relative to pwd or absolute)."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "path",
-        "old_string",
-        "new_string"
-      ],
-      "properties": {
-        "replace_all": {
-          "type": "BOOLEAN",
-          "description": "Replace all occurrences instead of requiring a unique match"
-        },
-        "path": {
-          "type": "STRING",
-          "description": "Target file path"
-        },
-        "old_string": {
-          "type": "STRING",
-          "description": "Exact existing text to replace"
-        },
-        "new_string": {
-          "type": "STRING",
-          "description": "Replacement text"
-        }
-      }
-    },
-    "name": "edit_file",
-    "description": "Replace an exact substring in an existing file."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "path"
-      ],
-      "properties": {
-        "path": {
-          "type": "STRING",
-          "description": "File path to read"
-        },
-        "offset": {
-          "type": "INTEGER",
-          "description": "1-indexed start line"
-        },
-        "limit": {
-          "type": "INTEGER",
-          "description": "Maximum number of lines to read"
-        }
-      }
-    },
-    "name": "read_file",
-    "description": "Read file contents (optionally sliced by 1-indexed line offset and limit)."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "path"
-      ],
-      "properties": {
-        "path": {
-          "type": "STRING",
-          "description": "File path to delete"
-        }
-      }
-    },
-    "name": "delete_file",
-    "description": "Delete a file at path."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [],
-      "properties": {
-        "path": {
-          "type": "STRING",
-          "description": "Directory path (defaults to '.')"
-        }
-      }
-    },
-    "name": "list_dir",
-    "description": "List entries in a directory (defaults to pwd)."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "pattern"
-      ],
-      "properties": {
-        "pattern": {
-          "type": "STRING",
-          "description": "Regular expression pattern to search for"
-        },
-        "path": {
-          "type": "STRING",
-          "description": "File or directory to search (defaults to '.')"
-        }
-      }
-    },
-    "name": "grep",
-    "description": "Search files for a regex pattern using rg."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "pattern"
-      ],
-      "properties": {
-        "pattern": {
-          "type": "STRING",
-          "description": "Glob pattern, e.g. '**/*.ts'"
-        },
-        "path": {
-          "type": "STRING",
-          "description": "Root directory (defaults to '.')"
-        }
-      }
-    },
-    "name": "glob",
-    "description": "Find files matching a glob pattern."
-  },
-  {
-    "parameters": {
-      "type": "OBJECT",
-      "required": [
-        "path"
-      ],
-      "properties": {
-        "path": {
-          "type": "STRING",
-          "description": "Directory path"
-        }
-      }
-    },
-    "name": "cd",
-    "description": "Change the persistent working directory for subsequent commands."
-  }
-]
+[{"parameters":
+  {"type": "OBJECT",
+   "required": ["code"],
+   "properties":
+   {"timeout":
+    {"type": "STRING",
+     "description":
+     "Execution timeout. Use a duration string for language execution or integer seconds for native commands."},
+    "code": {"type": "STRING", "description": "Code to execute."}}},
+  "name": "python",
+  "description":
+  "Run Python code in the current working directory. os, sys, pathlib.Path and ailib are pre-imported."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["code"],
+   "properties":
+   {"timeout":
+    {"type": "STRING",
+     "description":
+     "Execution timeout. Use a duration string for language execution or integer seconds for native commands."},
+    "code": {"type": "STRING", "description": "Code to execute."}}},
+  "name": "bash",
+  "description":
+  "Run a bash command in the current working directory and return stdout/stderr."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["code"],
+   "properties":
+   {"timeout":
+    {"type": "STRING",
+     "description":
+     "Execution timeout. Use a duration string for language execution or integer seconds for native commands."},
+    "code": {"type": "STRING", "description": "Code to execute."}}},
+  "name": "bun",
+  "description": "Run TypeScript or JavaScript code using Bun."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["code"],
+   "properties":
+   {"timeout":
+    {"type": "STRING",
+     "description":
+     "Execution timeout. Use a duration string for language execution or integer seconds for native commands."},
+    "code": {"type": "STRING", "description": "Code to execute."}}},
+  "name": "node",
+  "description": "Run JavaScript code using Node.js."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "content"],
+   "properties":
+   {"path": {"type": "STRING", "description": "File or directory path."},
+    "language": {"type": "STRING", "description": "Value for language."},
+    "content":
+    {"type": "STRING",
+     "description": "Complete content to write to the file."}}},
+  "name": "write_file",
+  "description": "Create or overwrite a file."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path"],
+   "properties":
+   {"path": {"type": "STRING", "description": "File or directory path."}}},
+  "name": "cd",
+  "description": "Change the persistent working directory."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path"],
+   "properties":
+   {"path": {"type": "STRING", "description": "File or directory path."}}},
+  "name": "delete_file",
+  "description": "Delete a file."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path"],
+   "properties":
+   {"path": {"type": "STRING", "description": "File or directory path."},
+    "offset": {"type": "INTEGER", "description": "1-indexed starting line."},
+    "numbered":
+    {"type": "BOOLEAN", "description": "Whether to include line numbers."},
+    "limit":
+    {"type": "INTEGER", "description": "Maximum number of lines to read."}}},
+  "name": "read_file",
+  "description": "Read file contents, optionally selecting a range of lines."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "pattern"],
+   "properties":
+   {"regex":
+    {"type": "BOOLEAN",
+     "description":
+     "Whether the pattern should be interpreted as a regular expression."},
+    "pattern":
+    {"type": "STRING",
+     "description": "Search pattern, regular expression, or glob."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "numbered":
+    {"type": "BOOLEAN", "description": "Whether to include line numbers."},
+    "before":
+    {"type": "INTEGER",
+     "description": "Number of context lines before a match."},
+    "after":
+    {"type": "INTEGER",
+     "description": "Number of context lines after a match."}}},
+  "name": "show_match",
+  "description":
+  "Find matching text in a file and display surrounding context."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "pattern"],
+   "properties":
+   {"regex":
+    {"type": "BOOLEAN",
+     "description":
+     "Whether the pattern should be interpreted as a regular expression."},
+    "pattern":
+    {"type": "STRING",
+     "description": "Search pattern, regular expression, or glob."},
+    "path": {"type": "STRING", "description": "File or directory path."}}},
+  "name": "find_lines",
+  "description": "Find all line numbers matching a pattern."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "pattern"],
+   "properties":
+   {"unique": {"type": "BOOLEAN", "description": "Require a unique match."},
+    "regex":
+    {"type": "BOOLEAN",
+     "description":
+     "Whether the pattern should be interpreted as a regular expression."},
+    "pattern":
+    {"type": "STRING",
+     "description": "Search pattern, regular expression, or glob."},
+    "path": {"type": "STRING", "description": "File or directory path."}}},
+  "name": "find_line",
+  "description": "Find a matching line, optionally requiring a unique result."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "from_line", "to_line", "new_text"],
+   "properties":
+   {"to_line": {"type": "INTEGER", "description": "Last line, inclusive."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "new_text": {"type": "STRING", "description": "Replacement text."},
+    "from_line": {"type": "INTEGER", "description": "1-indexed first line."},
+    "expect_start":
+    {"type": "STRING",
+     "description": "Optional expected beginning of the original text."},
+    "expect_end":
+    {"type": "STRING",
+     "description": "Optional expected ending of the original text."}}},
+  "name": "replace_lines",
+  "description": "Replace a specified range of lines in a file."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "from_line", "to_line"],
+   "properties":
+   {"to_line": {"type": "INTEGER", "description": "Last line, inclusive."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "from_line": {"type": "INTEGER", "description": "1-indexed first line."},
+    "expect_start":
+    {"type": "STRING",
+     "description": "Optional expected beginning of the original text."},
+    "expect_end":
+    {"type": "STRING",
+     "description": "Optional expected ending of the original text."}}},
+  "name": "remove_lines",
+  "description": "Remove a specified range of lines from a file."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path"],
+   "properties":
+   {"path": {"type": "STRING", "description": "File or directory path."}}},
+  "name": "rm",
+  "description": "Run the rm operation."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "start_anchor", "end_anchor", "new_text"],
+   "properties":
+   {"start_anchor":
+    {"type": "STRING",
+     "description": "Starting anchor delimiting the replacement region."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "new_text": {"type": "STRING", "description": "Replacement text."},
+    "inclusive":
+    {"type": "BOOLEAN",
+     "description":
+     "Whether the anchors themselves are included in the replacement."},
+    "end_anchor":
+    {"type": "STRING",
+     "description": "Ending anchor delimiting the replacement region."}}},
+  "name": "replace_between",
+  "description": "Replace text between two anchors."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "old_string", "new_string"],
+   "properties":
+   {"replace_all":
+    {"type": "BOOLEAN", "description": "Replace all occurrences."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "old_string": {"type": "STRING", "description": "Existing text to find."},
+    "new_string": {"type": "STRING", "description": "Replacement text."},
+    "count":
+    {"type": "INTEGER",
+     "description":
+     "Maximum number of replacements. Zero means replace all."}}},
+  "name": "edit_file",
+  "description": "Replace matching text in an existing file."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "old", "new"],
+   "properties":
+   {"path": {"type": "STRING", "description": "File or directory path."},
+    "old": {"type": "STRING", "description": "Value for old."},
+    "new": {"type": "STRING", "description": "Value for new."},
+    "count":
+    {"type": "INTEGER",
+     "description":
+     "Maximum number of replacements. Zero means replace all."}}},
+  "name": "ensure_text",
+  "description": "Ensure text exists in a file, inserting it when necessary."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "pattern", "repl"],
+   "properties":
+   {"repl": {"type": "STRING", "description": "Value for repl."},
+    "pattern":
+    {"type": "STRING",
+     "description": "Search pattern, regular expression, or glob."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "count":
+    {"type": "INTEGER",
+     "description":
+     "Maximum number of replacements. Zero means replace all."}}},
+  "name": "replace_regex",
+  "description": "Replace regular-expression matches in a file."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "anchor", "text"],
+   "properties":
+   {"text": {"type": "STRING", "description": "Text to insert."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "anchor":
+    {"type": "STRING",
+     "description": "Text used to locate the insertion point."}}},
+  "name": "insert_before",
+  "description": "Insert text before an anchor."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "anchor", "text"],
+   "properties":
+   {"text": {"type": "STRING", "description": "Text to insert."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "anchor":
+    {"type": "STRING",
+     "description": "Text used to locate the insertion point."}}},
+  "name": "insert_after",
+  "description": "Insert text after an anchor."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["path", "content"],
+   "properties":
+   {"skip_if_exists":
+    {"type": "BOOLEAN",
+     "description": "Skip creation if the target file already exists."},
+    "path": {"type": "STRING", "description": "File or directory path."},
+    "content":
+    {"type": "STRING",
+     "description": "Complete content to write to the file."}}},
+  "name": "write_new_file",
+  "description": "Create a new file."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["cmd"],
+   "properties":
+   {"timeout":
+    {"type": "INTEGER",
+     "description":
+     "Execution timeout. Use a duration string for language execution or integer seconds for native commands."},
+    "tail":
+    {"type": "INTEGER",
+     "description": "Maximum number of output lines to return."},
+    "strip_ansi":
+    {"type": "BOOLEAN",
+     "description": "Whether to remove ANSI escape sequences from output."},
+    "quiet":
+    {"type": "BOOLEAN", "description": "Suppress unnecessary command output."},
+    "cmd": {"type": "STRING", "description": "Command to execute."},
+    "check":
+    {"type": "BOOLEAN",
+     "description": "Whether to treat a non-zero exit code as an error."}}},
+  "name": "run",
+  "description": "Run the run operation."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["args"],
+   "properties":
+   {"tail":
+    {"type": "INTEGER",
+     "description": "Maximum number of output lines to return."},
+    "rtk": {"type": "BOOLEAN", "description": "Whether to use rtk."},
+    "quiet":
+    {"type": "BOOLEAN", "description": "Suppress unnecessary command output."},
+    "check":
+    {"type": "BOOLEAN",
+     "description": "Whether to treat a non-zero exit code as an error."},
+    "args":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "List of command-line arguments."}}},
+  "name": "git",
+  "description": "Run a Git command."},
+ {"parameters": {"type": "OBJECT", "required": [], "properties": {}},
+  "name": "git_branch",
+  "description": "Return the current Git branch."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"ref":
+    {"type": "STRING", "description": "Git reference. Defaults to HEAD."}}},
+  "name": "git_rev",
+  "description": "Return the revision of a Git reference."},
+ {"parameters": {"type": "OBJECT", "required": [], "properties": {}},
+  "name": "git_is_clean",
+  "description": "Check whether the Git working tree is clean."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["ancestor", "descendant"],
+   "properties":
+   {"descendant":
+    {"type": "STRING", "description": "Descendant Git reference."},
+    "ancestor": {"type": "STRING", "description": "Ancestor Git reference."}}},
+  "name": "git_is_ancestor",
+  "description": "Check whether one Git revision is an ancestor of another."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["args"],
+   "properties":
+   {"tail":
+    {"type": "INTEGER",
+     "description": "Maximum number of output lines to return."},
+    "check":
+    {"type": "BOOLEAN",
+     "description": "Whether to treat a non-zero exit code as an error."},
+    "args":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "List of command-line arguments."}}},
+  "name": "rg",
+  "description": "Search using ripgrep."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["args"],
+   "properties":
+   {"tail":
+    {"type": "INTEGER",
+     "description": "Maximum number of output lines to return."},
+    "check":
+    {"type": "BOOLEAN",
+     "description": "Whether to treat a non-zero exit code as an error."},
+    "args":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "List of command-line arguments."}}},
+  "name": "fd",
+  "description": "Find files and directories."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["args"],
+   "properties":
+   {"tail":
+    {"type": "INTEGER",
+     "description": "Maximum number of output lines to return."},
+    "rtk": {"type": "BOOLEAN", "description": "Whether to use rtk."},
+    "json_out": {"type": "BOOLEAN", "description": "Value for json_out."},
+    "check":
+    {"type": "BOOLEAN",
+     "description": "Whether to treat a non-zero exit code as an error."},
+    "args":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "List of command-line arguments."}}},
+  "name": "gh",
+  "description": "Run a GitHub CLI command."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"packages":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "Cargo package selection."},
+    "extra":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "Additional arguments passed to Cargo."}}},
+  "name": "cargo_test",
+  "description": "Run Cargo tests."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"release":
+    {"type": "BOOLEAN", "description": "Whether to build in release mode."},
+    "packages":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "Cargo package selection."},
+    "extra":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "Additional arguments passed to Cargo."}}},
+  "name": "cargo_build",
+  "description": "Build Cargo packages."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"packages":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "Cargo package selection."},
+    "extra":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "Additional arguments passed to Cargo."}}},
+  "name": "cargo_check",
+  "description": "Check Cargo packages."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"packages":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "Cargo package selection."},
+    "extra":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "Additional arguments passed to Cargo."}}},
+  "name": "cargo_clippy",
+  "description": "Run Clippy."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"paths":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "File paths to check."}}},
+  "name": "rustfmt_check",
+  "description": "Check Rust formatting."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"binary":
+    {"type": "STRING",
+     "description": "Binary path. Defaults to target/release/wezterm-gui."}}},
+  "name": "patchelf_gui",
+  "description": "Patch the GUI binary."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"timeout":
+    {"type": "INTEGER",
+     "description":
+     "Execution timeout. Use a duration string for language execution or integer seconds for native commands."},
+    "root":
+    {"type": "STRING",
+     "description":
+     "Project root directory. Defaults to the current directory."}}},
+  "name": "lean_beam_ensure",
+  "description": "Ensure lean-beam is running for a project."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"root":
+    {"type": "STRING",
+     "description":
+     "Project root directory. Defaults to the current directory."}}},
+  "name": "lean_beam_stop",
+  "description": "Stop lean-beam for a project."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["args"],
+   "properties":
+   {"tail":
+    {"type": "INTEGER",
+     "description": "Maximum number of output lines to return."},
+    "root":
+    {"type": "STRING",
+     "description":
+     "Project root directory. Defaults to the current directory."},
+    "check":
+    {"type": "BOOLEAN",
+     "description": "Whether to treat a non-zero exit code as an error."},
+    "args":
+    {"type": "ARRAY",
+     "items": {"type": "STRING"},
+     "description": "List of command-line arguments."}}},
+  "name": "lean_beam",
+  "description": "Run a lean-beam command."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"tool":
+    {"type": "STRING", "description": "Lean language-server tool name."},
+    "timeout":
+    {"type": "INTEGER",
+     "description":
+     "Execution timeout. Use a duration string for language execution or integer seconds for native commands."},
+    "root":
+    {"type": "STRING",
+     "description":
+     "Project root directory. Defaults to the current directory."},
+    "arguments":
+    {"type": "OBJECT",
+     "description":
+     "JSON object containing arguments passed to the selected tool."}}},
+  "name": "lean_lsp",
+  "description": "Invoke a Lean language-server tool."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["prompt"],
+   "properties":
+   {"prompt": {"type": "STRING", "description": "Prompt to send."},
+    "model": {"type": "STRING", "description": "Model identifier."},
+    "max_tokens":
+    {"type": "INTEGER", "description": "Maximum number of generated tokens."}}},
+  "name": "groq_chat",
+  "description": "Send a prompt to Groq."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["task"],
+   "properties":
+   {"task":
+    {"type": "STRING", "description": "Task description for the agent."},
+    "model": {"type": "STRING", "description": "Model identifier."},
+    "max_steps":
+    {"type": "INTEGER", "description": "Maximum number of agent steps."},
+    "cwd":
+    {"type": "STRING", "description": "Working directory for the agent."},
+    "command_timeout":
+    {"type": "INTEGER",
+     "description": "Timeout in seconds for commands executed by the agent."}}},
+  "name": "groq_agent",
+  "description": "Run an autonomous Groq agent task."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": [],
+   "properties":
+   {"path": {"type": "STRING", "description": "Directory path."}}},
+  "name": "list_dir",
+  "description":
+  "List entries in a directory (defaults to the current directory)."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["pattern"],
+   "properties":
+   {"tail":
+    {"type": "INTEGER", "description": "Maximum number of output lines."},
+    "pattern":
+    {"type": "STRING",
+     "description": "Regular expression pattern to search for."},
+    "path":
+    {"type": "STRING",
+     "description": "File or directory to search (defaults to '.')."},
+    "check":
+    {"type": "BOOLEAN",
+     "description": "Whether a non-zero exit code is an error."}}},
+  "name": "grep",
+  "description": "Search files for a regular expression using rg."},
+ {"parameters":
+  {"type": "OBJECT",
+   "required": ["pattern"],
+   "properties":
+   {"tail":
+    {"type": "INTEGER", "description": "Maximum number of output lines."},
+    "pattern":
+    {"type": "STRING", "description": "Glob pattern, e.g. '**/*.ts'."},
+    "path":
+    {"type": "STRING", "description": "Root directory (defaults to '.')."},
+    "check":
+    {"type": "BOOLEAN",
+     "description": "Whether a non-zero exit code is an error."}}},
+  "name": "glob",
+  "description": "Find files matching a glob pattern."},
+ {"parameters": {"type": "OBJECT", "required": [], "properties": {}},
+  "name": "pwd",
+  "description": "Return the current working directory."}]
