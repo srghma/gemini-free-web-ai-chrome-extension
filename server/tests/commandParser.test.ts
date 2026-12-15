@@ -247,6 +247,39 @@ describe("XML-tag command protocol", () => {
     const cmds = parseCmds(text);
     expect(cmds).toHaveLength(0);
   });
+
+  it("auto-detects bash vs python for fenceless <EXECUTE>…</EXECUTE>", () => {
+    const bashSingle = parseCmds("<EXECUTE>echo hello</EXECUTE>");
+    expect(bashSingle).toHaveLength(1);
+    expect(bashSingle[0]?.lang).toBe("bash");
+    expect(bashSingle[0]?.code).toBe("echo hello");
+
+    const bashMulti = parseCmds(
+      ["<EXECUTE>", "cd /tmp && ls -la", "git status", "</EXECUTE>"].join("\n"),
+    );
+    expect(bashMulti).toHaveLength(1);
+    expect(bashMulti[0]?.lang).toBe("bash");
+
+    const pyInvocation = parseCmds("<EXECUTE>python3 -c 'print(1)'</EXECUTE>");
+    expect(pyInvocation).toHaveLength(1);
+    expect(pyInvocation[0]?.lang).toBe("bash");
+
+    const shebangBash = parseCmds(
+      ["<EXECUTE>", "#!/usr/bin/env bash", "x=1", "</EXECUTE>"].join("\n"),
+    );
+    expect(shebangBash).toHaveLength(1);
+    expect(shebangBash[0]?.lang).toBe("bash");
+
+    const shebangPy = parseCmds(
+      ["<EXECUTE>", "#!/usr/bin/env python3", "x=1", "</EXECUTE>"].join("\n"),
+    );
+    expect(shebangPy).toHaveLength(1);
+    expect(shebangPy[0]?.lang).toBe("python");
+
+    const pyAilib = parseCmds(["<EXECUTE>", "import ailib", "print(1)", "</EXECUTE>"].join("\n"));
+    expect(pyAilib).toHaveLength(1);
+    expect(pyAilib[0]?.lang).toBe("python");
+  });
 });
 
 describe("tool_calls protocol (via parseCommandsFromTurn)", () => {

@@ -1,5 +1,6 @@
 import { assertNever } from "../core/asserts";
 import { type Option, Option_bind, Option_isSome, Option_none, Option_some } from "../core/types";
+import { detectExecLang } from "./langDetect";
 import {
   extractPathFromLines,
   matchFileBanner,
@@ -101,16 +102,18 @@ function extractXmlPayload(
       }
       const lastTrimmed = (bodyLines[lastNonEmptyIdx] ?? "").trim();
       if (lastNonEmptyIdx > firstNonEmptyIdx && /^```\s*$/.test(lastTrimmed)) {
+        const code = bodyLines.slice(firstNonEmptyIdx + 1, lastNonEmptyIdx).join("\n").trim();
         return {
-          language: innerLang,
-          code: bodyLines.slice(firstNonEmptyIdx + 1, lastNonEmptyIdx).join("\n").trim(),
+          language: tag === "EXECUTE" && !innerLang ? detectExecLang(code) : innerLang,
+          code,
         };
       }
     }
   }
+  const code = bodyLines.join("\n").trim();
   return {
-    language: tag === "EXECUTE" ? "python" : "text",
-    code: bodyLines.join("\n").trim(),
+    language: tag === "EXECUTE" ? detectExecLang(code) : "text",
+    code,
   };
 }
 

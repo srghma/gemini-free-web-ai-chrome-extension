@@ -193,4 +193,14 @@ describe("ai-execute CLI", () => {
     expect(fs.readFileSync(path.join(tmp, "x.txt"), "utf-8")).toBe("hi\n");
     expect(r.stdout).toContain("1");
   });
+
+  it("auto-detects bash inside fenceless <EXECUTE>…</EXECUTE>", async () => {
+    const tmp = mkTmp("ai-exec-cli-xml-bash-");
+    const md = path.join(tmp, "reply.md");
+    fs.writeFileSync(md, ["<EXECUTE>", "echo bash_detected_ok", "</EXECUTE>"].join("\n"));
+
+    const r = await runCli([md, "--dir", tmp]);
+    expect(r.exitCode).toBe(0);
+    expect(r.stdout).toContain("bash_detected_ok");
+  });
 });
