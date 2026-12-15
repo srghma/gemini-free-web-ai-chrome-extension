@@ -1,21 +1,13 @@
 import Lean.Data.Json
 import ParseIt
+import LeanServerParserModel.ParseItExtra
 
 namespace LeanServerParserModel
 
 open Lean
 open ParseIt
 open ParseIt.Char
-
-abbrev JParser (α : Type) := Parser (Error.Basic CharIterator) CharIterator Char α
-
-instance {α : Type} : Inhabited (JParser α) := ⟨throwUnexpected⟩
-
-private def isJsonWs (c : Char) : Bool :=
-  c == ' ' || c == '\t' || c == '\n' || c == '\r'
-
-def jsonWs : JParser Unit :=
-  discard <| dropMany (tokenFilter isJsonWs)
+open LeanServerParserModel.ParseItExtra
 
 private def isDigitChar (c : Char) : Bool :=
   '0' <= c && c <= '9'
@@ -26,13 +18,13 @@ private def hexDigitVal? (c : Char) : Option Nat :=
   else if 'A' <= c && c <= 'F' then some (c.toNat - 'A'.toNat + 10)
   else none
 
-private def jsonHexDigit : JParser Nat := do
+private def jsonHexDigit : CharP Nat := do
   let c ← anyToken
   match hexDigitVal? c with
   | some v => return v
   | none => throwUnexpected (some c)
 
-private def jsonStringCore : JParser String := do
+private def jsonStringCore : CharP String := do
   discard <| char '"'
   let mut acc := ""
   repeat do
@@ -63,7 +55,7 @@ private def jsonStringCore : JParser String := do
       acc := acc.push ch
   throwUnexpected
 
-private def jsonNumberCore : JParser Json := do
+private def jsonNumberCore : CharP Json := do
   let (_, sl) ← captureSlice do
     optional (char '-')
     let c ← tokenFilter isDigitChar
@@ -80,23 +72,17 @@ private def jsonNumberCore : JParser Json := do
   | .ok j => return j
   | .error _ => throwUnexpected
 
-private def jsonLiteralCore : JParser Json :=
+private def jsonLiteralCore : CharP Json :=
   first [
     string "true" *> pure (Json.bool true),
     string "false" *> pure (Json.bool false),
     string "null" *> pure Json.null
   ]
 
-private def peekChar : JParser (Option Char) :=
-  option? (lookAhead anyToken)
-
-private def atEof : JParser Bool := do
-  return (← peekChar).isNone
-
 mutual
-private partial def jsonValueCore (inArray : Bool) : JParser Json := do
-  jsonWs
-  match ← peekChar with
+private partial def jsonValueCore (inArray : Bool) : CharP Json := do
+  ws
+  match ← peekChar? with
   | none => throwUnexpected
   | some ch =>
     if ch == '{' then jsonObjectCore inArray
@@ -105,10 +91,10 @@ private partial def jsonValueCore (inArray : Bool) : JParser Json := do
     else if ch == '-' || isDigitChar ch then jsonNumberCore
     else jsonLiteralCore
 
-private partial def jsonObjectCore (inArray : Bool) : JParser Json := do
+private partial def jsonObjectCore (inArray : Bool) : CharP Json := do
   discard <| char '{'
-  jsonWs
-  match ← peekChar with
+  ws
+  match ← peekChar? with
   | none => return Json.mkObj []
   | some '}' =>
     discard <| anyToken
@@ -119,8 +105,8 @@ private partial def jsonObjectCore (inArray : Bool) : JParser Json := do
   | some _ =>
     let mut pairs : Array (String × Json) := (#[]).markLinear
     repeat do
-      jsonWs
-      match ← peekChar with
+      ws
+      match ← peekChar? with
       | none => return Json.mkObj pairs.toList
       | some '}' =>
         discard <| anyToken
@@ -130,13 +116,13 @@ private partial def jsonObjectCore (inArray : Bool) : JParser Json := do
         else throwUnexpected (some ']')
       | some _ =>
         let key ← jsonStringCore
-        jsonWs
+        ws
         discard <| char ':'
-        jsonWs
+        ws
         let val ← jsonValueCore false
         pairs := pairs.push (key, val)
-        jsonWs
-        match ← peekChar with
+        ws
+        match ← peekChar? with
         | none => return Json.mkObj pairs.toList
         | some '}' =>
           discard <| anyToken
@@ -145,14 +131,14 @@ private partial def jsonObjectCore (inArray : Bool) : JParser Json := do
           if inArray then return Json.mkObj pairs.toList
           else throwUnexpected (some ']')
         | some ',' =>
-          let nextAfterComma ← lookAhead (anyToken *> jsonWs *> peekChar)
+          let nextAfterComma ← lookAhead (anyToken *> ws *> peekChar?)
           match nextAfterComma with
           | some nxt =>
             if inArray && (nxt == '{' || nxt == '[' || nxt == ']') then
               return Json.mkObj pairs.toList
             else
               discard <| anyToken
-              jsonWs
+              ws
               if nxt == '}' then
                 discard <| anyToken
                 return Json.mkObj pairs.toList
@@ -164,10 +150,10 @@ private partial def jsonObjectCore (inArray : Bool) : JParser Json := do
         | some other => throwUnexpected (some other)
     return Json.mkObj pairs.toList
 
-private partial def jsonArrayCore : JParser Json := do
+private partial def jsonArrayCore : CharP Json := do
   discard <| char '['
-  jsonWs
-  match ← peekChar with
+  ws
+  match ← peekChar? with
   | none => return Json.arr #[]
   | some ']' =>
     discard <| anyToken
@@ -175,8 +161,8 @@ private partial def jsonArrayCore : JParser Json := do
   | some _ =>
     let mut items : Array Json := (#[]).markLinear
     repeat do
-      jsonWs
-      match ← peekChar with
+      ws
+      match ← peekChar? with
       | none => return Json.arr items
       | some ']' =>
         discard <| anyToken
@@ -184,16 +170,16 @@ private partial def jsonArrayCore : JParser Json := do
       | some _ =>
         let item ← jsonValueCore true
         items := items.push item
-        jsonWs
-        match ← peekChar with
+        ws
+        match ← peekChar? with
         | none => return Json.arr items
         | some ']' =>
           discard <| anyToken
           return Json.arr items
         | some ',' =>
           discard <| anyToken
-          jsonWs
-          match ← peekChar with
+          ws
+          match ← peekChar? with
           | none => return Json.arr items
           | some ']' =>
             discard <| anyToken
@@ -208,21 +194,21 @@ def parseJsonSafe (raw : String) : Option Json :=
   | .ok j => some j
   | .error _ => none
 
-private def lenientTopParser (startsWithBrace : Bool) : JParser Json := do
+private def lenientTopParser (startsWithBrace : Bool) : CharP Json := do
   let firstVal ← jsonValueCore startsWithBrace
-  jsonWs
+  ws
   if ← atEof then
     return firstVal
   else
     let mut items : Array Json := (#[firstVal]).markLinear
-    while (← peekChar) == some ',' do
+    while (← peekChar?) == some ',' do
       discard <| anyToken
-      jsonWs
+      ws
       if ← atEof then
         return Json.arr items
       let v ← jsonValueCore true
       items := items.push v
-      jsonWs
+      ws
     endOfInput
     return Json.arr items
 
@@ -238,52 +224,18 @@ def parseJsonLenient (raw : String) : Option Json :=
       | .ok j => some j
       | .error _ => none
 
--- ============================================================
--- Balanced JSON span scanner via ParseIt
--- ============================================================
-
 structure JsonSpan where
   startByte : Nat
   stopByte : Nat
   text : String
   deriving Repr, BEq
 
-private def balancedBracketP : JParser Unit := do
-  let opener ← tokenFilter (fun c => c == '{' || c == '[' || c == '(')
-  let closer := match opener with
-    | '{' => '}'
-    | '[' => ']'
-    | _ => ')'
-  let mut depth : Nat := 1
-  let mut quote : Option Char := none
-  let mut escaped := false
-  while depth > 0 do
-    let ch ← anyToken
-    match quote with
-    | some q =>
-      if escaped then escaped := false
-      else if ch == '\\' then escaped := true
-      else if ch == q then quote := none
-    | none =>
-      if ch == '"' || ch == '\'' then
-        quote := some ch
-      else if ch == opener then
-        depth := depth + 1
-      else if ch == closer then
-        depth := depth - 1
-
-/-- Match a balanced `{...}`, `[...]`, or `(...)` starting at `slice` start, returning stop byte offset relative to `slice`'s underlying string. -/
-def matchBracketFromSlice (sl : String.Slice) : Option Nat :=
-  match Parser.parseSlice (withSpan balancedBracketP) sl with
-  | .ok (_, _, stopPos) => some stopPos.byteIdx
-  | .error _ => none
-
 def jsonBlockSpans (text : String) : List JsonSpan :=
   let sl := text.toSlice
-  let stepSpan : JParser (Option JsonSpan) := do
+  let stepSpan : CharP (Option JsonSpan) := do
     let c ← lookAhead anyToken
     if c == '{' || c == '[' then
-      match ← option? (withSpan (captureSlice balancedBracketP)) with
+      match ← option? (withSpan (captureSlice (balancedBracketP true))) with
       | some ((_, cap), st, en) =>
         return some { startByte := st.byteIdx, stopByte := en.byteIdx, text := cap.copy }
       | none =>
@@ -292,7 +244,7 @@ def jsonBlockSpans (text : String) : List JsonSpan :=
     else
       discard <| anyToken
       return none
-  let collect : JParser (Array JsonSpan) :=
+  let collect : CharP (Array JsonSpan) :=
     foldl (fun acc opt => match opt with | some sp => acc.push sp | none => acc) (#[]).markLinear stepSpan
   match Parser.parseSlice collect sl with
   | .ok arr => arr.toList
@@ -300,46 +252,5 @@ def jsonBlockSpans (text : String) : List JsonSpan :=
 
 def jsonBlocks (text : String) : List String :=
   (jsonBlockSpans text).map (·.text)
-
-def firstJson (text : String) : Option Json :=
-  (jsonBlockSpans text).findSome? (fun span => parseJsonSafe span.text)
-
-
-def matchBracketArr (arr : Array Char) (start : Nat) : Option Nat :=
-  if h0 : start < arr.size then
-    let opener := arr[start]
-    let closer? : Option Char :=
-      if opener == '{' then some '}'
-      else if opener == '[' then some ']'
-      else if opener == '(' then some ')'
-      else none
-    match closer? with
-    | none => none
-    | some closer =>
-      let rec go (i fuel depth : Nat) (quote : Option Char) (escaped : Bool) : Option Nat :=
-        match fuel with
-        | 0 => none
-        | fuel' + 1 =>
-          if hi : i < arr.size then
-            let ch := arr[i]
-            match quote with
-            | some q =>
-              if escaped then go (i + 1) fuel' depth (some q) false
-              else if ch == '\\' then go (i + 1) fuel' depth (some q) true
-              else if ch == q then go (i + 1) fuel' depth none false
-              else go (i + 1) fuel' depth (some q) false
-            | none =>
-              if ch == '"' || ch == '\'' then
-                go (i + 1) fuel' depth (some ch) false
-              else if ch == opener then
-                go (i + 1) fuel' (depth + 1) none false
-              else if ch == closer then
-                let depth' := depth - 1
-                if depth' == 0 then some i
-                else go (i + 1) fuel' depth' none false
-              else go (i + 1) fuel' depth none false
-          else none
-      go start (arr.size - start + 1) 0 none false
-  else none
 
 end LeanServerParserModel

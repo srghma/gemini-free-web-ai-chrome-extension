@@ -187,14 +187,6 @@ def joinWith (sep : String) : List String → String
   | [x] => x
   | x :: xs => x ++ sep ++ joinWith sep xs
 
-def sliceChars (arr : Array Char) (start stop : Nat) : String :=
-  let hi := Nat.min stop arr.size
-  let lo := Nat.min start hi
-  let rec collect (i : Nat) (acc : List Char) : List Char :=
-    if i < hi then collect (i + 1) (arr[i]! :: acc)
-    else acc.reverse
-  String.ofList (collect lo [])
-
 theorem length_dropWhile_le {α : Type} (p : α → Bool) :
     ∀ (xs : List α), (xs.dropWhile p).length ≤ xs.length
   | [] => Nat.le_refl 0

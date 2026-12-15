@@ -2,6 +2,8 @@ import ParseIt
 import Lean.Data.Json
 import LeanServerParserModel.Types
 import LeanServerParserModel.Lexer.Types
+import LeanServerParserModel.Lexer.Attrs
+import LeanServerParserModel.KnownCodeLanguages.LexSpec
 import LeanServerParserModel.StringUtils
 import LeanServerParserModel.LangDetect
 import LeanServerParserModel.MdExtractor
@@ -37,14 +39,7 @@ def resolveExecLang (raw : String) (default : ExecLang := .python) : ExecLang :=
 def resolveTimeout (raw : String) : ValidMinutesDuration :=
   (ValidMinutesDuration.parse? raw).getD ValidMinutesDuration.default1h
 
-private def findAttr (attrs : List TagAttr) (keys : List String) : Option String :=
-  attrs.findSome? fun a =>
-    match a.key? with
-    | some k => if keys.contains k then some a.value else none
-    | none => none
 
-private def findBareAttr (attrs : List TagAttr) : Option String :=
-  attrs.findSome? fun a => if a.key?.isNone then some a.value else none
 
 private def stripEdgeNewlines (s : String) : String :=
   let s1 := if s.startsWith "\n" then (s.drop 1).toString else s
@@ -133,8 +128,8 @@ private def extractXmlPayloadFromBody (body : XmlBody) : Option String × String
 private def resolveXmlExecLang (attrs : List TagAttr) (innerLang? : Option String)
     (outerLang? : Option String) (code : String) : MaybeExecLang :=
   let explicit? := firstSomeOpt [
-    findAttr attrs ["language", "lang"],
-    findBareAttr attrs
+    findTagAttr attrs ["language", "lang"],
+    findBareTagAttr attrs
   ]
   match explicit? with
   | some l => resolveMaybeExecLang l
@@ -165,7 +160,7 @@ private def processXmlExecute (st : FoldState) (attrs : List TagAttr) (body : Xm
     | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
     | some codeNes =>
       let execLang := match langResolved with | .inl el => el | .inr _ => detectExecLang codeTrimmed
-      let timeout := match findAttr attrs ["timeout"] with
+      let timeout := match findTagAttr attrs ["timeout"] with
         | some t => resolveTimeout t
         | none => ValidMinutesDuration.default1h
       pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
@@ -259,7 +254,7 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
     | .codeBlock attrs =>
       let (_, codeRaw) := extractXmlPayloadFromBody body
       let codeTrimmed := trimStr codeRaw
-      let explicitLang := firstSomeOpt [findAttr attrs ["language", "lang"], findBareAttr attrs]
+      let explicitLang := firstSomeOpt [findTagAttr attrs ["language", "lang"], findBareTagAttr attrs]
       let langResolved := match explicitLang with
         | some l => resolveMaybeExecLang l
         | none => .inl (detectExecLang codeTrimmed)
@@ -270,7 +265,7 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
         match nes? codeTrimmed with
         | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
         | some codeNes =>
-          let pathOpt := findAttr attrs ["path", "file", "filename"]
+          let pathOpt := findTagAttr attrs ["path", "file", "filename"]
           match pathOpt.bind ValidFilePath.fromString? with
           | some vp => pushSeg { st with pending := .none } (.ok (.command (.write vp codeNes langResolved)))
           | none =>
