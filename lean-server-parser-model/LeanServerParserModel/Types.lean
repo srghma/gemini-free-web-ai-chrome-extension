@@ -81,6 +81,7 @@ inductive Segment where
   | code
       (language : MaybeExecLang)
       (code : NonEmptyString)
+      -- the .code are ``` blocks which usually would be in .markdown, but didnt have e.g. EXECUTE before them
       (detectedPath : Option ValidFilePath := none)
   | command (cmd : Command)
   | toolCalls (commands : NonEmptyList (Sum ToolCommand UnsupportedToolCommand))
@@ -99,14 +100,5 @@ inductive ErroredSegment where
 
 /-- Top-level parse result: `[]` denotes empty input; each entry is valid or errored. -/
 abbrev ParseResult := List (Except ErroredSegment Segment)
-
---- TODO: why this is here? seems like something for internal logic? move?
-/-- Derived file block projection for markdown/write extraction. -/
-structure FileBlock where
-  index : Nat
-  path : ValidFilePath
-  content : NonEmptyString
-  language : MaybeExecLang
-  deriving Repr, BEq
 
 end LeanServerParserModel

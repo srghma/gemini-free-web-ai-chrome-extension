@@ -187,8 +187,8 @@ def toolCallToEntry (call : ExtractedToolCall) : Sum ToolCommand UnsupportedTool
                 | none => mkErr (argPath base (nes "content")) rawName .emptyCode
                 | some contentNes =>
                   let lang := match pickAnyStrKey args ["language", "lang"] with
-                    | some (_, l) => CodeLanguage.ofString l
-                    | none => .text
+                    | some (_, l) => MaybeExecLang.ofString l
+                    | none => .inr "text"
                   .inl (.core (.write vp contentNes lang))
           -- 3. Core delete
           else if deleteTools.contains name then

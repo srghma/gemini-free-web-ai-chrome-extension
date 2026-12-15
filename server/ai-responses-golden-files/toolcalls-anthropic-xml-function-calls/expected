@@ -1,12 +1,5 @@
 - markdown
   | Let me check:
-- markdown
-  | <function_calls>
-- markdown
-  |   <invoke name="bash">
-- markdown
-  |     <parameter name="command">ls -la</parameter>
-- markdown
-  |   </invoke>
-- markdown
-  | </function_calls>
+- tool_calls
+  * execute(bash)
+    | ls -la

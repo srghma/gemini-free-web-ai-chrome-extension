@@ -1,12 +1,7 @@
-import NonEmpty.String.Basic
-import LeanServerParserModel.Types
-import LeanServerParserModel.TypesToString
-import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
 
 namespace LeanServerParserModel
 
-open NonEmpty.String
 
 private def isCleanTrimChar (c : Char) : Bool :=
   isWsChar c || c == '`' || c == '*' || c == ':' || c == '#'
@@ -171,43 +166,5 @@ def extractPathFromLines (lines : List String) : Option String :=
     | some found => some found
     | none => acc
   ) none
-
-def parseMarkdownFilesFromTokens (tokens : List ResponseToken) : List FileBlock :=
-  let (filesRev, _) := tokens.foldl (fun (acc : List FileBlock × Option String) tok =>
-    let (files, pendingPath) := acc
-    match tok with
-    | .proseLine text =>
-      match matchProsePath (trimStr text) with
-      | some found => (files, some found)
-      | none => (files, pendingPath)
-    | .directive dir _ =>
-      match dir with
-      | .ignorePrev =>
-        let files' := if !files.isEmpty && pendingPath.isNone then files.drop 1 else files
-        (files', none)
-      | .write p =>
-        let valid :=
-          if isLooksLikePath p || p.contains '/' || p.contains '.' then some p else none
-        (files, valid)
-      | _ => (files, pendingPath)
-    | .codeBlock _ src lang code closed _ _ =>
-      if src == .fenced && closed then
-        let files' :=
-          match pendingPath >>= ValidFilePath.fromString?, NonEmptyString.fromString? code with
-          | some vp, some contentNes =>
-            { index := files.length, path := vp, content := contentNes, language := CodeLanguage.ofString lang } :: files
-          | _, _ => files
-        (files', none)
-      else (files, pendingPath)
-    | .xmlCommand _ kind lang code _ path closed _ =>
-      if kind == .write && closed then
-        match ValidFilePath.fromString? path, NonEmptyString.fromString? code with
-        | some vp, some contentNes =>
-          let fb : FileBlock := { index := files.length, path := vp, content := contentNes, language := CodeLanguage.ofString lang }
-          (fb :: files, none)
-        | _, _ => (files, pendingPath)
-      else (files, pendingPath)
-  ) ([], none)
-  filesRev.reverse
 
 end LeanServerParserModel

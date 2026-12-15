@@ -1,8 +1,4 @@
 - execute(python)
   | print(1)
-- markdown
-  | ```bash
-- markdown
+- execute(bash)
   | echo after
-- markdown
-  | ```

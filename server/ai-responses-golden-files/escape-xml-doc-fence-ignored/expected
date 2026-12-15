@@ -1,2 +1,8 @@
 - code(markdown)
   | <escape><EXECUTE python>print("hi")</EXECUTE></escape>
+- execute(python)
+  | print("hi")
+- execute(python)
+  | print("hi")
+- execute(python)
+  | print("hi")

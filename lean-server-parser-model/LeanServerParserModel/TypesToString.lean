@@ -26,38 +26,25 @@ def ExecLang.ofString? (raw : String) : Option ExecLang :=
   | "node" | "nodejs" => some .node
   | _ => none
 
-def CodeLanguage.toString : CodeLanguage → String
-  | .exec l => l.toString
-  | .json => "json"
-  | .markdown => "markdown"
-  | .xml => "xml"
-  | .html => "html"
-  | .text => "text"
-  | .toolCalls => "tool_calls"
-  | .unknown => "unknown"
-  | .other name => name.toString
 
-instance : ToString CodeLanguage where
-  toString := CodeLanguage.toString
+def MaybeExecLang.toString : MaybeExecLang → String
+  | .inl el => el.toString
+  | .inr str => if str.isEmpty then "unknown" else str
 
-def CodeLanguage.ofString (raw : String) : CodeLanguage :=
+instance : ToString MaybeExecLang where
+  toString := MaybeExecLang.toString
+
+def MaybeExecLang.ofString (raw : String) : MaybeExecLang :=
   let low := raw.trimAscii.toString.toLower
   match ExecLang.ofString? low with
-  | some el => .exec el
+  | some el => .inl el
   | none =>
     match low with
-    | "" => .unknown
-    | "json" => .json
-    | "md" | "markdown" => .markdown
-    | "xml" => .xml
-    | "html" => .html
-    | "text" | "txt" | "plaintext" => .text
-    | "tool_calls" | "toolcalls" => .toolCalls
-    | _ =>
-      match NonEmptyString.fromString? low with
-      | some nes => .other nes
-      | none => .unknown
-
+    | "" => .inr ""
+    | "md" | "markdown" => .inr "markdown"
+    | "txt" | "plaintext" | "text" => .inr "text"
+    | "tool_calls" | "toolcalls" => .inr "tool_calls"
+    | other => .inr other
 def JsonPath.toString (p : JsonPath) : String :=
   "$" ++ String.join (p.map fun
     | .key k => s!".{k.toString}"
@@ -92,7 +79,10 @@ private def formatCommand (bullet : String) (bodyPrefix : String) : Command → 
       let tStr := if timeout == ValidMinutesDuration.default1h then "" else s!", timeout={timeout}"
       s!"{bullet} execute({lang}{tStr})\n" ++ indentBlock bodyPrefix code.toString
   | .write path code lang =>
-      let lStr := match lang with | .text => "" | _ => s!", lang={lang}"
+      let lStr := match lang with
+        | .inr "" => ""
+        | .inr "text" => ""
+        | _ => s!", lang={lang}"
       s!"{bullet} write({repr path.path.toString}{lStr})\n" ++ indentBlock bodyPrefix code.toString
   | .cd path =>
       s!"{bullet} cd {repr path.path.toString}"

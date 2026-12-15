@@ -1,4 +1,4 @@
-- markdown
-  | some prose without close
+- execute(python)
+  | print("ok")
 - execute(bash)
   | echo ok

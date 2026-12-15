@@ -3,3 +3,15 @@
 print('still text')
 </EXECUTE>
 ```
+
+```py
+<EXECUTE>
+print('code')
+</EXECUTE>
+```
+
+```bash
+<EXECUTE>
+cd ~
+</EXECUTE>
+```

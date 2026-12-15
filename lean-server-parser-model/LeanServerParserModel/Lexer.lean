@@ -1,4 +1,5 @@
 import LeanServerParserModel.Types
+import LeanServerParserModel.TypesToString
 import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
 import LeanServerParserModel.LangDetect
@@ -100,10 +101,10 @@ private def normalizeFenceLang (raw : String) : String :=
   if norm == "text" || norm == "txt" then "" else norm
 
 private def isClosingFenceLine (trimmed : String) : Bool :=
-  if !trimmed.startsWith "```" then false
+  let ticks := trimmed.toList.takeWhile (· == '`')
+  if ticks.length < 3 then false
   else
-    let rest := String.ofList (trimmed.toList.drop 3)
-    rest.toList.all isWsChar
+    (trimmed.toList.drop ticks.length).all isWsChar
 
 private def extractXmlPayload (kind : XmlKind) (bodyLines : List String)
     (explicitLang : Option String := none) (outerFenceLang : String := "") : String × String :=

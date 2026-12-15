@@ -1,6 +1,6 @@
 - code(bun, path="src/hello.ts")
   | // src/hello.ts
   | export const a = 1;
-- code(python)
+- code(python, path="app/main.py")
   | # ==== FILE: app/main.py ====
   | print(1)

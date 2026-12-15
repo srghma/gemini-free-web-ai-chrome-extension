@@ -1,3 +1,15 @@
 ```md
 <escape><EXECUTE python>print("hi")</EXECUTE></escape>
 ```
+
+```python
+<escape><EXECUTE python>print("hi")</EXECUTE></escape>
+```
+
+```bash
+<escape><EXECUTE python>print("hi")</EXECUTE></escape>
+```
+
+```
+<escape><EXECUTE python>print("hi")</EXECUTE></escape>
+```

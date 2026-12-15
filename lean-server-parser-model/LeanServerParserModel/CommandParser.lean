@@ -27,23 +27,15 @@ abbrev TokP (α : Type) := Parser Error.Trivial TokIter ResponseToken α
 -- Language / timeout resolution helpers
 -- ============================================================
 
-def resolveCodeLanguage (raw : String) : CodeLanguage :=
-  let low := toLowerAscii (trimStr raw)
-  match ExecLang.ofString? low with
-  | some el => .exec el
-  | none =>
-    match low with
-    | "" => .unknown
-    | "json" => .json
-    | "md" | "markdown" => .markdown
-    | "xml" => .xml
-    | "html" => .html
-    | "text" | "txt" | "plaintext" => .text
-    | "tool_calls" | "toolcalls" => .toolCalls
-    | _ =>
-      match NonEmptyString.fromString? low with
-      | some nes => .other nes
-      | none => .unknown
+def resolveMaybeExecLang (raw : String) : MaybeExecLang :=
+  MaybeExecLang.ofString raw
+
+private def resolveMaybeExecLangForCode (raw code : String) : MaybeExecLang :=
+  match resolveMaybeExecLang raw with
+  | .inr "" =>
+    if (trimStr code).isEmpty then .inr ""
+    else .inl (detectExecLang code)
+  | other => other
 
 def resolveExecLang (raw : String) (default : ExecLang := .python) : ExecLang :=
   let low := toLowerAscii (trimStr raw)
@@ -143,10 +135,7 @@ private def processToken (st : FoldState) (tok : ResponseToken) : FoldState :=
 
   | .codeBlock _id source lang code closed _raw detectedPath =>
     let st := flushProse st
-    let langResolved : CodeLanguage :=
-      match resolveCodeLanguage lang with
-      | .unknown => if (trimStr code).isEmpty then .unknown else .exec (detectExecLang code)
-      | other => other
+    let langResolved := resolveMaybeExecLangForCode lang code
     if !closed then
       let err : ErroredSegment := match source with
         | .codeBlockTag => .unterminatedCodeBlock langResolved code
@@ -171,17 +160,20 @@ private def processToken (st : FoldState) (tok : ResponseToken) : FoldState :=
         | .toolCalls =>
           pushSeg st (mkToolCallsSegment codeTrimmed)
         | .codeBlockTag =>
-          match nes? codeTrimmed with
-          | none => pushSeg st (.error (.emptyCodeBlock langResolved))
-          | some codeNes =>
-            match detectedPath.bind ValidFilePath.fromString? with
-            | some vp =>
-              pushSeg st (.ok (.command (.write vp codeNes langResolved)))
-            | none =>
-              let execLang := resolveExecLang lang
-              pushSeg st (.ok (.command (.execute execLang codeNes ValidMinutesDuration.default1h)))
+          if langResolved == .inr "tool_calls" then
+            pushSeg st (mkToolCallsSegment codeTrimmed)
+          else
+            match nes? codeTrimmed with
+            | none => pushSeg st (.error (.emptyCodeBlock langResolved))
+            | some codeNes =>
+              match detectedPath.bind ValidFilePath.fromString? with
+              | some vp =>
+                pushSeg st (.ok (.command (.write vp codeNes langResolved)))
+              | none =>
+                let execLang := resolveExecLang lang
+                pushSeg st (.ok (.command (.execute execLang codeNes ValidMinutesDuration.default1h)))
         | .fenced =>
-          if langResolved == .toolCalls then
+          if langResolved == .inr "tool_calls" then
             pushSeg st (mkToolCallsSegment codeTrimmed)
           else
             match nes? codeTrimmed with
@@ -199,10 +191,7 @@ private def processToken (st : FoldState) (tok : ResponseToken) : FoldState :=
       pushSeg { st with pending := .none } (.error (.unterminatedXmlTag tagName code))
     else
       let codeTrimmed := trimStr code
-      let langResolved : CodeLanguage :=
-        match resolveCodeLanguage lang with
-        | .unknown => if codeTrimmed.isEmpty then .unknown else .exec (detectExecLang code)
-        | other => other
+      let langResolved := resolveMaybeExecLangForCode lang code
       match kind with
       | .execute =>
         match nes? codeTrimmed with
@@ -272,7 +261,7 @@ def toAutoExecCommands (result : ParseResult) : List Command :=
   else
     -- Check for single python code block with `import ailib`
     let codeBlocks := result.filterMap fun
-      | .ok (.code (.exec .python) code _) => some code
+      | .ok (.code (.inl .python) code _) => some code
       | _ => none
     match codeBlocks with
     | [code] =>
@@ -281,6 +270,13 @@ def toAutoExecCommands (result : ParseResult) : List Command :=
         [cmd]
       else []
     | _ => []
+
+structure FileBlock where
+  index : Nat
+  path : ValidFilePath
+  content : NonEmptyString
+  language : MaybeExecLang
+  deriving Repr, BEq
 
 def toFileBlocks (result : ParseResult) : List FileBlock :=
   let rec go (idx : Nat) (acc : List FileBlock) : List (Except ErroredSegment Segment) → List FileBlock
@@ -314,7 +310,7 @@ def parseCommandsFromTurn (turn : ExtractedTurn) : ParseResult :=
   else
     -- Append code blocks as segments
     let blockSegments : List (Except ErroredSegment Segment) := turn.codeBlocks.filterMap fun cb =>
-      let langResolved := resolveCodeLanguage cb.language
+      let langResolved := resolveMaybeExecLangForCode cb.language cb.code
       let codeTrimmed := trimStr cb.code
       match nes? codeTrimmed with
       | none => none

@@ -1,5 +1,5 @@
 <EXECUTE python>
-some prose without close
+print("ok")
 <EXECUTE bash>
 echo ok
 </EXECUTE>

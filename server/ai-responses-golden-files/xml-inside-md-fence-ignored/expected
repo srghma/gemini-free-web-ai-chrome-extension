@@ -2,3 +2,7 @@
   | <EXECUTE>
   | print('still text')
   | </EXECUTE>
+- execute(python)
+  | print('code')
+- execute(bash)
+  | cd ~

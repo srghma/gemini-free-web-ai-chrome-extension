@@ -1,12 +1,3 @@
-- markdown
-  | <antml:function_calls>
-- markdown
-  | <antml:invoke name="write_file">
-- markdown
-  | <antml:parameter name="path">x.txt</antml:parameter>
-- markdown
-  | <antml:parameter name="content">abc</antml:parameter>
-- markdown
-  | </antml:invoke>
-- markdown
-  | </antml:function_calls>
+- tool_calls
+  * write("x.txt")
+    | abc
