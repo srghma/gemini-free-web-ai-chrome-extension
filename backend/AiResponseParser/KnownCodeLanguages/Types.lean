@@ -1,4 +1,4 @@
-namespace LeanServerParserModel.KnownCodeLanguages
+namespace AiResponseParser.KnownCodeLanguages
 
 /-- Known programming / markup / data languages recognized on fenced blocks. -/
 inductive KnownCodeLang where
@@ -41,4 +41,4 @@ inductive KnownCodeLang where
   | text
   deriving Repr, BEq, DecidableEq, Inhabited
 
-end LeanServerParserModel.KnownCodeLanguages
+end AiResponseParser.KnownCodeLanguages

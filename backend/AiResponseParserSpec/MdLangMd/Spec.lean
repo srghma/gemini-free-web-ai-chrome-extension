@@ -1,10 +1,10 @@
 import Spec
-import LeanServerParserModelSpec.MdLangMd.Utils
+import AiResponseParserSpec.MdLangMd.Utils
 
 open Spec
-open LeanServerParserModel.KnownCodeLanguages
+open AiResponseParser.KnownCodeLanguages
 
-namespace LeanServerParserModelSpec.MdLangMd
+namespace AiResponseParserSpec.MdLangMd
 
 def testedRoundtripLangs : List KnownCodeLang := [
   .lean, .python, .bash, .rust, .typescript, .javascript,
@@ -16,4 +16,4 @@ def mdLangMdSpec : Spec :=
     for lang in testedRoundtripLangs do
       it lang.toFenceTag (verifyKnownLangRoundtrip lang)
 
-end LeanServerParserModelSpec.MdLangMd
+end AiResponseParserSpec.MdLangMd

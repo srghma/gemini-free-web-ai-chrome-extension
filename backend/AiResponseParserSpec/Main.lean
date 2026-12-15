@@ -1,11 +1,11 @@
 import Spec
-import LeanServerParserModelSpec.Golden.Utils
-import LeanServerParserModelSpec.Golden.Spec
-import LeanServerParserModelSpec.MdLangMd.Spec
+import AiResponseParserSpec.Golden.Utils
+import AiResponseParserSpec.Golden.Spec
+import AiResponseParserSpec.MdLangMd.Spec
 
 open Spec
-open LeanServerParserModelSpec.Golden
-open LeanServerParserModelSpec.MdLangMd
+open AiResponseParserSpec.Golden
+open AiResponseParserSpec.MdLangMd
 
 def runTestMain (args : List String) : IO UInt32 := do
   if args.contains "--regen" then

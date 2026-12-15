@@ -1,17 +1,17 @@
 import ParseIt
-import LeanServerParserModel.ParseItExtra
-import LeanServerParserModel.Lexer.Types
-import LeanServerParserModel.KnownCodeLanguages.Types
-import LeanServerParserModel.KnownCodeLanguages.FromToFence
-import LeanServerParserModel.StringUtils
+import AiResponseParser.ParseItExtra
+import AiResponseParser.Lexer.Types
+import AiResponseParser.KnownCodeLanguages.Types
+import AiResponseParser.KnownCodeLanguages.FromToFence
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel.Lexer
+namespace AiResponseParser.Lexer
 
 open ParseIt
 open ParseIt.Char
-open LeanServerParserModel
-open LeanServerParserModel.ParseItExtra
-open LeanServerParserModel.KnownCodeLanguages
+open AiResponseParser
+open AiResponseParser.ParseItExtra
+open AiResponseParser.KnownCodeLanguages
 
 def parseTagAttrsStr (raw : String) : List TagAttr :=
   (splitWs (trimStr raw)).map fun tok =>
@@ -51,4 +51,4 @@ def pTagAttrsUntilGt : CharP (List TagAttr) := do
   discard <| char '>'
   return parseTagAttrsStr raw
 
-end LeanServerParserModel.Lexer
+end AiResponseParser.Lexer

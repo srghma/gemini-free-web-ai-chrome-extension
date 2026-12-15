@@ -1,11 +1,11 @@
 import Lean.Data.Json
 import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
-import LeanServerParserModel.ValidMinutesDuration
-import LeanServerParserModel.ValidFilePath
-import LeanServerParserModel.AilibCommand
+import AiResponseParser.ValidMinutesDuration
+import AiResponseParser.ValidFilePath
+import AiResponseParser.AilibCommand
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open NonEmpty.String
 open NonEmpty.ListCorrectByConstruction
@@ -102,4 +102,4 @@ inductive ErroredSegment where
 /-- Top-level parse result: `[]` denotes empty input; each entry is valid or errored. -/
 abbrev ParseResult := List (Except ErroredSegment Segment)
 
-end LeanServerParserModel
+end AiResponseParser

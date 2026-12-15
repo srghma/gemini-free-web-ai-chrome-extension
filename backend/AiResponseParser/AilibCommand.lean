@@ -1,7 +1,7 @@
 import NonEmpty.String.Basic
-import LeanServerParserModel.ValidFilePath
+import AiResponseParser.ValidFilePath
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open NonEmpty.String
 
@@ -48,4 +48,4 @@ inductive AilibCommand where
   | groqAgent (task : NonEmptyString) (model : Option NonEmptyString := none) (cwd : Option ValidFilePath := none) (maxSteps : Nat := 20) (commandTimeoutSec : Nat := 300)
   deriving Repr, BEq
 
-end LeanServerParserModel
+end AiResponseParser

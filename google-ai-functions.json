@@ -1,89 +1,91 @@
 [
   {
-    "name": "bash",
-    "description": "Run a bash command in pwd and return stdout/stderr.",
     "parameters": {
       "type": "OBJECT",
+      "required": [
+        "command"
+      ],
       "properties": {
+        "timeout": {
+          "type": "STRING",
+          "description": "Optional timeout, e.g. '5m' or '1h'"
+        },
         "command": {
           "type": "STRING",
           "description": "Shell command to execute"
-        },
+        }
+      }
+    },
+    "name": "bash",
+    "description": "Run a bash command in pwd and return stdout/stderr."
+  },
+  {
+    "parameters": {
+      "type": "OBJECT",
+      "required": [
+        "code"
+      ],
+      "properties": {
         "timeout": {
           "type": "STRING",
           "description": "Optional timeout, e.g. '5m' or '1h'"
-        }
-      },
-      "required": [
-        "command"
-      ]
-    }
-  },
-  {
-    "name": "python",
-    "description": "Run Python code in pwd (os, sys, pathlib.Path, and ailib are pre-imported) and return stdout/stderr.",
-    "parameters": {
-      "type": "OBJECT",
-      "properties": {
+        },
         "code": {
           "type": "STRING",
           "description": "Python script to execute"
-        },
+        }
+      }
+    },
+    "name": "python",
+    "description": "Run Python code in pwd (os, sys, pathlib.Path, and ailib are pre-imported) and return stdout/stderr."
+  },
+  {
+    "parameters": {
+      "type": "OBJECT",
+      "required": [
+        "code"
+      ],
+      "properties": {
         "timeout": {
           "type": "STRING",
           "description": "Optional timeout, e.g. '5m' or '1h'"
-        }
-      },
-      "required": [
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "node",
-    "description": "Run JavaScript code with Node.js in pwd and return stdout/stderr.",
-    "parameters": {
-      "type": "OBJECT",
-      "properties": {
+        },
         "code": {
           "type": "STRING",
           "description": "JavaScript code to execute"
-        },
+        }
+      }
+    },
+    "name": "node",
+    "description": "Run JavaScript code with Node.js in pwd and return stdout/stderr."
+  },
+  {
+    "parameters": {
+      "type": "OBJECT",
+      "required": [
+        "code"
+      ],
+      "properties": {
         "timeout": {
           "type": "STRING",
           "description": "Optional timeout, e.g. '5m' or '1h'"
-        }
-      },
-      "required": [
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "bun",
-    "description": "Run TypeScript or JavaScript code with Bun in pwd and return stdout/stderr.",
-    "parameters": {
-      "type": "OBJECT",
-      "properties": {
+        },
         "code": {
           "type": "STRING",
           "description": "TypeScript/JavaScript code to execute"
-        },
-        "timeout": {
-          "type": "STRING",
-          "description": "Optional timeout, e.g. '5m' or '1h'"
         }
-      },
-      "required": [
-        "code"
-      ]
-    }
+      }
+    },
+    "name": "bun",
+    "description": "Run TypeScript or JavaScript code with Bun in pwd and return stdout/stderr."
   },
   {
-    "name": "write_file",
-    "description": "Create or overwrite a file at path (relative to pwd or absolute).",
     "parameters": {
       "type": "OBJECT",
+      "required": [
+        "path",
+        "content"
+      ],
       "properties": {
         "path": {
           "type": "STRING",
@@ -93,19 +95,24 @@
           "type": "STRING",
           "description": "Full file content to write"
         }
-      },
-      "required": [
-        "path",
-        "content"
-      ]
-    }
+      }
+    },
+    "name": "write_file",
+    "description": "Create or overwrite a file at path (relative to pwd or absolute)."
   },
   {
-    "name": "edit_file",
-    "description": "Replace an exact substring in an existing file.",
     "parameters": {
       "type": "OBJECT",
+      "required": [
+        "path",
+        "old_string",
+        "new_string"
+      ],
       "properties": {
+        "replace_all": {
+          "type": "BOOLEAN",
+          "description": "Replace all occurrences instead of requiring a unique match"
+        },
         "path": {
           "type": "STRING",
           "description": "Target file path"
@@ -117,24 +124,18 @@
         "new_string": {
           "type": "STRING",
           "description": "Replacement text"
-        },
-        "replace_all": {
-          "type": "BOOLEAN",
-          "description": "Replace all occurrences instead of requiring a unique match"
         }
-      },
-      "required": [
-        "path",
-        "old_string",
-        "new_string"
-      ]
-    }
+      }
+    },
+    "name": "edit_file",
+    "description": "Replace an exact substring in an existing file."
   },
   {
-    "name": "read_file",
-    "description": "Read file contents (optionally sliced by 1-indexed line offset and limit).",
     "parameters": {
       "type": "OBJECT",
+      "required": [
+        "path"
+      ],
       "properties": {
         "path": {
           "type": "STRING",
@@ -148,46 +149,47 @@
           "type": "INTEGER",
           "description": "Maximum number of lines to read"
         }
-      },
-      "required": [
-        "path"
-      ]
-    }
+      }
+    },
+    "name": "read_file",
+    "description": "Read file contents (optionally sliced by 1-indexed line offset and limit)."
   },
   {
-    "name": "delete_file",
-    "description": "Delete a file at path.",
     "parameters": {
       "type": "OBJECT",
+      "required": [
+        "path"
+      ],
       "properties": {
         "path": {
           "type": "STRING",
           "description": "File path to delete"
         }
-      },
-      "required": [
-        "path"
-      ]
-    }
+      }
+    },
+    "name": "delete_file",
+    "description": "Delete a file at path."
   },
   {
-    "name": "list_dir",
-    "description": "List entries in a directory (defaults to pwd).",
     "parameters": {
       "type": "OBJECT",
+      "required": [],
       "properties": {
         "path": {
           "type": "STRING",
           "description": "Directory path (defaults to '.')"
         }
       }
-    }
+    },
+    "name": "list_dir",
+    "description": "List entries in a directory (defaults to pwd)."
   },
   {
-    "name": "grep",
-    "description": "Search files for a regex pattern using rg.",
     "parameters": {
       "type": "OBJECT",
+      "required": [
+        "pattern"
+      ],
       "properties": {
         "pattern": {
           "type": "STRING",
@@ -197,17 +199,17 @@
           "type": "STRING",
           "description": "File or directory to search (defaults to '.')"
         }
-      },
-      "required": [
-        "pattern"
-      ]
-    }
+      }
+    },
+    "name": "grep",
+    "description": "Search files for a regex pattern using rg."
   },
   {
-    "name": "glob",
-    "description": "Find files matching a glob pattern.",
     "parameters": {
       "type": "OBJECT",
+      "required": [
+        "pattern"
+      ],
       "properties": {
         "pattern": {
           "type": "STRING",
@@ -217,26 +219,25 @@
           "type": "STRING",
           "description": "Root directory (defaults to '.')"
         }
-      },
-      "required": [
-        "pattern"
-      ]
-    }
+      }
+    },
+    "name": "glob",
+    "description": "Find files matching a glob pattern."
   },
   {
-    "name": "cd",
-    "description": "Change the persistent working directory for subsequent commands.",
     "parameters": {
       "type": "OBJECT",
+      "required": [
+        "path"
+      ],
       "properties": {
         "path": {
           "type": "STRING",
           "description": "Directory path"
         }
-      },
-      "required": [
-        "path"
-      ]
-    }
+      }
+    },
+    "name": "cd",
+    "description": "Change the persistent working directory for subsequent commands."
   }
 ]

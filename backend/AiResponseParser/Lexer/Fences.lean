@@ -1,17 +1,17 @@
 import ParseIt
-import LeanServerParserModel.ParseItExtra
-import LeanServerParserModel.Lexer.Types
-import LeanServerParserModel.Lexer.Attrs
-import LeanServerParserModel.KnownCodeLanguages.LexSpec
-import LeanServerParserModel.MultilineCodeBlocks
+import AiResponseParser.ParseItExtra
+import AiResponseParser.Lexer.Types
+import AiResponseParser.Lexer.Attrs
+import AiResponseParser.KnownCodeLanguages.LexSpec
+import AiResponseParser.MultilineCodeBlocks
 
-namespace LeanServerParserModel.Lexer
+namespace AiResponseParser.Lexer
 
 open ParseIt
 open ParseIt.Char
-open LeanServerParserModel
-open LeanServerParserModel.ParseItExtra
-open LeanServerParserModel.KnownCodeLanguages
+open AiResponseParser
+open AiResponseParser.ParseItExtra
+open AiResponseParser.KnownCodeLanguages
 
 def pBacktickRun3 : CharP Nat := do
   discard <| string "```"
@@ -59,4 +59,4 @@ def pFenceTok : CharP ResponseToken := do
   let ((info, body, closed), raw, st, en) ← withSpanCap pFenceCore
   return .fence info body closed raw { startByte := st, stopByte := en }
 
-end LeanServerParserModel.Lexer
+end AiResponseParser.Lexer

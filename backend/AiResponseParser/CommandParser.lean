@@ -1,28 +1,28 @@
 import ParseIt
 import Lean.Data.Json
-import LeanServerParserModel.Types
-import LeanServerParserModel.Lexer.Types
-import LeanServerParserModel.Lexer.Attrs
-import LeanServerParserModel.KnownCodeLanguages.LexSpec
-import LeanServerParserModel.StringUtils
-import LeanServerParserModel.LangDetect
-import LeanServerParserModel.MdExtractor
-import LeanServerParserModel.MultilineCodeBlocks
-import LeanServerParserModel.JsonToolProviders
-import LeanServerParserModel.ToolCallMapper
-import LeanServerParserModel.Lexer
-import LeanServerParserModel.TypesToString
+import AiResponseParser.Types
+import AiResponseParser.Lexer.Types
+import AiResponseParser.Lexer.Attrs
+import AiResponseParser.KnownCodeLanguages.LexSpec
+import AiResponseParser.StringUtils
+import AiResponseParser.LangDetect
+import AiResponseParser.MdExtractor
+import AiResponseParser.MultilineCodeBlocks
+import AiResponseParser.JsonToolProviders
+import AiResponseParser.ToolCallMapper
+import AiResponseParser.Lexer
+import AiResponseParser.TypesToString
 import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open Lean
 open ParseIt
 open NonEmpty.String
 open NonEmpty.ListCorrectByConstruction
-open LeanServerParserModel.Lexer
-open LeanServerParserModel.KnownCodeLanguages
+open AiResponseParser.Lexer
+open AiResponseParser.KnownCodeLanguages
 
 -- ============================================================
 -- Language / timeout / attribute helpers
@@ -362,4 +362,4 @@ def parseResponse (input : String) : ParseResult :=
   |> promoteSingleAilibPython
   |> resolveUntaggedCodeLangs
 
-end LeanServerParserModel
+end AiResponseParser

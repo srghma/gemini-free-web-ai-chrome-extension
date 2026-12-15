@@ -1,11 +1,11 @@
 import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
-import LeanServerParserModel.ValidMinutesDuration
-import LeanServerParserModel.ValidFilePath
-import LeanServerParserModel.Types
-import LeanServerParserModel.StringUtils
+import AiResponseParser.ValidMinutesDuration
+import AiResponseParser.ValidFilePath
+import AiResponseParser.Types
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open NonEmpty.String
 open NonEmpty.ListCorrectByConstruction
@@ -208,4 +208,4 @@ def formatParseResult (res : ParseResult) : String :=
       | .ok seg => formatSegment seg
       | .error err => formatErroredSegment err
 
-end LeanServerParserModel
+end AiResponseParser

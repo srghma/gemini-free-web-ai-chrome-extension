@@ -1,7 +1,7 @@
 import ParseIt
-import LeanServerParserModel.StringUtils
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel.ParseItExtra
+namespace AiResponseParser.ParseItExtra
 
 open ParseIt
 open ParseIt.Char
@@ -104,4 +104,4 @@ def balancedJsonTextP : CharP String := do
   let (_, sl) ← captureSlice (balancedBracketP false)
   return sl.copy
 
-end LeanServerParserModel.ParseItExtra
+end AiResponseParser.ParseItExtra

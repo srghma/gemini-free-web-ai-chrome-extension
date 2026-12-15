@@ -19,7 +19,7 @@ all: ext-lint ext-test ext-build srv-check srv-lint srv-test srv-build
 fmt: ext-fmt srv-fmt
 # Regenerate google-ai-functions.json from shared/toolCallSchemas.ts
 gen-functions:
-    ./gen-google-ai-functions.ts
+    cd backend && lake exe generate-google-ai-functions ../google-ai-functions.json
 
 # Convenience aliases
 check: srv-check

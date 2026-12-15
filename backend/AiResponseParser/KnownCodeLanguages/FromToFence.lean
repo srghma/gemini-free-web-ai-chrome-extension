@@ -1,9 +1,9 @@
-import LeanServerParserModel.KnownCodeLanguages.Types
-import LeanServerParserModel.StringUtils
+import AiResponseParser.KnownCodeLanguages.Types
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel.KnownCodeLanguages
+namespace AiResponseParser.KnownCodeLanguages
 
-open LeanServerParserModel
+open AiResponseParser
 
 def KnownCodeLang.fromFenceTag? (raw : String) : Option KnownCodeLang :=
   match toLowerAscii (trimStr raw) with
@@ -85,4 +85,4 @@ def KnownCodeLang.toFenceTag : KnownCodeLang → String
   | .css => "css"
   | .text => "text"
 
-end LeanServerParserModel.KnownCodeLanguages
+end AiResponseParser.KnownCodeLanguages

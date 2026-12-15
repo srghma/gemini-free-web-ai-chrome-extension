@@ -1,12 +1,12 @@
 import Lean.Data.Json
 import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
-import LeanServerParserModel.Types
-import LeanServerParserModel.TypesToString
-import LeanServerParserModel.StringUtils
-import LeanServerParserModel.JsonToolProviders
+import AiResponseParser.Types
+import AiResponseParser.TypesToString
+import AiResponseParser.StringUtils
+import AiResponseParser.JsonToolProviders
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open Lean
 open NonEmpty.String
@@ -468,4 +468,4 @@ def toolCallsToEntries (calls : List ExtractedToolCall) :
   | [] => none
   | x :: xs => some ⟨x, xs⟩
 
-end LeanServerParserModel
+end AiResponseParser

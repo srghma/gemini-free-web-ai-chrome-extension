@@ -1,17 +1,17 @@
 import ParseIt
-import LeanServerParserModel.ParseItExtra
-import LeanServerParserModel.Lexer.Types
-import LeanServerParserModel.Lexer.Attrs
-import LeanServerParserModel.Lexer.Fences
-import LeanServerParserModel.Lexer.Directives
-import LeanServerParserModel.StringUtils
+import AiResponseParser.ParseItExtra
+import AiResponseParser.Lexer.Types
+import AiResponseParser.Lexer.Attrs
+import AiResponseParser.Lexer.Fences
+import AiResponseParser.Lexer.Directives
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel.Lexer
+namespace AiResponseParser.Lexer
 
 open ParseIt
 open ParseIt.Char
-open LeanServerParserModel
-open LeanServerParserModel.ParseItExtra
+open AiResponseParser
+open AiResponseParser.ParseItExtra
 
 private def pXmlOpenHeader (tagName : String) : CharP String := do
   discard <| char '<'
@@ -96,4 +96,4 @@ def pEscapedBlockToks : CharP (List ResponseToken) := do
   discard <| stringCI "</escape>"
   return toks
 
-end LeanServerParserModel.Lexer
+end AiResponseParser.Lexer

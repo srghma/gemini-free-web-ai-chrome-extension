@@ -1,5 +1,5 @@
 -- TODO: remove?
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 def isSpaceOrTab (c : Char) : Bool :=
   c == ' ' || c == '\t'
@@ -196,4 +196,4 @@ theorem length_dropWhile_le {α : Type} (p : α → Bool) :
     · exact Nat.le_trans (length_dropWhile_le p xs) (Nat.le_succ _)
     · exact Nat.le_refl _
 
-end LeanServerParserModel
+end AiResponseParser

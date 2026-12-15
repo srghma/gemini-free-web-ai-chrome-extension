@@ -1,8 +1,8 @@
-import LeanServerParserModel.KnownCodeLanguages.Types
+import AiResponseParser.KnownCodeLanguages.Types
 
-namespace LeanServerParserModel.Lexer
+namespace AiResponseParser.Lexer
 
-open LeanServerParserModel.KnownCodeLanguages
+open AiResponseParser.KnownCodeLanguages
 
 /-- Byte offsets in the `\n`-normalized input string. -/
 structure Span where
@@ -97,4 +97,4 @@ inductive ResponseToken where
   | jsonCandidate (explicitHeader : Bool) (jsonText : String) (raw : String) (span : Span)
   deriving Repr, BEq, Inhabited
 
-end LeanServerParserModel.Lexer
+end AiResponseParser.Lexer

@@ -1,9 +1,9 @@
 import Lean.Data.Json
 import NonEmpty.String.Basic
-import LeanServerParserModel.Types
-import LeanServerParserModel.LenientJson
+import AiResponseParser.Types
+import AiResponseParser.LenientJson
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open Lean
 open NonEmpty.String
@@ -237,4 +237,4 @@ def coerceCalls (raw : String) : Option (List ExtractedToolCall) :=
     let candidates := trimmed :: (blocks.filter (· != trimmed))
     candidates.findSome? (fun cand => parseJsonLenient cand >>= callsFromData)
 
-end LeanServerParserModel
+end AiResponseParser

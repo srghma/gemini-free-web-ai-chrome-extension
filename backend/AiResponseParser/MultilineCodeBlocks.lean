@@ -1,16 +1,16 @@
 import ParseIt
-import LeanServerParserModel.ParseItExtra
-import LeanServerParserModel.KnownCodeLanguages.Types
-import LeanServerParserModel.KnownCodeLanguages.FromToFence
-import LeanServerParserModel.KnownCodeLanguages.LexSpec
-import LeanServerParserModel.StringUtils
+import AiResponseParser.ParseItExtra
+import AiResponseParser.KnownCodeLanguages.Types
+import AiResponseParser.KnownCodeLanguages.FromToFence
+import AiResponseParser.KnownCodeLanguages.LexSpec
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open ParseIt
 open ParseIt.Char
-open LeanServerParserModel.ParseItExtra
-open LeanServerParserModel.KnownCodeLanguages
+open AiResponseParser.ParseItExtra
+open AiResponseParser.KnownCodeLanguages
 
 private def skipLineComment : CharP Unit := do
   while true do
@@ -273,4 +273,4 @@ def wrapFenceForRoundtrip (lang : KnownCodeLang) (code : String) (tickCount : Na
   let ticks := String.ofList (List.replicate (max 3 tickCount) '`')
   s!"{ticks}{lang.toFenceTag}\n{code}\n{ticks}"
 
-end LeanServerParserModel
+end AiResponseParser

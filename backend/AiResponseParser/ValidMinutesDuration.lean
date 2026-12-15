@@ -1,4 +1,4 @@
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 /-- Duration in whole minutes, bounded to [1 minute, 1440 minutes (1 day)]. -/
 structure ValidMinutesDuration where
@@ -55,4 +55,4 @@ def ValidMinutesDuration.toString (d : ValidMinutesDuration) : String :=
 instance : ToString ValidMinutesDuration where
   toString := ValidMinutesDuration.toString
 
-end LeanServerParserModel
+end AiResponseParser

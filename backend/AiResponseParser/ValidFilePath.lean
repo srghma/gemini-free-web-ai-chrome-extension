@@ -1,4 +1,4 @@
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 /-- Validated non-empty file path without NUL or newline control characters. -/
 structure ValidFilePath where
@@ -18,4 +18,4 @@ def ValidFilePath.fromString? (s : String) : Option ValidFilePath :=
     else none
   else none
 
-end LeanServerParserModel
+end AiResponseParser

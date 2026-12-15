@@ -1,14 +1,14 @@
 import ParseIt
-import LeanServerParserModel.ParseItExtra
-import LeanServerParserModel.Lexer.Types
-import LeanServerParserModel.StringUtils
+import AiResponseParser.ParseItExtra
+import AiResponseParser.Lexer.Types
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel.Lexer
+namespace AiResponseParser.Lexer
 
 open ParseIt
 open ParseIt.Char
-open LeanServerParserModel
-open LeanServerParserModel.ParseItExtra
+open AiResponseParser
+open AiResponseParser.ParseItExtra
 
 private def isValidTimeoutToken (s : String) : Bool :=
   if s.isEmpty then false
@@ -113,4 +113,4 @@ def pSimpleXmlDirectiveTok : CharP ResponseToken := do
   ])
   return .directive dir raw { startByte := st, stopByte := en }
 
-end LeanServerParserModel.Lexer
+end AiResponseParser.Lexer

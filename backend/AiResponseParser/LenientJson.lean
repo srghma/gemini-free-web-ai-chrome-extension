@@ -1,13 +1,13 @@
 import Lean.Data.Json
 import ParseIt
-import LeanServerParserModel.ParseItExtra
+import AiResponseParser.ParseItExtra
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open Lean
 open ParseIt
 open ParseIt.Char
-open LeanServerParserModel.ParseItExtra
+open AiResponseParser.ParseItExtra
 
 private def isDigitChar (c : Char) : Bool :=
   '0' <= c && c <= '9'
@@ -253,4 +253,4 @@ def jsonBlockSpans (text : String) : List JsonSpan :=
 def jsonBlocks (text : String) : List String :=
   (jsonBlockSpans text).map (·.text)
 
-end LeanServerParserModel
+end AiResponseParser

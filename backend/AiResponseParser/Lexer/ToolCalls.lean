@@ -1,17 +1,17 @@
 import ParseIt
-import LeanServerParserModel.ParseItExtra
-import LeanServerParserModel.Lexer.Types
-import LeanServerParserModel.Lexer.Attrs
-import LeanServerParserModel.Lexer.Fences
-import LeanServerParserModel.LenientJson
-import LeanServerParserModel.StringUtils
+import AiResponseParser.ParseItExtra
+import AiResponseParser.Lexer.Types
+import AiResponseParser.Lexer.Attrs
+import AiResponseParser.Lexer.Fences
+import AiResponseParser.LenientJson
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel.Lexer
+namespace AiResponseParser.Lexer
 
 open ParseIt
 open ParseIt.Char
-open LeanServerParserModel
-open LeanServerParserModel.ParseItExtra
+open AiResponseParser
+open AiResponseParser.ParseItExtra
 
 private partial def pXmlParam (openPfx closeTag : String) : CharP XmlToolParam := do
   discard <| stringCI openPfx
@@ -238,4 +238,4 @@ def pBareJsonCandidateTok : CharP ResponseToken := do
   ]
   return .jsonCandidate false jsonStr raw { startByte := st, stopByte := en }
 
-end LeanServerParserModel.Lexer
+end AiResponseParser.Lexer

@@ -1,7 +1,7 @@
-import LeanServerParserModel.Types
-import LeanServerParserModel.StringUtils
+import AiResponseParser.Types
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 structure LangScore where
   python : Nat := 0
@@ -349,4 +349,4 @@ def detectExecLang (code : String) : ExecLang :=
     let total := lines.foldl scoreLine {}
     if total.bash > total.python then .bash else .python
 
-end LeanServerParserModel
+end AiResponseParser

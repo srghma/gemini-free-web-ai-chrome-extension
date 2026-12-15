@@ -1,9 +1,9 @@
-import LeanServerParserModel
+import AiResponseParser
 
-open LeanServerParserModel
-open LeanServerParserModel.KnownCodeLanguages
+open AiResponseParser
+open AiResponseParser.KnownCodeLanguages
 
-namespace LeanServerParserModelSpec.MdLangMd
+namespace AiResponseParserSpec.MdLangMd
 
 def lcgNext (seed : UInt64) : UInt64 :=
   seed * 6364136223846793005 + 1442695040888963407
@@ -58,4 +58,4 @@ def verifyKnownLangRoundtrip (lang : KnownCodeLang) (trials : Nat := 25) : IO Un
     | other =>
       throw <| IO.userError s!"expected single closed fence for {lang.toFenceTag} (seed {i}), got {repr other}"
 
-end LeanServerParserModelSpec.MdLangMd
+end AiResponseParserSpec.MdLangMd

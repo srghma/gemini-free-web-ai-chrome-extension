@@ -1,18 +1,18 @@
 import ParseIt
-import LeanServerParserModel.ParseItExtra
-import LeanServerParserModel.Lexer.Types
-import LeanServerParserModel.Lexer.Fences
-import LeanServerParserModel.Lexer.Directives
-import LeanServerParserModel.Lexer.XmlBlocks
-import LeanServerParserModel.Lexer.ToolCalls
-import LeanServerParserModel.StringUtils
+import AiResponseParser.ParseItExtra
+import AiResponseParser.Lexer.Types
+import AiResponseParser.Lexer.Fences
+import AiResponseParser.Lexer.Directives
+import AiResponseParser.Lexer.XmlBlocks
+import AiResponseParser.Lexer.ToolCalls
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 open ParseIt
 open ParseIt.Char
-open LeanServerParserModel.ParseItExtra
-open LeanServerParserModel.Lexer
+open AiResponseParser.ParseItExtra
+open AiResponseParser.Lexer
 
 private def tryStructuredAtChar (c : Char) (atLineStart : Bool) : CharP (Option (List ResponseToken)) :=
   if c == '<' then
@@ -107,4 +107,4 @@ def parseEmbeddedXmlCommand? (code : String) : Option ResponseToken :=
     | .ok tok => some tok
     | .error _ => none
 
-end LeanServerParserModel
+end AiResponseParser

@@ -1,6 +1,6 @@
-import LeanServerParserModel.StringUtils
+import AiResponseParser.StringUtils
 
-namespace LeanServerParserModel
+namespace AiResponseParser
 
 
 private def isCleanTrimChar (c : Char) : Bool :=
@@ -200,4 +200,4 @@ def extractPathFromLines (lines : List String) : Option String :=
     | none => acc
   ) none
 
-end LeanServerParserModel
+end AiResponseParser

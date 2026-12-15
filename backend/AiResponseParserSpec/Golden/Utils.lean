@@ -1,13 +1,13 @@
-import LeanServerParserModel
+import AiResponseParser
 
 open System IO
-open LeanServerParserModel
+open AiResponseParser
 
-namespace LeanServerParserModelSpec.Golden
+namespace AiResponseParserSpec.Golden
 
 def normalizeOutput (s : String) : String := trimStr s
 
-def goldenRoot : FilePath := "../server/ai-responses-golden-files"
+def goldenRoot : FilePath := "AiResponseParserSpec/Golden/golden"
 
 def enumerateGoldenDirs : IO (List (String × FilePath)) := do
   let entries ← goldenRoot.readDir
@@ -48,4 +48,4 @@ def verifyGolden (name : String) (dir : FilePath) : IO Unit := do
     let actPrev := (actual.take 200).toString
     throw <| IO.userError s!"{name}: output mismatch\n  expected: {expPrev}\n  actual:   {actPrev}"
 
-end LeanServerParserModelSpec.Golden
+end AiResponseParserSpec.Golden

@@ -1,16 +1,38 @@
-name = "lean-server-parser-model"
+name = "backend"
 version = "0.1.0"
-defaultTargets = ["lean-server-parser-model"]
+defaultTargets = ["AiResponseParser"]
 
 [[lean_lib]]
-name = "LeanServerParserModel"
+name = "AiResponseParser"
 
 [[lean_lib]]
-name = "LeanServerParserModelSpec"
+name = "AiResponseParserSpec"
+
+[[lean_lib]]
+name = "Server"
+
+[[lean_lib]]
+name = "ServerSpec"
 
 [[lean_exe]]
-name = "lean-server-parser-model"
-root = "LeanServerParserModelSpec.Main"
+name = "ai-response-parser-spec"
+root = "AiResponseParserSpec.Main"
+[[lean_exe]]
+name = "generate-google-ai-functions"
+root = "GenerateGoogleAiFunctions.Main"
+[[lean_exe]]
+name = "raw-execute"
+root = "RawExecute.Main"
+
+[[lean_exe]]
+name = "server"
+root = "Server.Main"
+
+[[lean_exe]]
+name = "server-spec"
+root = "ServerSpec.Spec"
+
+
 
 [[require]]
 name = "spec"

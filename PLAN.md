@@ -179,3 +179,34 @@ Also:
 1. add ability to stop commands that are running. if stopped - dont send response to ui (thought continue the queue), in ui under the code just what stdout was captured
 
 2. rn in web ui can see code that rn is executing (e.g. "Running PYTHON (1/1)") in "Execution Queue & Logs" - this should be split in ui
+
+3. add ability to configure max n of requests per minute to implement throttling (TODO: analyze default, which should be max per all supported ai's)
+
+## Completed
+1. **Fixed `backend/lakefile.toml` & `AiResponseParserSpec`**:
+   - Renamed `LeanServerParserModel` / `LeanServerParserModelSpec` to `AiResponseParser` / `AiResponseParserSpec` across `backend/`.
+   - Updated golden path in `backend/AiResponseParserSpec/Golden/Utils.lean` to `AiResponseParserSpec/Golden/golden`.
+   - `cd backend && lake exe ai-response-parser-spec` passes **116/116** tests.
+2. **Executable 1 — `generate-google-ai-functions`**:
+   - Implemented `backend/GenerateGoogleAiFunctions/Main.lean` and added `[[lean_exe]] name = "generate-google-ai-functions"` to `backend/lakefile.toml`.
+   - Updated `justfile` (`gen-functions`) and removed `backend/GenerateGoogleAiFunctions/gen-google-ai-functions.ts`.
+3. **Executable 2 — `raw-execute`**:
+   - Implemented `backend/RawExecute/Main.lean` using `AiResponseParser.parseResponse` (supports `--text`, `--dir`, `--dry-run`, `--quiet`, `--stop-on-error`, stdin, file input).
+   - Added `[[lean_exe]] name = "raw-execute"` to `backend/lakefile.toml`, built and smoke-tested.
+   - Removed `backend/RawExecute/ai-execute`.
+4. **Cleanup**:
+   - Removed replaced TS tests (`ai-execute-cli.test.ts`, `commandParser.test.ts`, `golden.test.ts`, `mdExtractor.test.ts`, `toolCalls.test.ts`); `shared-old/` was already gone.
+
+## Remaining Plan (for next chat)
+1. **Executable 3 — `backend/Server` (`[[lean_exe]] name = "server"`)**:
+   - Port `frontend/src/lib/server/*` to Lean 4 using `Std.Http` (or `Std.Internal.Http`) in `backend/Server/`.
+   - Enforce single-instance per machine via file-based PID lock.
+   - Implement task queue with concurrency rules:
+     - `readonly` tasks can run in parallel.
+     - `unknownOrKnownMutating` tasks run strictly sequentially (per queue/machine).
+     - Responses returned in request order; errors reported to AI; configurable whether a failed `unknownOrKnownMutating` task stops subsequent tasks.
+   - Add **stop/cancel** support for running commands: if stopped, do not send response to UI (continue queue), and keep captured stdout in UI under the code block.
+2. **Frontend & Extension**:
+   - Strip `frontend/src/lib/server/` and remaining server-side TS tests (`fsOps.test.ts`, `logger.test.ts`, `promptQueue.test.ts`, `runner.test.ts`, `settings.test.ts`, `state.test.ts`) once `backend/Server` is live.
+   - Update `frontend/` web UI to communicate with `backend/Server` via REST/WS.
+   - Split the currently running command indicator (e.g. `"Running PYTHON (1/1)"`) from `"Execution Queue & Logs"` in the web UI.

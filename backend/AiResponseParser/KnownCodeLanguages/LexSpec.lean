@@ -1,6 +1,6 @@
-import LeanServerParserModel.KnownCodeLanguages.Types
+import AiResponseParser.KnownCodeLanguages.Types
 
-namespace LeanServerParserModel.KnownCodeLanguages
+namespace AiResponseParser.KnownCodeLanguages
 
 /-- Lexing rules for constructs inside a fenced block that may legitimately contain ` ``` `. -/
 structure MultilineLexSpec where
@@ -106,4 +106,4 @@ def KnownCodeLang.lexSpec : KnownCodeLang → MultilineLexSpec
     { isDocFence := true }
   | .json | .yaml | .text => {}
 
-end LeanServerParserModel.KnownCodeLanguages
+end AiResponseParser.KnownCodeLanguages
