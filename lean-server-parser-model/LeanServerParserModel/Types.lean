@@ -93,6 +93,7 @@ inductive ErroredSegment where
   | unterminatedFence (fenceLang : MaybeExecLang) (partialCode : String)
   | unterminatedCodeBlock (language : MaybeExecLang) (partialCode : String)
   | unterminatedXmlTag (tag : NonEmptyString) (partialCode : String)
+  | unterminatedXmlTagOfExecuteCommand (language : MaybeExecLang) (partialCode : String)
   | emptyCodeBlock (language : MaybeExecLang)
   | emptyToolCalls
   | invalidCommand (reason : NonEmptyString) (raw : NonEmptyString)

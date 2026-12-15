@@ -1,2 +1,2 @@
-- markdown
-  | <invoke name="cd"><parameter name="path">/tmp</parameter></invoke>
+- tool_calls
+  * cd "/tmp"

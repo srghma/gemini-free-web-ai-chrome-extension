@@ -5,9 +5,12 @@ defaultTargets = ["lean-server-parser-model"]
 [[lean_lib]]
 name = "LeanServerParserModel"
 
+[[lean_lib]]
+name = "LeanServerParserModelSpec"
+
 [[lean_exe]]
 name = "lean-server-parser-model"
-root = "Test"
+root = "LeanServerParserModelSpec.Main"
 
 [[require]]
 name = "spec"

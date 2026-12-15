@@ -150,6 +150,39 @@ def matchListOrLabelPath (line : String) : Option String :=
   let s6 := stripBacktickWrapper s5
   if isLooksLikePath s6 then some s6 else none
 
+def detectCommentPath (code : String) : Option String :=
+  let firstLine :=
+    match splitLines (normalizeNewlines code) with
+    | l :: _ => trimStr l
+    | [] => ""
+  if firstLine.isEmpty then none
+  else
+    let stripped := match [
+      stripPrefix? firstLine "//",
+      stripPrefix? firstLine "#",
+      stripPrefix? firstLine "--",
+      stripPrefix? firstLine ";",
+      stripPrefix? firstLine "%"
+    ].findSome? id with
+    | some r => trimStr r
+    | none => firstLine
+    match matchFileBanner stripped with
+    | some b => some b
+    | none => match matchWriteDirective stripped with
+    | some w => some w
+    | none =>
+      if stripped == firstLine then none
+      else
+        let r2 := match stripPrefixCI? stripped "file:" with
+          | some after => trimLeftStr after
+          | none => stripped
+        let cand := trimStr r2
+        if !cand.isEmpty && !cand.toList.any isWsChar &&
+           (cand.contains '.' || cand.contains '/') &&
+           !(startsWithCI cand "http://" || startsWithCI cand "https://") then
+          some cand
+        else none
+
 private def matchProsePath (trimmed : String) : Option String :=
   if trimmed.isEmpty then none
   else match matchFileBanner trimmed with

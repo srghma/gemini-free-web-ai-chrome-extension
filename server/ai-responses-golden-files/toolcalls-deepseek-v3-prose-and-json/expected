@@ -1,0 +1,4 @@
+- markdown
+  | Checking files:
+- tool_calls
+  * ailib.show_lines("foo.ts", 1, 10, numbered=false)

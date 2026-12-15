@@ -1,0 +1,9 @@
+Let me run these:
+<｜tool_calls_begin｜><｜tool_call_begin｜>function<｜tool_sep｜>bash
+```json
+{"command": "ls -la"}
+```<｜tool_call_end｜><｜tool_call_begin｜>function<｜tool▁sep｜>write_file
+```json
+{"path": "a.txt", "content": "hi"}
+```<｜tool_call_end｜><｜tool_calls_end｜>
+Done.

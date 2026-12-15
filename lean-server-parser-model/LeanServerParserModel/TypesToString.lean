@@ -3,6 +3,7 @@ import NonEmpty.ListCorrectByConstruction.Basic
 import LeanServerParserModel.ValidMinutesDuration
 import LeanServerParserModel.ValidFilePath
 import LeanServerParserModel.Types
+import LeanServerParserModel.StringUtils
 
 namespace LeanServerParserModel
 
@@ -71,8 +72,10 @@ instance : ToString UnsupportedToolReason where
 private def indentBlock (prefixStr : String) (text : String) : String :=
   if text.isEmpty then ""
   else
+    let prefixTrimmed := trimRightStr prefixStr
     let lines := (text.replace "\r\n" "\n").splitOn "\n"
-    String.intercalate "\n" (lines.map (fun l => s!"{prefixStr}{l}"))
+    String.intercalate "\n" (lines.map (fun l =>
+      if l.isEmpty then prefixTrimmed else s!"{prefixStr}{l}"))
 
 private def formatCommand (bullet : String) (bodyPrefix : String) : Command → String
   | .execute lang code timeout =>
@@ -191,6 +194,9 @@ private def formatErroredSegment : ErroredSegment → String
       "! error(empty_tool_calls)"
   | .invalidCommand reason raw =>
       s!"! error(invalid_command({reason.toString}))\n" ++ indentBlock "  | " raw.toString
+  | .unterminatedXmlTagOfExecuteCommand lang body =>
+    let hdr := s!"! error(unterminated_xml_tag_of_execute_command({lang}))"
+    if body.isEmpty then hdr else hdr ++ "\n" ++ indentBlock "  | " body
 
 instance : ToString ErroredSegment where
   toString := formatErroredSegment

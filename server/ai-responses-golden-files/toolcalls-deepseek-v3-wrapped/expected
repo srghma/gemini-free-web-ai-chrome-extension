@@ -1,0 +1,9 @@
+- markdown
+  | Let me run these:
+- tool_calls
+  * execute(bash)
+    | ls -la
+  * write("a.txt")
+    | hi
+- markdown
+  | Done.

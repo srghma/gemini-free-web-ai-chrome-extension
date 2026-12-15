@@ -1,8 +1,11 @@
 import ParseIt
+import Lean.Data.Json
 import LeanServerParserModel.Types
-import LeanServerParserModel.LexerTypes
+import LeanServerParserModel.Lexer.Types
 import LeanServerParserModel.StringUtils
+import LeanServerParserModel.LangDetect
 import LeanServerParserModel.MdExtractor
+import LeanServerParserModel.MultilineCodeBlocks
 import LeanServerParserModel.JsonToolProviders
 import LeanServerParserModel.ToolCallMapper
 import LeanServerParserModel.Lexer
@@ -12,30 +15,19 @@ import NonEmpty.ListCorrectByConstruction.Basic
 
 namespace LeanServerParserModel
 
+open Lean
 open ParseIt
 open NonEmpty.String
 open NonEmpty.ListCorrectByConstruction
+open LeanServerParserModel.Lexer
+open LeanServerParserModel.KnownCodeLanguages
 
 -- ============================================================
--- ParseIt token parser setup
--- ============================================================
-
-abbrev TokIter := Std.Iterators.Types.ArrayIterator ResponseToken
-abbrev TokP (α : Type) := Parser Error.Trivial TokIter ResponseToken α
-
--- ============================================================
--- Language / timeout resolution helpers
+-- Language / timeout / attribute helpers
 -- ============================================================
 
 def resolveMaybeExecLang (raw : String) : MaybeExecLang :=
   MaybeExecLang.ofString raw
-
-private def resolveMaybeExecLangForCode (raw code : String) : MaybeExecLang :=
-  match resolveMaybeExecLang raw with
-  | .inr "" =>
-    if (trimStr code).isEmpty then .inr ""
-    else .inl (detectExecLang code)
-  | other => other
 
 def resolveExecLang (raw : String) (default : ExecLang := .python) : ExecLang :=
   let low := toLowerAscii (trimStr raw)
@@ -45,19 +37,56 @@ def resolveExecLang (raw : String) (default : ExecLang := .python) : ExecLang :=
 def resolveTimeout (raw : String) : ValidMinutesDuration :=
   (ValidMinutesDuration.parse? raw).getD ValidMinutesDuration.default1h
 
+private def findAttr (attrs : List TagAttr) (keys : List String) : Option String :=
+  attrs.findSome? fun a =>
+    match a.key? with
+    | some k => if keys.contains k then some a.value else none
+    | none => none
+
+private def findBareAttr (attrs : List TagAttr) : Option String :=
+  attrs.findSome? fun a => if a.key?.isNone then some a.value else none
+
+private def stripEdgeNewlines (s : String) : String :=
+  let s1 := if s.startsWith "\n" then (s.drop 1).toString else s
+  if s1.endsWith "\n" then (s1.dropEnd 1).toString else s1
+
+private def xmlInvokesToCalls (invokes : List XmlToolInvoke) : List ExtractedToolCall :=
+  invokes.mapIdx fun idx inv =>
+    let argsJson : Json :=
+      match inv.rawArgsJson? with
+      | some rawJson =>
+        match parseJsonLenient rawJson with
+        | some j => if isJsonObj j then j else Json.mkObj []
+        | none => Json.mkObj []
+      | none =>
+        let pairs := inv.params.map fun p =>
+          let rawVal := stripEdgeNewlines p.value
+          let jv : Json :=
+            match parseJsonSafe (trimStr rawVal) with
+            | some (.obj o) => .obj o
+            | some (.arr a) => .arr a
+            | _ => .str rawVal
+          (p.name, jv)
+        Json.mkObj pairs
+    { name := inv.name
+      args := argsJson
+      basePath := [.index idx] }
+
 -- ============================================================
--- Fold state for token → segment conversion
+-- Fold state for Lexer.ResponseToken -> ParseResult
 -- ============================================================
 
 private inductive PendingState where
   | none
   | exec (timeout : ValidMinutesDuration)
   | write (path : ValidFilePath)
+  deriving BEq
 
 private structure FoldState where
   segmentsRev : Array (Except ErroredSegment Segment) := #[]
   pending : PendingState := .none
-  proseAcc : Array String := #[]
+  abandonedWritePath : Option ValidFilePath := none
+  proseAcc : String := ""
 
 private def nes? (s : String) : Option NonEmptyString :=
   NonEmptyString.fromString? s
@@ -66,26 +95,25 @@ private def pushSeg (st : FoldState) (seg : Except ErroredSegment Segment) : Fol
   { st with segmentsRev := st.segmentsRev.push seg }
 
 private def flushProse (st : FoldState) : FoldState :=
-  if st.proseAcc.isEmpty then st
-  else
-    let text := "\n".intercalate st.proseAcc.toList
-    match nes? text with
-    | none => { st with proseAcc := #[] }
-    | some nesVal =>
-      { st with
-        segmentsRev := st.segmentsRev.push (.ok (.markdown nesVal))
-        proseAcc := #[] }
+  let trimmed := trimStr st.proseAcc
+  match nes? trimmed with
+  | none => { st with proseAcc := "" }
+  | some nesVal =>
+    { st with
+      segmentsRev := st.segmentsRev.push (.ok (.markdown nesVal))
+      proseAcc := "" }
+
+private def appendProse (st : FoldState) (txt : String) : FoldState :=
+  let cleared := if (trimStr txt).isEmpty then st.abandonedWritePath else none
+  { st with proseAcc := st.proseAcc ++ txt, abandonedWritePath := cleared }
 
 private def mkInvalidPathErr (raw : String) : Except ErroredSegment Segment :=
   let reason : NonEmptyString := ⟨"invalid_path", by decide⟩
   let rawNes : NonEmptyString := (nes? raw).getD ⟨"?", by decide⟩
   .error (.invalidCommand reason rawNes)
 
-/-- Option C: tool_calls segments are always structured. -/
 private def mkToolCallsSegment (codeTrimmed : String) : Except ErroredSegment Segment :=
-  if codeTrimmed.isEmpty then
-    .error .emptyToolCalls
-  else if isEmptyToolCallJson codeTrimmed then
+  if codeTrimmed.isEmpty || isEmptyToolCallJson codeTrimmed then
     .error .emptyToolCalls
   else
     match coerceCalls codeTrimmed with
@@ -94,26 +122,60 @@ private def mkToolCallsSegment (codeTrimmed : String) : Except ErroredSegment Se
       | some nel => .ok (.toolCalls nel)
       | none => .error .emptyToolCalls
     | none =>
-      let err : UnsupportedToolCommand := {
-        path := []
-        name := none
-        reason := .malformedArguments }
+      let err : UnsupportedToolCommand := { path := [], name := none, reason := .malformedArguments }
       .ok (.toolCalls ⟨.inr err, []⟩)
 
--- ============================================================
--- Token processing (the core state machine)
--- ============================================================
+private def extractXmlPayloadFromBody (body : XmlBody) : Option String × String :=
+  match body with
+  | .raw text => (none, text)
+  | .fenced info code => (info.langToken?, code)
 
-private def processToken (st : FoldState) (tok : ResponseToken) : FoldState :=
+private def resolveXmlExecLang (attrs : List TagAttr) (innerLang? : Option String)
+    (outerLang? : Option String) (code : String) : MaybeExecLang :=
+  let explicit? := firstSomeOpt [
+    findAttr attrs ["language", "lang"],
+    findBareAttr attrs
+  ]
+  match explicit? with
+  | some l => resolveMaybeExecLang l
+  | none =>
+    match innerLang? with
+    | some l =>
+      match resolveMaybeExecLang l with
+      | .inr "" => .inl (detectExecLang code)
+      | other => other
+    | none =>
+      match outerLang? with
+      | some l =>
+        match resolveMaybeExecLang l with
+        | .inr "" => .inl (detectExecLang code)
+        | other => other
+      | none => .inl (detectExecLang code)
+
+private def processXmlExecute (st : FoldState) (attrs : List TagAttr) (body : XmlBody)
+    (term : XmlTermination) (outerLang? : Option String := none) : FoldState :=
+  let (innerLang?, codeRaw) := extractXmlPayloadFromBody body
+  let codeTrimmed := trimStr codeRaw
+  let langResolved := resolveXmlExecLang attrs innerLang? outerLang? codeTrimmed
+  match term with
+  | .interrupted | .eof =>
+    pushSeg { st with pending := .none } (.error (.unterminatedXmlTagOfExecuteCommand langResolved codeTrimmed))
+  | .closed =>
+    match nes? codeTrimmed with
+    | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
+    | some codeNes =>
+      let execLang := match langResolved with | .inl el => el | .inr _ => detectExecLang codeTrimmed
+      let timeout := match findAttr attrs ["timeout"] with
+        | some t => resolveTimeout t
+        | none => ValidMinutesDuration.default1h
+      pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
+
+private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
   match tok with
-  | .proseLine text =>
-    let trimmed := trimStr text
-    if trimmed.isEmpty then st
-    else
-      let st := flushProse st
-      { st with proseAcc := st.proseAcc.push text }
+  | .prose text _ =>
+    appendProse st text
 
-  | .directive dir _raw =>
+  | .directive dir _ _ =>
     let st := flushProse st
     match dir with
     | .cd p =>
@@ -128,193 +190,181 @@ private def processToken (st : FoldState) (tok : ResponseToken) : FoldState :=
       match ValidFilePath.fromString? p with
       | some vp => { st with pending := .write vp }
       | none => pushSeg { st with pending := .none } (mkInvalidPathErr p)
-    | .execute timeout =>
-      { st with pending := .exec (resolveTimeout timeout) }
+    | .execute timeout? =>
+      { st with pending := .exec (resolveTimeout (timeout?.getD "1h")) }
     | .ignorePrev =>
-      pushSeg { st with pending := .none } (.ok .ignorePrev)
+      let abandoned := match st.pending with | .write vp => some vp | _ => none
+      pushSeg { st with pending := .none, abandonedWritePath := abandoned } (.ok .ignorePrev)
 
-  | .codeBlock _id source lang code closed _raw detectedPath =>
+  | .fence info body closed _ _ =>
     let st := flushProse st
-    let langResolved := resolveMaybeExecLangForCode lang code
+    let langTag := info.langToken?.getD ""
+    let langResolved := resolveMaybeExecLang langTag
     if !closed then
-      let err : ErroredSegment := match source with
-        | .codeBlockTag => .unterminatedCodeBlock langResolved code
-        | _ => .unterminatedFence langResolved code
-      pushSeg { st with pending := .none } (.error err)
+      let errLang := if langResolved == .inr "" && !(trimStr body).isEmpty then .inl (detectExecLang body) else langResolved
+      pushSeg { st with pending := .none } (.error (.unterminatedFence errLang body))
     else
-      let codeTrimmed := trimStr code
-      match st.pending with
-      | .write path =>
-        match nes? codeTrimmed with
-        | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
-        | some codeNes =>
-          pushSeg { st with pending := .none } (.ok (.command (.write path codeNes langResolved)))
-      | .exec timeout =>
-        match nes? codeTrimmed with
-        | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
-        | some codeNes =>
-          let execLang := resolveExecLang lang
-          pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
-      | .none =>
-        match source with
-        | .toolCalls =>
-          pushSeg st (mkToolCallsSegment codeTrimmed)
-        | .codeBlockTag =>
+      let isDoc := (info.knownLang?.map (·.lexSpec.isDocFence)).getD false
+      -- Check for embedded `<EXECUTE>` / `<escape><EXECUTE>` inside non-doc fences
+      match (if !isDoc && st.pending == .none then parseEmbeddedXmlCommand? body else none) with
+      | some (.xmlBlock (.execute attrs) xBody term _ _) =>
+        processXmlExecute st attrs xBody term info.langToken?
+      | _ =>
+        let codeTrimmed := trimStr body
+        match st.pending with
+        | .write path =>
+          match nes? codeTrimmed with
+          | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
+          | some codeNes =>
+            let finalLang := if langResolved == .inr "" then .inr "text" else langResolved
+            pushSeg { st with pending := .none } (.ok (.command (.write path codeNes finalLang)))
+        | .exec timeout =>
+          match nes? codeTrimmed with
+          | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
+          | some codeNes =>
+            let execLang := match langResolved with | .inl el => el | .inr _ => detectExecLang codeTrimmed
+            pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
+        | .none =>
           if langResolved == .inr "tool_calls" then
             pushSeg st (mkToolCallsSegment codeTrimmed)
           else
             match nes? codeTrimmed with
             | none => pushSeg st (.error (.emptyCodeBlock langResolved))
             | some codeNes =>
-              match detectedPath.bind ValidFilePath.fromString? with
-              | some vp =>
-                pushSeg st (.ok (.command (.write vp codeNes langResolved)))
-              | none =>
-                let execLang := resolveExecLang lang
-                pushSeg st (.ok (.command (.execute execLang codeNes ValidMinutesDuration.default1h)))
-        | .fenced =>
-          if langResolved == .inr "tool_calls" then
-            pushSeg st (mkToolCallsSegment codeTrimmed)
-          else
-            match nes? codeTrimmed with
-            | none => pushSeg st (.error (.emptyCodeBlock langResolved))
-            | some codeNes =>
-              let dp := detectedPath.bind ValidFilePath.fromString?
-              pushSeg st (.ok (.code langResolved codeNes dp))
+              -- Keep untagged fences as `.inr ""` until post-processing!
+              pushSeg { st with abandonedWritePath := none } (.ok (.code langResolved codeNes st.abandonedWritePath))
 
-  | .xmlCommand _id kind lang code timeout path closed _raw =>
+  | .xmlBlock kind body term _ _ =>
     let st := flushProse st
-    if !closed then
-      let tagName : NonEmptyString := match kind with
-        | .execute => ⟨"EXECUTE", by decide⟩
-        | .write => ⟨"WRITE", by decide⟩
-      pushSeg { st with pending := .none } (.error (.unterminatedXmlTag tagName code))
-    else
-      let codeTrimmed := trimStr code
-      let langResolved := resolveMaybeExecLangForCode lang code
-      match kind with
-      | .execute =>
-        match nes? codeTrimmed with
-        | none => pushSeg st (.error (.emptyCodeBlock langResolved))
-        | some codeNes =>
-          let execLang := resolveExecLang lang
-          let timeoutResolved := resolveTimeout timeout
-          pushSeg st (.ok (.command (.execute execLang codeNes timeoutResolved)))
-      | .write =>
+    match kind with
+    | .execute attrs =>
+      processXmlExecute st attrs body term none
+    | .write path =>
+      let (innerLang?, codeRaw) := extractXmlPayloadFromBody body
+      let codeTrimmed := trimStr codeRaw
+      let langResolved := match innerLang? with
+        | some l => resolveMaybeExecLang l
+        | none => .inr "text"
+      match term with
+      | .interrupted | .eof =>
+        pushSeg { st with pending := .none } (.error (.unterminatedXmlTag ⟨"WRITE", by decide⟩ codeTrimmed))
+      | .closed =>
         match ValidFilePath.fromString? path with
-        | none => pushSeg st (mkInvalidPathErr path)
+        | none => pushSeg { st with pending := .none } (mkInvalidPathErr path)
         | some vp =>
           match nes? codeTrimmed with
-          | none => pushSeg st (.error (.emptyCodeBlock langResolved))
+          | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
           | some codeNes =>
-            pushSeg st (.ok (.command (.write vp codeNes langResolved)))
+            pushSeg { st with pending := .none } (.ok (.command (.write vp codeNes langResolved)))
+    | .codeBlock attrs =>
+      let (_, codeRaw) := extractXmlPayloadFromBody body
+      let codeTrimmed := trimStr codeRaw
+      let explicitLang := firstSomeOpt [findAttr attrs ["language", "lang"], findBareAttr attrs]
+      let langResolved := match explicitLang with
+        | some l => resolveMaybeExecLang l
+        | none => .inl (detectExecLang codeTrimmed)
+      match term with
+      | .interrupted | .eof =>
+        pushSeg { st with pending := .none } (.error (.unterminatedCodeBlock langResolved codeTrimmed))
+      | .closed =>
+        match nes? codeTrimmed with
+        | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
+        | some codeNes =>
+          let pathOpt := findAttr attrs ["path", "file", "filename"]
+          match pathOpt.bind ValidFilePath.fromString? with
+          | some vp => pushSeg { st with pending := .none } (.ok (.command (.write vp codeNes langResolved)))
+          | none =>
+            let execLang := match langResolved with | .inl el => el | .inr _ => detectExecLang codeTrimmed
+            let timeout := match st.pending with | .exec t => t | _ => ValidMinutesDuration.default1h
+            pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
+
+  | .xmlToolCalls _ invokes _ _ _ =>
+    let st := flushProse st
+    match toolCallsToEntries (xmlInvokesToCalls invokes) with
+    | some nel => pushSeg st (.ok (.toolCalls nel))
+    | none => pushSeg st (.error .emptyToolCalls)
+
+  | .jsonCandidate explicitHeader jsonText raw _ =>
+    let trimmed := trimStr jsonText
+    if explicitHeader then
+      let st := flushProse st
+      pushSeg st (mkToolCallsSegment trimmed)
+    else
+      match coerceCalls trimmed with
+      | some calls =>
+        match toolCallsToEntries calls with
+        | some nel =>
+          let st := flushProse st
+          pushSeg st (.ok (.toolCalls nel))
+        | none => appendProse st raw
+      | none => appendProse st raw
 
 -- ============================================================
--- ParseIt-based parser over token array
+-- ParseIt token fold + ParseResult -> ParseResult transformations
 -- ============================================================
+
+abbrev TokIter := Std.Iterators.Types.ArrayIterator Lexer.ResponseToken
+abbrev TokP (α : Type) := Parser Error.Trivial TokIter Lexer.ResponseToken α
 
 private def allTokensParser : TokP FoldState :=
   foldl processToken {} anyToken
 
-def parseTokensToResult (tokens : Array ResponseToken) : ParseResult :=
-  match allTokensParser.parseArray tokens with
-  | .ok finalSt =>
-    let finalSt := flushProse finalSt
-    finalSt.segmentsRev.toList
-  | .error _ => []
-
-def parseResponse (input : String) : ParseResult :=
+def parseResponseRaw (input : String) : ParseResult :=
   if (trimStr input).isEmpty then []
   else
     let tokens := scanResponseTokens input
-    parseTokensToResult tokens.toArray
+    match allTokensParser.parseArray tokens.toArray with
+    | .ok finalSt => (flushProse finalSt).segmentsRev.toList
+    | .error _ => []
 
--- ============================================================
--- Downstream helpers
--- ============================================================
-
-def applyIgnorePrev (result : ParseResult) : ParseResult :=
-  let rec go (acc : Array (Except ErroredSegment Segment)) (remaining : List (Except ErroredSegment Segment)) : Array (Except ErroredSegment Segment) :=
-    match remaining with
-    | [] => acc
-    | (.ok .ignorePrev) :: rest =>
-      -- Remove the most recent command/toolCalls segment from acc
-      let acc' :=
-        match acc.back? with
-        | some (.ok (.command _)) | some (.ok (.toolCalls _)) => acc.pop
-        | _ => acc
-      go acc' rest
-    | seg :: rest => go (acc.push seg) rest
-  (go #[] result).toList
-
-def toExplicitCommands (result : ParseResult) : List Command :=
-  result.filterMap fun
-    | .ok (.command cmd) => some cmd
-    | _ => none
-
-def toManualCommands (result : ParseResult) : List Command :=
-  toExplicitCommands result
-
-def toAutoExecCommands (result : ParseResult) : List Command :=
-  let explicit := toExplicitCommands result
-  if !explicit.isEmpty then explicit
-  else
-    -- Check for single python code block with `import ailib`
-    let codeBlocks := result.filterMap fun
-      | .ok (.code (.inl .python) code _) => some code
-      | _ => none
-    match codeBlocks with
-    | [code] =>
-      if containsWord code.toString "ailib" then
-        let cmd : Command := .execute .python code ValidMinutesDuration.default1h
-        [cmd]
-      else []
-    | _ => []
-
-structure FileBlock where
-  index : Nat
-  path : ValidFilePath
-  content : NonEmptyString
-  language : MaybeExecLang
-  deriving Repr, BEq
-
-def toFileBlocks (result : ParseResult) : List FileBlock :=
-  let rec go (idx : Nat) (acc : List FileBlock) : List (Except ErroredSegment Segment) → List FileBlock
-    | [] => acc.reverse
+/-- Pass 1: Attach `detectedPath` to `.code` blocks from preceding `.markdown` or comment header. -/
+def attachDetectedPaths (result : ParseResult) : ParseResult :=
+  let rec go (prevMd : Option String) : ParseResult → ParseResult
+    | [] => []
+    | (.ok (.markdown txt)) :: rest =>
+      .ok (.markdown txt) :: go (some txt.toString) rest
+    | (.ok (.code lang code none)) :: rest =>
+      let fromMd := prevMd.bind fun m => extractPathFromLines (splitLines m)
+      let fromComment := detectCommentPath code.toString
+      let dp := (fromMd <|> fromComment).bind ValidFilePath.fromString?
+      .ok (.code lang code dp) :: go none rest
     | seg :: rest =>
-      match seg with
-      | .ok (.command (.write path code lang)) =>
-        go (idx + 1) ({ index := idx, path := path, content := code, language := lang } :: acc) rest
-      | .ok (.code lang code (some path)) =>
-        go (idx + 1) ({ index := idx, path := path, content := code, language := lang } :: acc) rest
-      | _ => go idx acc rest
-  go 0 [] result
+      seg :: go none rest
+  go none result
 
--- ============================================================
--- Turn-based parsing (for chat UI flow)
--- ============================================================
-
-structure ExtractedCodeBlock where
-  language : String
-  code : String
-  deriving Repr, BEq
-
-structure ExtractedTurn where
-  chatContent : String := ""
-  codeBlocks : List ExtractedCodeBlock := []
-  deriving Repr, BEq
-
-def parseCommandsFromTurn (turn : ExtractedTurn) : ParseResult :=
-  let chatResult := parseResponse turn.chatContent
-  if turn.codeBlocks.isEmpty then chatResult
+/-- Pass 2: Promote a single explicit `.python` `.code` block (without path hint) containing `ailib`
+    into `.command (.execute .python ...)` when there are no other commands or code blocks. -/
+def promoteSingleAilibPython (result : ParseResult) : ParseResult :=
+  let hasExplicitCmd := result.any fun
+    | .ok (.command _) => true
+    | .ok (.toolCalls _) => true
+    | _ => false
+  if hasExplicitCmd then result
   else
-    -- Append code blocks as segments
-    let blockSegments : List (Except ErroredSegment Segment) := turn.codeBlocks.filterMap fun cb =>
-      let langResolved := resolveMaybeExecLangForCode cb.language cb.code
-      let codeTrimmed := trimStr cb.code
-      match nes? codeTrimmed with
-      | none => none
-      | some codeNes => some (.ok (.code langResolved codeNes none))
-    chatResult ++ blockSegments
+    let codeSegs : List (MaybeExecLang × NonEmptyString × Option ValidFilePath) := result.filterMap fun
+      | .ok (.code lang code dp) => some (lang, code, dp)
+      | _ => none
+    match codeSegs with
+    | [(.inl .python, code, none)] =>
+      if containsWord code.toString "ailib" then
+        result.map fun
+          | .ok (.code (.inl .python) c none) =>
+            .ok (.command (.execute .python c ValidMinutesDuration.default1h))
+          | other => other
+      else result
+    | _ => result
+
+/-- Pass 3: Resolve any remaining untagged `.code (.inr "") ...` via `detectExecLang`. -/
+def resolveUntaggedCodeLangs (result : ParseResult) : ParseResult :=
+  result.map fun
+    | .ok (.code (.inr "") code dp) =>
+      .ok (.code (.inl (detectExecLang code.toString)) code dp)
+    | other => other
+
+def parseResponse (input : String) : ParseResult :=
+  parseResponseRaw input
+  |> attachDetectedPaths
+  |> promoteSingleAilibPython
+  |> resolveUntaggedCodeLangs
 
 end LeanServerParserModel

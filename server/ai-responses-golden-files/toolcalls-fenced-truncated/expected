@@ -1,0 +1,3 @@
+- tool_calls
+  * execute(bash)
+    | echo ok

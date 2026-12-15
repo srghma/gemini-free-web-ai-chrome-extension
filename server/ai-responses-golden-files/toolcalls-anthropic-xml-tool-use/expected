@@ -1,2 +1,2 @@
-- markdown
-  | <tool_use><name>delete_file</name><input>{"path":"old.txt"}</input></tool_use>
+- tool_calls
+  * delete "old.txt"

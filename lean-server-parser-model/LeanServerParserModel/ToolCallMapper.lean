@@ -3,7 +3,6 @@ import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
 import LeanServerParserModel.Types
 import LeanServerParserModel.TypesToString
-import LeanServerParserModel.LexerTypes
 import LeanServerParserModel.StringUtils
 import LeanServerParserModel.JsonToolProviders
 

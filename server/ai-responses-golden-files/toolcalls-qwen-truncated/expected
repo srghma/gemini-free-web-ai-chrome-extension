@@ -1,2 +1,3 @@
-- markdown
-  | [{"name": "bash", "arguments": {"command": "echo ok",},
+- tool_calls
+  * execute(bash)
+    | echo ok

@@ -1,4 +1,4 @@
-- execute(python)
+! error(unterminated_xml_tag_of_execute_command(python))
   | print("ok")
 - execute(bash)
   | echo ok

@@ -1,0 +1,3 @@
+Checking files:
+function<|tool_sep|>read_file
+{"path": "foo.ts", "offset": 1, "limit": 10}
