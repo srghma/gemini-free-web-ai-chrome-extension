@@ -248,6 +248,66 @@ describe("XML-tag command protocol", () => {
     expect(cmds).toHaveLength(0);
   });
 
+  it("supports <EXECUTE lang> with ``` inside or outside, preferring <EXECUTE> lang", () => {
+    const bare = ["<EXECUTE python>", "echo = 1", "print(echo)", "</EXECUTE>"].join("\n");
+    expect(parseCmds(bare)).toMatchObject([{ lang: "python", code: "echo = 1\nprint(echo)" }]);
+
+    const withTimeout = ["<EXECUTE bash timeout=5m>", "python3 --version", "</EXECUTE>"].join("\n");
+    expect(parseCmds(withTimeout)).toMatchObject([
+      { lang: "bash", timeout: "5m", code: "python3 --version" },
+    ]);
+
+    const fenceInside = ["<EXECUTE python>", "```bash", "print(1)", "```", "</EXECUTE>"].join("\n");
+    expect(parseCmds(fenceInside)).toMatchObject([{ lang: "python", code: "print(1)" }]);
+
+    const fenceOutside = ["```bash", "<EXECUTE python>", "print(2)", "</EXECUTE>", "```"].join(
+      "\n",
+    );
+    expect(parseCmds(fenceOutside)).toMatchObject([{ lang: "python", code: "print(2)" }]);
+
+    const outerLangFallback = ["```bash", "<EXECUTE>", "x=1", "</EXECUTE>", "```"].join("\n");
+    expect(parseCmds(outerLangFallback)).toMatchObject([{ lang: "bash", code: "x=1" }]);
+  });
+
+  it("supports <CodeBlock language=... editable>...</CodeBlock>", () => {
+    const md = [
+      '<CodeBlock language="python" editable>',
+      "import ailib",
+      "print(1)",
+      "</CodeBlock>",
+    ].join("\n");
+    const auto = parseAutoExecCommandsFromTurn({
+      id: "t_cb",
+      type: "ai_chat",
+      status: "completed",
+      chatContent: md,
+      codeBlocks: [],
+    });
+    expect(auto.t).toBe("ok");
+    if (auto.t === "ok") {
+      expect(auto.v).toMatchObject([{ lang: "python", code: "import ailib\nprint(1)" }]);
+    }
+
+    const withExecute = [
+      "EXECUTE",
+      '<CodeBlock language="bash" editable>',
+      "echo hi",
+      "</CodeBlock>",
+    ].join("\n");
+    expect(parseCmds(withExecute)).toMatchObject([{ lang: "bash", code: "echo hi" }]);
+
+    const single = '<CodeBlock language="python" editable>print(2)</CodeBlock>';
+    const segs = scanResponseTokens(single);
+    expect(segs).toMatchObject([
+      { t: "code_block", language: "python", code: "print(2)", closed: true },
+    ]);
+
+    const empty = ['<CodeBlock language="python" editable>', "</CodeBlock>"].join("\n");
+    expect(scanResponseTokens(empty)).toMatchObject([
+      { t: "code_block", language: "python", code: "", closed: true },
+    ]);
+  });
+
   it("auto-detects bash vs python for fenceless <EXECUTE>…</EXECUTE>", () => {
     const bashSingle = parseCmds("<EXECUTE>echo hello</EXECUTE>");
     expect(bashSingle).toHaveLength(1);

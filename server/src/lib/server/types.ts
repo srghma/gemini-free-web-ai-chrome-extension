@@ -28,6 +28,7 @@ export interface TabSession {
   preferenceVote: PreferenceVoteData | null;
   pendingVariantChoice: PreferenceVoteData | null;
   handledTurnIds: Set<string>;
+  editedTurnIds: Set<string>;
   handledVoteKeys: Set<string>;
   tasksCompleted: number;
   tasksFailed: number;

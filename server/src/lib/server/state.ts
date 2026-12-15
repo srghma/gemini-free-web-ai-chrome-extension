@@ -48,6 +48,7 @@ export function getOrCreateTab(tabId: string): TabSession {
       preferenceVote: null,
       pendingVariantChoice: null,
       handledTurnIds: new Set(),
+      editedTurnIds: new Set(),
       handledVoteKeys: new Set(),
       tasksCompleted: 0,
       tasksFailed: 0,
@@ -77,16 +78,23 @@ export function mergeTabTurns(session: TabSession, rawTurns: ExtractedTurn[]): v
   for (const rt of rawTurns) {
     if (!rt.id) continue;
     const existing = turnsMap.get(rt.id);
+    const isEdited = Boolean(existing && session.editedTurnIds.has(rt.id));
     const userContent = (rt.userContent ?? "").trim() || existing?.userContent || "";
     const thinkingContent = (rt.thinkingContent ?? "").trim() || existing?.thinkingContent || "";
-    const chatContent = (rt.chatContent ?? "").trim() || existing?.chatContent || "";
+    const chatContent = isEdited
+      ? (existing?.chatContent ?? "")
+      : (rt.chatContent ?? "").trim() || existing?.chatContent || "";
     const parsedBlocks =
       rt.codeBlocks && rt.codeBlocks.length > 0
         ? rt.codeBlocks
         : chatContent
           ? extractFencedCodeBlocks(chatContent)
           : [];
-    const codeBlocks = parsedBlocks.length > 0 ? parsedBlocks : (existing?.codeBlocks ?? []);
+    const codeBlocks = isEdited
+      ? (existing?.codeBlocks ?? [])
+      : parsedBlocks.length > 0
+        ? parsedBlocks
+        : (existing?.codeBlocks ?? []);
 
     if (!userContent && !thinkingContent && !chatContent && codeBlocks.length === 0) continue;
 
@@ -105,6 +113,15 @@ export function mergeTabTurns(session: TabSession, rawTurns: ExtractedTurn[]): v
   session.turns = turnOrder
     .map((id) => turnsMap.get(id))
     .filter((t): t is ExtractedTurn => t !== undefined);
+}
+
+export function editTabTurn(session: TabSession, turnId: string, chatContent: string): boolean {
+  const turn = session.turns.find((t) => t.id === turnId);
+  if (!turn) return false;
+  turn.chatContent = chatContent;
+  turn.codeBlocks = extractFencedCodeBlocks(chatContent);
+  session.editedTurnIds.add(turnId);
+  return true;
 }
 
 export function toTabDto(session: TabSession, tabQueueDepth = 0): TabSessionDto {

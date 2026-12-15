@@ -266,6 +266,10 @@ class BridgeUiStore {
     this.send("ui_write_block", { tabId, blockId, path, code });
   }
 
+  editTurn(tabId: string, turnId: string, chatContent: string): void {
+    this.send("ui_edit_turn", { tabId, turnId, chatContent });
+  }
+
   runTurnCommands(
     tabId: string,
     turnId: string,

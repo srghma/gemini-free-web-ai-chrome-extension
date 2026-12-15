@@ -45,6 +45,7 @@
 		) => void;
 		onSendResult: (tabId: string, result: CodeBlockResultDto) => void;
 		onSendBatchResults: (tabId: string, results: CodeBlockResultDto[]) => void;
+		onEditTurn?: (tabId: string, turnId: string, chatContent: string) => void;
 	}
 
 	let {
@@ -59,10 +60,12 @@
 		onExtractMessage,
 		onRunTurnCommands,
 		onSendResult,
-		onSendBatchResults
+		onSendBatchResults,
+		onEditTurn
 	}: Props = $props();
 
 	let rawMode = $state(false);
+	let editDraft = $state('');
 	let showThinking = $state(false);
 	let userExpandedOverride = $state<boolean | null>(null);
 	let turnCopied = $state(false);
@@ -326,7 +329,10 @@
 
 				<button
 					type="button"
-					onclick={() => (rawMode = !rawMode)}
+					onclick={() => {
+						if (!rawMode) editDraft = fullAiMarkdown;
+						rawMode = !rawMode;
+					}}
 					class="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition {rawMode
 						? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-200'
 						: 'border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:bg-zinc-800'}"
@@ -360,8 +366,47 @@
 		{/if}
 
 		{#if rawMode}
-			<pre
-				class="overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs whitespace-pre-wrap text-zinc-200">{fullAiMarkdown}</pre>
+			<div class="space-y-2">
+				<textarea
+					bind:value={editDraft}
+					rows={Math.min(28, Math.max(6, editDraft.split('\n').length + 1))}
+					onkeydown={(e) => {
+						if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+							e.preventDefault();
+							onEditTurn?.(tabId, turn.id, editDraft);
+							rawMode = false;
+						}
+					}}
+					class="w-full rounded-lg border border-zinc-700 bg-zinc-950 p-2.5 font-mono text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none"
+				></textarea>
+				<div class="flex items-center justify-between gap-2">
+					<span class="text-[11px] text-zinc-400">
+						{editDraft !== fullAiMarkdown ? 'Unsaved changes · Ctrl+Enter to save' : 'Raw markdown (editable)'}
+					</span>
+					<div class="flex items-center gap-1.5">
+						<button
+							type="button"
+							onclick={() => {
+								editDraft = fullAiMarkdown;
+								rawMode = false;
+							}}
+							class="rounded-md border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+						>
+							Cancel
+						</button>
+						<button
+							type="button"
+							onclick={() => {
+								onEditTurn?.(tabId, turn.id, editDraft);
+								rawMode = false;
+							}}
+							class="rounded-md border border-indigo-500/50 bg-indigo-500/20 px-2.5 py-1 text-xs font-medium text-indigo-200 hover:bg-indigo-500/30"
+						>
+							Save
+						</button>
+					</div>
+				</div>
+			</div>
 		{:else}
 			<div class={uiConfig.value.compactMode ? 'space-y-1.5' : 'space-y-2'}>
 				{#each segments as seg (seg.id)}

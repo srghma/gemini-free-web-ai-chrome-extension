@@ -31,7 +31,7 @@ import {
   sendQueuedPromptNow,
   updateQueuedPrompt,
 } from "./promptQueue";
-import { addLog, bridgeState, getOrCreateTab, mergeTabTurns } from "./state";
+import { addLog, bridgeState, editTabTurn, getOrCreateTab, mergeTabTurns } from "./state";
 import { saveSettings } from "./settings";
 import type { BridgeSocket } from "./types";
 
@@ -221,6 +221,16 @@ export function handleUiMessage(ws: BridgeSocket, rawText: string): void {
         output: res.error,
         path: targetPath,
       });
+    }
+    return;
+  }
+
+  if (event === "ui_edit_turn" && session) {
+    const turnId = typeof data.turnId === "string" ? data.turnId : "";
+    const chatContent = typeof data.chatContent === "string" ? data.chatContent : "";
+    if (turnId && editTabTurn(session, turnId, chatContent)) {
+      addLog(`[${tabId}] Edited turn ${turnId}`, "info");
+      broadcastUiState();
     }
     return;
   }

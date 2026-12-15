@@ -60,12 +60,79 @@ const WRITE_SIMPLE_RE = /^WRITE(?:\s+TO)?\s+['"]?([^\s'"`\r\n]+)['"]?$/i;
 const EXEC_TRIGGER_RE = /^EXECUTE(?:\(timeout=([0-9]+(?:\.[0-9]+)?[smhd]?)\))?$/i;
 
 const XML_EXEC_SINGLE_RE =
-  /^[ \t]*<EXECUTE(?:\s+timeout=["']?([^"'\s>]+)["']?)?\s*>(.*)<\/EXECUTE\s*>[ \t]*$/i;
+  /^[ \t]*<EXECUTE(?:\s+([^>]*?))?\s*>(.*)<\/EXECUTE\s*>[ \t]*$/i;
 const XML_WRITE_SINGLE_RE = /^[ \t]*<WRITE\s+([^\s>]+?)\s*>(.*)<\/WRITE\s*>[ \t]*$/i;
-const XML_EXEC_OPEN_RE = /^[ \t]*<EXECUTE(?:\s+timeout=["']?([^"'\s>]+)["']?)?\s*>[ \t]*$/i;
+const XML_EXEC_OPEN_RE = /^[ \t]*<EXECUTE(?:\s+([^>]*?))?\s*>[ \t]*$/i;
+const XML_EXEC_CLOSE_RE = /^[ \t]*<\/EXECUTE\s*>[ \t]*$/i;
 const XML_WRITE_OPEN_RE = /^[ \t]*<WRITE\s+([^\s>]+?)\s*>[ \t]*$/i;
+const XML_CODEBLOCK_SINGLE_RE =
+  /^[ \t]*<CodeBlock(?:\s+([^>]*?))?\s*>(.*)<\/CodeBlock\s*>[ \t]*$/i;
+const XML_CODEBLOCK_OPEN_RE = /^[ \t]*<CodeBlock(?:\s+([^>]*?))?\s*>[ \t]*$/i;
+const XML_CODEBLOCK_CLOSE_RE = /^[ \t]*<\/CodeBlock\s*>[ \t]*$/i;
 const XML_DELETE_RE = /^[ \t]*<DELETE>([^<]+?)<\/DELETE>[ \t]*$/i;
 const XML_CD_RE = /^[ \t]*<CD>([^<]+?)<\/CD>[ \t]*$/i;
+const DOC_FENCE_LANGS = new Set(["md", "markdown", "xml", "html"]);
+
+interface ExecuteTagAttrs {
+  readonly timeout: string;
+  readonly lang: Option<string>;
+}
+
+function stripAttrQuotes(raw: string): string {
+  return raw.replace(/^["']|["']$/g, "").trim();
+}
+
+function parseExecuteTagAttrs(rawAttrs?: string): ExecuteTagAttrs {
+  if (!rawAttrs || !rawAttrs.trim()) {
+    return { timeout: DEFAULT_COMMAND_TIMEOUT, lang: Option_none };
+  }
+  let timeout = DEFAULT_COMMAND_TIMEOUT;
+  let lang: Option<string> = Option_none;
+  for (const token of rawAttrs.trim().split(/\s+/)) {
+    const mTimeout = token.match(/^timeout=(.+)$/i);
+    if (mTimeout?.[1]) {
+      timeout = stripAttrQuotes(mTimeout[1]) || DEFAULT_COMMAND_TIMEOUT;
+      continue;
+    }
+    const mLang = token.match(/^(?:lang|language)=(.+)$/i);
+    if (mLang?.[1]) {
+      const v = stripAttrQuotes(mLang[1]).toLowerCase();
+      if (v) lang = Option_some(v);
+      continue;
+    }
+    if (/^[a-zA-Z0-9_-]+$/.test(token)) {
+      lang = Option_some(token.toLowerCase());
+    }
+  }
+  return { timeout, lang };
+}
+
+interface CodeBlockTagAttrs {
+  readonly lang: Option<string>;
+  readonly path: Option<string>;
+}
+
+function parseCodeBlockTagAttrs(rawAttrs?: string): CodeBlockTagAttrs {
+  if (!rawAttrs || !rawAttrs.trim()) {
+    return { lang: Option_none, path: Option_none };
+  }
+  let lang: Option<string> = Option_none;
+  let path: Option<string> = Option_none;
+  for (const token of rawAttrs.trim().split(/\s+/)) {
+    const mLang = token.match(/^(?:language|lang)=(.+)$/i);
+    if (mLang?.[1]) {
+      const v = stripAttrQuotes(mLang[1]).toLowerCase();
+      if (v) lang = Option_some(v);
+      continue;
+    }
+    const mPath = token.match(/^(?:path|file|filename)=(.+)$/i);
+    if (mPath?.[1]) {
+      const v = stripAttrQuotes(mPath[1]);
+      if (v) path = Option_some(v);
+    }
+  }
+  return { lang, path };
+}
 
 function detectCommentPath(code: string): string | null {
   const firstLine = code.replace(/\r\n/g, "\n").split("\n")[0]?.trim() ?? "";
@@ -87,34 +154,45 @@ function isToolCallJson(candidate: string): boolean {
   );
 }
 
+function normalizeFenceLang(raw: string): string {
+  const norm = raw.trim().toLowerCase();
+  return norm === "text" || norm === "txt" ? "" : norm;
+}
+
 function extractXmlPayload(
   tag: "EXECUTE" | "WRITE",
   bodyLines: readonly string[],
+  explicitLang: Option<string> = Option_none,
+  outerFenceLang = "",
 ): { language: string; code: string } {
+  let innerLang = "";
+  let code = bodyLines.join("\n").trim();
+
   const firstNonEmptyIdx = bodyLines.findIndex((l) => l.trim().length > 0);
   if (firstNonEmptyIdx >= 0) {
     const firstTrimmed = (bodyLines[firstNonEmptyIdx] ?? "").trim();
     if (firstTrimmed.startsWith("```")) {
-      const innerLang = firstTrimmed.slice(3).trim().toLowerCase();
+      const fenceTag = firstTrimmed.slice(3).trim().toLowerCase();
       let lastNonEmptyIdx = bodyLines.length - 1;
       while (lastNonEmptyIdx > firstNonEmptyIdx && !(bodyLines[lastNonEmptyIdx] ?? "").trim()) {
         lastNonEmptyIdx -= 1;
       }
       const lastTrimmed = (bodyLines[lastNonEmptyIdx] ?? "").trim();
       if (lastNonEmptyIdx > firstNonEmptyIdx && /^```\s*$/.test(lastTrimmed)) {
-        const code = bodyLines.slice(firstNonEmptyIdx + 1, lastNonEmptyIdx).join("\n").trim();
-        return {
-          language: tag === "EXECUTE" && !innerLang ? detectExecLang(code) : innerLang,
-          code,
-        };
+        innerLang = fenceTag;
+        code = bodyLines.slice(firstNonEmptyIdx + 1, lastNonEmptyIdx).join("\n").trim();
       }
     }
   }
-  const code = bodyLines.join("\n").trim();
-  return {
-    language: tag === "EXECUTE" ? detectExecLang(code) : "text",
-    code,
-  };
+
+  if (tag === "WRITE") {
+    return { language: innerLang || "text", code };
+  }
+
+  const preferred = Option_isSome(explicitLang)
+    ? explicitLang.v
+    : normalizeFenceLang(innerLang) || normalizeFenceLang(outerFenceLang) || detectExecLang(code);
+  return { language: preferred, code };
 }
 
 function parseDirectiveLine(trimmed: string): Option<Directive> {
@@ -155,11 +233,19 @@ type ScannerMode =
       t: "xml";
       tag: "EXECUTE" | "WRITE";
       timeout: string;
+      explicitLang: Option<string>;
       writePath: string;
       startOffset: number;
       body: string[];
       inBodyFence: boolean;
       tentativeClose: Option<InlineCloseSnap>;
+    }
+  | {
+      t: "codeblock";
+      language: Option<string>;
+      path: Option<string>;
+      startOffset: number;
+      body: string[];
     };
 
 /**
@@ -225,11 +311,13 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
   const emitXmlCommand = (
     tag: "EXECUTE" | "WRITE",
     timeout: string,
+    explicitLang: Option<string>,
+    outerFenceLang: string,
     writePath: string,
     body: readonly string[],
     raw: string,
   ): void => {
-    const { language, code } = extractXmlPayload(tag, body);
+    const { language, code } = extractXmlPayload(tag, body, explicitLang, outerFenceLang);
     tokens.push({
       t: "xml_command",
       id: `${turnId}_c_${blockIdx++}`,
@@ -243,26 +331,89 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
     recentProse = [];
   };
 
+  const emitCodeBlockTag = (
+    language: Option<string>,
+    path: Option<string>,
+    bodyLines: readonly string[],
+    closed: boolean,
+    raw: string,
+  ): void => {
+    const code = bodyLines.join("\n").trim();
+    const resolvedLang = Option_isSome(language) ? language.v : detectExecLang(code);
+    const detectedPath = Option_isSome(path)
+      ? path.v
+      : extractPathFromLines(recentProse) ?? detectCommentPath(code);
+    tokens.push({
+      t: "code_block",
+      id: `${turnId}_c_${blockIdx++}`,
+      source: "fenced",
+      language: resolvedLang,
+      code,
+      closed,
+      raw,
+      detectedPath,
+    });
+    recentProse = [];
+  };
+
+  const tryEmitFencedXmlExecute = (
+    fenceLang: string,
+    bodyLines: readonly string[],
+    raw: string,
+  ): boolean => {
+    if (DOC_FENCE_LANGS.has(fenceLang)) return false;
+    let start = 0;
+    while (start < bodyLines.length && !(bodyLines[start] ?? "").trim()) start += 1;
+    let end = bodyLines.length - 1;
+    while (end >= start && !(bodyLines[end] ?? "").trim()) end -= 1;
+    if (start > end) return false;
+    const sliced = bodyLines.slice(start, end + 1);
+    if (sliced.length === 1) {
+      const mSingle = (sliced[0] ?? "").match(XML_EXEC_SINGLE_RE);
+      if (!mSingle) return false;
+      const attrs = parseExecuteTagAttrs(mSingle[1]);
+      emitXmlCommand("EXECUTE", attrs.timeout, attrs.lang, fenceLang, "", [mSingle[2] ?? ""], raw);
+      return true;
+    }
+    const mOpen = (sliced[0] ?? "").match(XML_EXEC_OPEN_RE);
+    const isClose = XML_EXEC_CLOSE_RE.test(sliced[sliced.length - 1] ?? "");
+    if (!mOpen || !isClose) return false;
+    const attrs = parseExecuteTagAttrs(mOpen[1]);
+    emitXmlCommand(
+      "EXECUTE",
+      attrs.timeout,
+      attrs.lang,
+      fenceLang,
+      "",
+      sliced.slice(1, -1),
+      raw,
+    );
+    return true;
+  };
+
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
     const trimmed = line.trim();
 
     if (mode.t === "fence") {
       if (/^```\s*$/.test(trimmed)) {
-        const code = mode.lines.join("\n");
-        const detectedPath = extractPathFromLines(recentProse) ?? detectCommentPath(code);
         const rawEnd = (lineOffsets[i] ?? normalized.length) + line.length;
-        tokens.push({
-          t: "code_block",
-          id: `${turnId}_c_${blockIdx++}`,
-          source: "fenced",
-          language: mode.fenceLang,
-          code,
-          closed: true,
-          raw: normalized.slice(mode.startOffset, rawEnd),
-          detectedPath,
-        });
-        recentProse = [];
+        const rawBlock = normalized.slice(mode.startOffset, rawEnd);
+        if (!tryEmitFencedXmlExecute(mode.fenceLang, mode.lines, rawBlock)) {
+          const code = mode.lines.join("\n");
+          const detectedPath = extractPathFromLines(recentProse) ?? detectCommentPath(code);
+          tokens.push({
+            t: "code_block",
+            id: `${turnId}_c_${blockIdx++}`,
+            source: "fenced",
+            language: mode.fenceLang,
+            code,
+            closed: true,
+            raw: rawBlock,
+            detectedPath,
+          });
+          recentProse = [];
+        }
         mode = { t: "top" };
       } else {
         mode.lines.push(line);
@@ -284,6 +435,8 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
           emitXmlCommand(
             mode.tag,
             mode.timeout,
+            mode.explicitLang,
+            "",
             mode.writePath,
             mode.body,
             normalized.slice(mode.startOffset, rawEnd),
@@ -314,6 +467,8 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
             emitXmlCommand(
               mode.tag,
               mode.timeout,
+              mode.explicitLang,
+              "",
               mode.writePath,
               finalizedBody,
               normalized.slice(mode.startOffset, rawEnd),
@@ -337,6 +492,23 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
         mode.body.push(line);
         continue;
       }
+    }
+
+    if (mode.t === "codeblock") {
+      if (XML_CODEBLOCK_CLOSE_RE.test(line)) {
+        const rawEnd = (lineOffsets[i] ?? normalized.length) + line.length;
+        emitCodeBlockTag(
+          mode.language,
+          mode.path,
+          mode.body,
+          true,
+          normalized.slice(mode.startOffset, rawEnd),
+        );
+        mode = { t: "top" };
+      } else {
+        mode.body.push(line);
+      }
+      continue;
     }
 
     if (trimmed.startsWith("```")) {
@@ -373,9 +545,12 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
 
     const mExecSingle = line.match(XML_EXEC_SINGLE_RE);
     if (mExecSingle) {
+      const attrs = parseExecuteTagAttrs(mExecSingle[1]);
       emitXmlCommand(
         "EXECUTE",
-        mExecSingle[1] || DEFAULT_COMMAND_TIMEOUT,
+        attrs.timeout,
+        attrs.lang,
+        "",
         "",
         [mExecSingle[2] ?? ""],
         line,
@@ -385,21 +560,51 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
 
     const mWriteSingle = line.match(XML_WRITE_SINGLE_RE);
     if (mWriteSingle?.[1]) {
-      emitXmlCommand("WRITE", "10s", mWriteSingle[1], [mWriteSingle[2] ?? ""], line);
+      emitXmlCommand(
+        "WRITE",
+        "10s",
+        Option_none,
+        "",
+        mWriteSingle[1],
+        [mWriteSingle[2] ?? ""],
+        line,
+      );
       continue;
     }
 
     const mExecOpen: RegExpMatchArray | null = line.match(XML_EXEC_OPEN_RE);
     if (mExecOpen) {
+      const attrs = parseExecuteTagAttrs(mExecOpen[1]);
       mode = {
         t: "xml",
         tag: "EXECUTE",
-        timeout: mExecOpen[1] || DEFAULT_COMMAND_TIMEOUT,
+        timeout: attrs.timeout,
+        explicitLang: attrs.lang,
         writePath: "",
         startOffset: lineOffsets[i] ?? 0,
         body: [],
         inBodyFence: false,
         tentativeClose: Option_none,
+      };
+      continue;
+    }
+
+    const mCodeBlockSingle = line.match(XML_CODEBLOCK_SINGLE_RE);
+    if (mCodeBlockSingle) {
+      const attrs = parseCodeBlockTagAttrs(mCodeBlockSingle[1]);
+      emitCodeBlockTag(attrs.lang, attrs.path, [mCodeBlockSingle[2] ?? ""], true, line);
+      continue;
+    }
+
+    const mCodeBlockOpen = line.match(XML_CODEBLOCK_OPEN_RE);
+    if (mCodeBlockOpen) {
+      const attrs = parseCodeBlockTagAttrs(mCodeBlockOpen[1]);
+      mode = {
+        t: "codeblock",
+        language: attrs.lang,
+        path: attrs.path,
+        startOffset: lineOffsets[i] ?? 0,
+        body: [],
       };
       continue;
     }
@@ -410,6 +615,7 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
         t: "xml",
         tag: "WRITE",
         timeout: "10s",
+        explicitLang: Option_none,
         writePath: mWriteOpen[1],
         startOffset: lineOffsets[i] ?? 0,
         body: [],
@@ -430,7 +636,15 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
     recentProse.push(line);
   }
 
-  if (mode.t === "fence") {
+  if (mode.t === "codeblock") {
+    emitCodeBlockTag(
+      mode.language,
+      mode.path,
+      mode.body,
+      false,
+      normalized.slice(mode.startOffset),
+    );
+  } else if (mode.t === "fence") {
     const code = mode.lines.join("\n");
     const detectedPath = extractPathFromLines(recentProse) ?? detectCommentPath(code);
     tokens.push({
@@ -453,6 +667,8 @@ export function scanResponseTokens(rawText: string, turnId = "seg"): ResponseTok
       emitXmlCommand(
         mode.tag,
         mode.timeout,
+        mode.explicitLang,
+        "",
         mode.writePath,
         finalizedBody,
         normalized.slice(mode.startOffset, rawEnd),

@@ -115,6 +115,7 @@
 									bridge.runTurnCommands(tId, turnId, selectedBlocks)}
 								onSendResult={(tId, res) => bridge.sendExecutionResults(tId, [res])}
 								onSendBatchResults={(tId, results) => bridge.sendExecutionResults(tId, results)}
+								onEditTurn={(tId, turnId, chatContent) => bridge.editTurn(tId, turnId, chatContent)}
 							/>
 						{/each}
 
