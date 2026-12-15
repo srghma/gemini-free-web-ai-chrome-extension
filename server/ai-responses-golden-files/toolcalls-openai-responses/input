@@ -1,0 +1,1 @@
+{"output":[{"type":"reasoning","summary":[{"type":"summary_text","text":"thinking"}]},{"type":"function_call","call_id":"fc_99","name":"python","arguments":"{\"code\":\"print(42)\"}"}]}

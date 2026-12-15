@@ -1,0 +1,45 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "python",
+        "timeout": "1h",
+        "code": "x = 1\nprint(x)",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "python",
+      "timeout": "1h",
+      "code": "x = 1\nprint(x)",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "python",
+        "timeout": "1h",
+        "code": "x = 1\nprint(x)",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "x = 1\nprint(x)",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

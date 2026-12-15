@@ -1,0 +1,42 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "bash",
+        "timeout": "1h",
+        "code": "ls -la",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "bash",
+      "timeout": "1h",
+      "code": "ls -la",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "bash",
+        "timeout": "1h",
+        "code": "ls -la",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "Let me check:\n<function_calls>\n  <invoke name=\"bash\">\n    <parameter name=\"command\">ls -la</parameter>\n  </invoke>\n</function_calls>"
+    }
+  ]
+}

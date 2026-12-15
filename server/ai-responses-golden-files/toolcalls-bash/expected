@@ -1,0 +1,45 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "bash",
+        "timeout": "1h",
+        "code": "echo hi",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "bash",
+      "timeout": "1h",
+      "code": "echo hi",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "bash",
+        "timeout": "1h",
+        "code": "echo hi",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "tool_calls",
+      "code": "[{\"name\":\"bash\",\"arguments\":{\"command\":\"echo hi\"}}]",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

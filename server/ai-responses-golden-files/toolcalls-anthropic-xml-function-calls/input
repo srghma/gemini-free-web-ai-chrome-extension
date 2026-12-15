@@ -1,0 +1,6 @@
+Let me check:
+<function_calls>
+  <invoke name="bash">
+    <parameter name="command">ls -la</parameter>
+  </invoke>
+</function_calls>

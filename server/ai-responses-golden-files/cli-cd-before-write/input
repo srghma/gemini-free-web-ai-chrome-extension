@@ -1,0 +1,5 @@
+CD sub
+WRITE x.txt
+```txt
+in sub
+```

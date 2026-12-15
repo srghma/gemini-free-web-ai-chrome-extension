@@ -1,0 +1,1 @@
+<invoke name="cd"><parameter name="path">/tmp</parameter></invoke>

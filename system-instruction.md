@@ -51,23 +51,15 @@ WRITE abs_or_rel_path
 
 ## Protocol 2 — XML-style `<TAGS>`
 
-Same commands, one per tag. For `EXECUTE` and `WRITE`, the body may be **fenceless** (single-line or multi-line) or wrapped in a fenced code block (fences optional); for `DELETE` and `CD`, put the path between the tags.
-
 **Execute** (fenceless or fenced; untagged defaults to Python):
 
-<EXECUTE>print("hi")</EXECUTE>
+<CodeBlock language="python" editable>print("hi")</CodeBlock>
 
-<EXECUTE>
+<CodeBlock>
 print("hi")
-</EXECUTE>
+</CodeBlock>
 
-<EXECUTE>
-```py
-print("hi")
-```
-</EXECUTE>
-
-Optional timeout: `<EXECUTE timeout=10m> … </EXECUTE>`.
+Optional timeout: `<CodeBlock timeout=10m> … </CodeBlock>`.
 
 **Create or update a file** (fenceless or fenced):
 
@@ -77,17 +69,11 @@ Optional timeout: `<EXECUTE timeout=10m> … </EXECUTE>`.
 ...file content
 </WRITE>
 
-<WRITE abs_or_rel_path>
-```any
-...file content
-```
-</WRITE>
-
 **Delete a file**: `<DELETE>abs_or_rel_path</DELETE>`
 
 **Change working directory**: `<CD>abs_or_rel_path</CD>`
 
-`IGNORE_PREV` on its own line still works — it cancels the previous command regardless of which protocol emitted it.
+**Cancel the preceding block**: put `IGNORE_PREV` alone on the next line.
 
 ---
 

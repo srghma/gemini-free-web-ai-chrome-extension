@@ -1,0 +1,1 @@
+{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_abc","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo openai\"}"}}]}}]}

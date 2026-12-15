@@ -1,0 +1,52 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "export const x = 1",
+        "rawTrigger": "WRITE",
+        "path": "src/foo.ts"
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "write_file",
+      "timeout": "10s",
+      "code": "export const x = 1",
+      "rawTrigger": "WRITE",
+      "path": "src/foo.ts"
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "export const x = 1",
+        "rawTrigger": "WRITE",
+        "path": "src/foo.ts"
+      }
+    ]
+  },
+  "files": [
+    {
+      "index": 0,
+      "relativePath": "src/foo.ts",
+      "content": "export const x = 1",
+      "language": "ts"
+    }
+  ],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "ts",
+      "code": "export const x = 1",
+      "closed": true,
+      "detectedPath": "src/foo.ts"
+    }
+  ]
+}

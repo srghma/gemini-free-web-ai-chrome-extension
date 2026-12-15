@@ -1,0 +1,45 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "hello anthropic",
+        "rawTrigger": "WRITE",
+        "path": "note.txt"
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "write_file",
+      "timeout": "10s",
+      "code": "hello anthropic",
+      "rawTrigger": "WRITE",
+      "path": "note.txt"
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "hello anthropic",
+        "rawTrigger": "WRITE",
+        "path": "note.txt"
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "tool_calls",
+      "code": "{\"type\":\"tool_use\",\"id\":\"toolu_01\",\"name\":\"write_file\",\"input\":{\"path\":\"note.txt\",\"content\":\"hello anthropic\"}}",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

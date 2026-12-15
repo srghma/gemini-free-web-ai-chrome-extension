@@ -1,0 +1,4 @@
+<EXECUTE>
+x = 1
+print(x)
+</EXECUTE>

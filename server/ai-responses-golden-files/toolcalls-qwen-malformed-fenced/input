@@ -1,0 +1,8 @@
+```tool_calls
+[
+  {"name": "bash", "arguments": {"command": "cd /home/srghma/projects/narya && grep -rn \"^type t =\" lib/core/term.ml lib/core/value.ml lib/core/raw.ml 2>/dev/null | head -20"},
+  {"name": "bash", "arguments": {"command": "cd /home/srghma/projects/narya && head -200 lib/core/term.ml"},
+  {"name": "bash", "arguments": {"command": "cd /home/srghma/projects/narya && head -200 lib/core/value.ml"},
+  {"name": "bash", "arguments": {"command": "cd /home/srghma/projects/narya && head -200 lib/core/raw.ml"}
+]
+```

@@ -1,0 +1,45 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "bash",
+        "timeout": "1h",
+        "code": "echo bash_detected_ok",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "bash",
+      "timeout": "1h",
+      "code": "echo bash_detected_ok",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "bash",
+        "timeout": "1h",
+        "code": "echo bash_detected_ok",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "bash",
+      "code": "echo bash_detected_ok",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

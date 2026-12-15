@@ -340,6 +340,54 @@ describe("XML-tag command protocol", () => {
     expect(pyAilib).toHaveLength(1);
     expect(pyAilib[0]?.lang).toBe("python");
   });
+
+  it("parses <escape>-wrapped XML commands (single-line, multi-line, and fenced)", () => {
+    expect(parseCmds('<escape><EXECUTE python>print("hi")</EXECUTE></escape>')).toMatchObject([
+      { lang: "python", code: 'print("hi")' },
+    ]);
+
+    const multiSeparate = [
+      "<escape>",
+      "<EXECUTE python>",
+      'print("hi")',
+      "</EXECUTE>",
+      "</escape>",
+    ].join("\n");
+    expect(parseCmds(multiSeparate)).toMatchObject([{ lang: "python", code: 'print("hi")' }]);
+
+    const multiInline = ["<escape><EXECUTE python>", 'print("hi")', "</EXECUTE></escape>"].join(
+      "\n",
+    );
+    expect(parseCmds(multiInline)).toMatchObject([{ lang: "python", code: 'print("hi")' }]);
+
+    const otherCmds = [
+      "<escape><WRITE foo.txt>hello</WRITE></escape>",
+      "<escape><DELETE>old.txt</DELETE></escape>",
+      "<escape><CD>~/dir</CD></escape>",
+    ].join("\n");
+    expect(parseCmds(otherCmds)).toMatchObject([
+      { lang: "write_file", path: "foo.txt", code: "hello" },
+      { lang: "delete_file", path: "old.txt" },
+      { lang: "cd", code: "~/dir" },
+    ]);
+
+    const fenced = [
+      "```bash",
+      '<escape><EXECUTE python>print("hi")</EXECUTE></escape>',
+      "```",
+    ].join("\n");
+    expect(parseCmds(fenced)).toMatchObject([{ lang: "python", code: 'print("hi")' }]);
+
+    // Inner <escape> inside payload and doc fences remain intact
+    expect(
+      parseCmds('<escape><EXECUTE python>print("<escape>hi</escape>")</EXECUTE></escape>'),
+    ).toMatchObject([{ lang: "python", code: 'print("<escape>hi</escape>")' }]);
+    expect(
+      parseCmds(
+        ["```md", '<escape><EXECUTE python>print("hi")</EXECUTE></escape>', "```"].join("\n"),
+      ),
+    ).toHaveLength(0);
+  });
 });
 
 describe("tool_calls protocol (via parseCommandsFromTurn)", () => {

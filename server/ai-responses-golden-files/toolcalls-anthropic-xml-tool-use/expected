@@ -1,0 +1,42 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "delete_file",
+        "timeout": "10s",
+        "code": "",
+        "rawTrigger": "DELETE",
+        "path": "old.txt"
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "delete_file",
+      "timeout": "10s",
+      "code": "",
+      "rawTrigger": "DELETE",
+      "path": "old.txt"
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "delete_file",
+        "timeout": "10s",
+        "code": "",
+        "rawTrigger": "DELETE",
+        "path": "old.txt"
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "<tool_use><name>delete_file</name><input>{\"path\":\"old.txt\"}</input></tool_use>"
+    }
+  ]
+}

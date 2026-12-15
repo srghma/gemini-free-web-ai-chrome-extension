@@ -1,0 +1,5 @@
+<EXECUTE python>
+```bash
+print(1)
+```
+</EXECUTE>

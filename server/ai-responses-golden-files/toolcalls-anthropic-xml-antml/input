@@ -1,0 +1,6 @@
+<antml:function_calls>
+<antml:invoke name="write_file">
+<antml:parameter name="path">x.txt</antml:parameter>
+<antml:parameter name="content">abc</antml:parameter>
+</antml:invoke>
+</antml:function_calls>

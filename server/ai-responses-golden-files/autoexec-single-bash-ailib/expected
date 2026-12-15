@@ -1,0 +1,29 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [
+    {
+      "lang": "bash",
+      "timeout": "1h",
+      "code": "echo ailib",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "bash",
+      "code": "echo ailib",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

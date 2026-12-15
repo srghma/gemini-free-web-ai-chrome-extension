@@ -1,0 +1,9 @@
+<EXECUTE>
+```bash
+echo one
+```
+</EXECUTE>
+
+<WRITE out.txt>
+two
+</WRITE>

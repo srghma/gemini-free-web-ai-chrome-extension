@@ -1,0 +1,80 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "hi",
+        "rawTrigger": "WRITE",
+        "path": "x.txt"
+      },
+      {
+        "lang": "python",
+        "timeout": "1h",
+        "code": "print(1)",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "write_file",
+      "timeout": "10s",
+      "code": "hi",
+      "rawTrigger": "WRITE",
+      "path": "x.txt"
+    },
+    {
+      "lang": "python",
+      "timeout": "1h",
+      "code": "print(1)",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "hi",
+        "rawTrigger": "WRITE",
+        "path": "x.txt"
+      },
+      {
+        "lang": "python",
+        "timeout": "1h",
+        "code": "print(1)",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "files": [
+    {
+      "index": 0,
+      "relativePath": "x.txt",
+      "content": "hi",
+      "language": "text"
+    }
+  ],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "text",
+      "code": "hi",
+      "closed": true,
+      "detectedPath": "x.txt"
+    },
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "print(1)",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

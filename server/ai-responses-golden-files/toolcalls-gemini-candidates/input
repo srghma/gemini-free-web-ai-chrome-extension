@@ -1,0 +1,1 @@
+{"candidates":[{"content":{"parts":[{"text":"sure"},{"functionCall":{"name":"python","args":{"code":"print(1 + 1)"}}}]}}]}

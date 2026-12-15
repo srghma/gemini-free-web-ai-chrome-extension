@@ -1,0 +1,4 @@
+<CodeBlock language="python" editable>
+import ailib
+print(1)
+</CodeBlock>

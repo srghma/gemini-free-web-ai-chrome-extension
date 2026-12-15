@@ -1,0 +1,7 @@
+Let me inspect those files.
+
+tool_calls
+[
+  {"name": "bash", "arguments": {"command": "head -200 lib/core/term.ml"}},
+  {"name": "bash", "arguments": {"command": "head -200 lib/core/value.ml"}}
+]

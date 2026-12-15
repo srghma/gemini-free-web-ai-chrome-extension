@@ -1,0 +1,4 @@
+<EXECUTE python>
+echo = 1
+print(echo)
+</EXECUTE>

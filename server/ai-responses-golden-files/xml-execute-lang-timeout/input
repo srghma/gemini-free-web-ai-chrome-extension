@@ -1,0 +1,3 @@
+<EXECUTE bash timeout=5m>
+python3 --version
+</EXECUTE>

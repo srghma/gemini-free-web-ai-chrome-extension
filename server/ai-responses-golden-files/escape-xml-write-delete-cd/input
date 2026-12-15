@@ -1,0 +1,3 @@
+<escape><WRITE foo.txt>hello</WRITE></escape>
+<escape><DELETE>old.txt</DELETE></escape>
+<escape><CD>~/dir</CD></escape>

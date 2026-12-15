@@ -1,0 +1,42 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "cd",
+        "timeout": "10s",
+        "code": "/tmp",
+        "rawTrigger": "CD",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "cd",
+      "timeout": "10s",
+      "code": "/tmp",
+      "rawTrigger": "CD",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "cd",
+        "timeout": "10s",
+        "code": "/tmp",
+        "rawTrigger": "CD",
+        "path": ""
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "<invoke name=\"cd\"><parameter name=\"path\">/tmp</parameter></invoke>"
+    }
+  ]
+}

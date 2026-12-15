@@ -1,0 +1,29 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [
+    {
+      "lang": "python",
+      "timeout": "1h",
+      "code": "import ailib",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "",
+      "code": "import ailib",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+<EXECUTE>
+import ailib
+print(1)
+</EXECUTE>

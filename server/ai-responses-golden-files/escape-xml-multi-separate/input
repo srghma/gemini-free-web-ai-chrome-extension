@@ -1,0 +1,5 @@
+<escape>
+<EXECUTE python>
+print("hi")
+</EXECUTE>
+</escape>

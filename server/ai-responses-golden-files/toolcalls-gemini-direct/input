@@ -1,0 +1,1 @@
+{"functionCall":{"name":"bash","args":{"command":"uname -a"}}}

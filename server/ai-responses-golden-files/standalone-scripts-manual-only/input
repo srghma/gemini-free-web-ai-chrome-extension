@@ -1,0 +1,7 @@
+Try running these:
+```bash
+echo one
+```
+```python
+print(2)
+```

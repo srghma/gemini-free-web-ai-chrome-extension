@@ -1,0 +1,73 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "export const x = 1;",
+        "rawTrigger": "WRITE",
+        "path": "src/b.ts"
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "write_file",
+      "timeout": "10s",
+      "code": "export const x = 1;",
+      "rawTrigger": "WRITE",
+      "path": "src/b.ts"
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "export const x = 1;",
+        "rawTrigger": "WRITE",
+        "path": "src/b.ts"
+      }
+    ]
+  },
+  "files": [
+    {
+      "index": 0,
+      "relativePath": "src/a.py",
+      "content": "print(1)",
+      "language": "python"
+    },
+    {
+      "index": 1,
+      "relativePath": "src/b.ts",
+      "content": "export const x = 1;",
+      "language": "ts"
+    }
+  ],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "### `src/a.py`"
+    },
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "print(1)",
+      "closed": true,
+      "detectedPath": "src/a.py"
+    },
+    {
+      "kind": "prose",
+      "text": "WRITE src/b.ts"
+    },
+    {
+      "kind": "code",
+      "language": "ts",
+      "code": "export const x = 1;",
+      "closed": true,
+      "detectedPath": "src/b.ts"
+    }
+  ]
+}

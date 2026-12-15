@@ -1,0 +1,2 @@
+<WRITE x.txt>hi</WRITE>
+<EXECUTE>print(1)</EXECUTE>

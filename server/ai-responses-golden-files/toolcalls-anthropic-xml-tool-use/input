@@ -1,0 +1,1 @@
+<tool_use><name>delete_file</name><input>{"path":"old.txt"}</input></tool_use>

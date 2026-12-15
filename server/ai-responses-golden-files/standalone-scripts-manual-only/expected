@@ -1,0 +1,47 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [
+    {
+      "lang": "bash",
+      "timeout": "1h",
+      "code": "echo one",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    },
+    {
+      "lang": "python",
+      "timeout": "1h",
+      "code": "print(2)",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "Try running these:"
+    },
+    {
+      "kind": "code",
+      "language": "bash",
+      "code": "echo one",
+      "closed": true,
+      "detectedPath": null
+    },
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "print(2)",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

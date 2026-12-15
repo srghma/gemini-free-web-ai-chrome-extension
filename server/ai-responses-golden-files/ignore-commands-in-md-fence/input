@@ -1,0 +1,5 @@
+```md
+EXECUTE
+WRITE foo.txt
+DELETE bar.txt
+```

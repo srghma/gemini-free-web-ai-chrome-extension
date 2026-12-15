@@ -1,0 +1,63 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "delete_file",
+        "timeout": "10s",
+        "code": "",
+        "rawTrigger": "DELETE",
+        "path": "old.txt"
+      },
+      {
+        "lang": "cd",
+        "timeout": "10s",
+        "code": "~/projects/thing",
+        "rawTrigger": "CD",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "delete_file",
+      "timeout": "10s",
+      "code": "",
+      "rawTrigger": "DELETE",
+      "path": "old.txt"
+    },
+    {
+      "lang": "cd",
+      "timeout": "10s",
+      "code": "~/projects/thing",
+      "rawTrigger": "CD",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "delete_file",
+        "timeout": "10s",
+        "code": "",
+        "rawTrigger": "DELETE",
+        "path": "old.txt"
+      },
+      {
+        "lang": "cd",
+        "timeout": "10s",
+        "code": "~/projects/thing",
+        "rawTrigger": "CD",
+        "path": ""
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "<DELETE>old.txt</DELETE>\n<CD>~/projects/thing</CD>"
+    }
+  ]
+}

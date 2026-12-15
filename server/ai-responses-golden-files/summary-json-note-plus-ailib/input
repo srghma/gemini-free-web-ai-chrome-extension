@@ -1,0 +1,7 @@
+```json
+{"note": "not a tool call"}
+```
+```py
+import ailib
+ailib.log_ok('done')
+```

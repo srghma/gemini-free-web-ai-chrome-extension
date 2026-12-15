@@ -1,0 +1,56 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "bash",
+        "timeout": "1h",
+        "code": "echo markdown",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "bash",
+      "timeout": "1h",
+      "code": "echo markdown",
+      "rawTrigger": "EXECUTE",
+      "path": ""
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "bash",
+        "timeout": "1h",
+        "code": "echo markdown",
+        "rawTrigger": "EXECUTE",
+        "path": ""
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "EXECUTE"
+    },
+    {
+      "kind": "code",
+      "language": "bash",
+      "code": "echo markdown",
+      "closed": true,
+      "detectedPath": null
+    },
+    {
+      "kind": "code",
+      "language": "tool_calls",
+      "code": "[{\"name\":\"bash\",\"arguments\":{\"command\":\"echo tool\"}}]",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+name = "lean-server-parser-model"
+version = "0.1.0"
+defaultTargets = ["lean-server-parser-model"]
+
+[[lean_lib]]
+name = "LeanServerParserModel"
+
+[[lean_exe]]
+name = "lean-server-parser-model"
+root = "Main"
+
+testDriver = "lean-server-parser-model"

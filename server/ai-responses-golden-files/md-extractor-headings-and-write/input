@@ -1,0 +1,8 @@
+### `src/a.py`
+```python
+print(1)
+```
+WRITE src/b.ts
+```ts
+export const x = 1;
+```

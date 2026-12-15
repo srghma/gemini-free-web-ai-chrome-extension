@@ -1,0 +1,21 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "python",
+      "code": "",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

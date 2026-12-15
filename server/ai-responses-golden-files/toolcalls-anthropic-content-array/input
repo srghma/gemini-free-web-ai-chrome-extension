@@ -1,0 +1,1 @@
+{"role":"assistant","content":[{"type":"thinking","thinking":"plan first"},{"type":"text","text":"Running tool"},{"type":"tool_use","id":"toolu_02","name":"ailib","input":{"code":"print('ok')"}}]}

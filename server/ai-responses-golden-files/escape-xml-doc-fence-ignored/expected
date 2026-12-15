@@ -1,0 +1,21 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": []
+  },
+  "manual": [],
+  "autoExec": {
+    "t": "ok",
+    "v": []
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "md",
+      "code": "<escape><EXECUTE python>print(\"hi\")</EXECUTE></escape>",
+      "closed": true,
+      "detectedPath": null
+    }
+  ]
+}

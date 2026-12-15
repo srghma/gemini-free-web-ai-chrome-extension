@@ -1,0 +1,56 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "hello world",
+        "rawTrigger": "WRITE",
+        "path": "hello.txt"
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "write_file",
+      "timeout": "10s",
+      "code": "hello world",
+      "rawTrigger": "WRITE",
+      "path": "hello.txt"
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "hello world",
+        "rawTrigger": "WRITE",
+        "path": "hello.txt"
+      }
+    ]
+  },
+  "files": [
+    {
+      "index": 0,
+      "relativePath": "hello.txt",
+      "content": "hello world",
+      "language": "txt"
+    }
+  ],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "WRITE hello.txt"
+    },
+    {
+      "kind": "code",
+      "language": "txt",
+      "code": "hello world",
+      "closed": true,
+      "detectedPath": "hello.txt"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+EXECUTE
+```bash
+echo markdown
+```
+```tool_calls
+[{"name":"bash","arguments":{"command":"echo tool"}}]
+```

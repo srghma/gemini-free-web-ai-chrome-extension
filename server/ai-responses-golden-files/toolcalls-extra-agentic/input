@@ -1,0 +1,3 @@
+```tool_calls
+[{"name":"run_shell_command","arguments":{"command":"echo gem"}},{"name":"write_to_file","arguments":{"path":"f.txt","content":"v1"}},{"name":"read_file","arguments":{"path":"f.txt","offset":1,"limit":5}},{"name":"edit_file","arguments":{"path":"f.txt","old_string":"v1","new_string":"v2"}},{"name":"list_dir","arguments":{"path":"."}},{"name":"grep","arguments":{"pattern":"foo","path":"src"}},{"name":"glob","arguments":{"pattern":"*.ts"}},{"name":"pwd","arguments":{}}]
+```

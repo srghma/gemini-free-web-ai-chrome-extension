@@ -1,0 +1,4 @@
+<EXECUTE>
+cd /tmp && ls -la
+git status
+</EXECUTE>

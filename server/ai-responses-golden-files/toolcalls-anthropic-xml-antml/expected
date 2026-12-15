@@ -1,0 +1,42 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "abc",
+        "rawTrigger": "WRITE",
+        "path": "x.txt"
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "write_file",
+      "timeout": "10s",
+      "code": "abc",
+      "rawTrigger": "WRITE",
+      "path": "x.txt"
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "abc",
+        "rawTrigger": "WRITE",
+        "path": "x.txt"
+      }
+    ]
+  },
+  "files": [],
+  "segments": [
+    {
+      "kind": "prose",
+      "text": "<antml:function_calls>\n<antml:invoke name=\"write_file\">\n<antml:parameter name=\"path\">x.txt</antml:parameter>\n<antml:parameter name=\"content\">abc</antml:parameter>\n</antml:invoke>\n</antml:function_calls>"
+    }
+  ]
+}

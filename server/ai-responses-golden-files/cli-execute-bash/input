@@ -1,0 +1,4 @@
+EXECUTE
+```bash
+echo from_cli
+```

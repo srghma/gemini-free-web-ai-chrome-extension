@@ -1,0 +1,17 @@
+{
+  "explicit": {
+    "t": "error",
+    "error": {
+      "type": "empty-input"
+    }
+  },
+  "manual": [],
+  "autoExec": {
+    "t": "error",
+    "error": {
+      "type": "empty-input"
+    }
+  },
+  "files": [],
+  "segments": []
+}

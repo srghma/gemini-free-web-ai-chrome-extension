@@ -1,0 +1,5 @@
+<WRITE src/foo.ts>
+```ts
+export const x = 1
+```
+</WRITE>

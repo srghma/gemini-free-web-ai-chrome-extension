@@ -1,0 +1,11 @@
+CD ~/projects
+WRITE bad.py
+```python
+oops
+```
+IGNORE_PREV
+WRITE TO good.py
+```python
+print(1)
+```
+DELETE old.py

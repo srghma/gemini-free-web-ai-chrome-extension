@@ -1,0 +1,52 @@
+{
+  "explicit": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "hello",
+        "rawTrigger": "WRITE",
+        "path": "foo.txt"
+      }
+    ]
+  },
+  "manual": [
+    {
+      "lang": "write_file",
+      "timeout": "10s",
+      "code": "hello",
+      "rawTrigger": "WRITE",
+      "path": "foo.txt"
+    }
+  ],
+  "autoExec": {
+    "t": "ok",
+    "v": [
+      {
+        "lang": "write_file",
+        "timeout": "10s",
+        "code": "hello",
+        "rawTrigger": "WRITE",
+        "path": "foo.txt"
+      }
+    ]
+  },
+  "files": [
+    {
+      "index": 0,
+      "relativePath": "foo.txt",
+      "content": "hello",
+      "language": "text"
+    }
+  ],
+  "segments": [
+    {
+      "kind": "code",
+      "language": "text",
+      "code": "hello",
+      "closed": true,
+      "detectedPath": "foo.txt"
+    }
+  ]
+}

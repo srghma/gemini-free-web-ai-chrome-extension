@@ -1,0 +1,3 @@
+```tool_calls
+[{"name":"write_file","arguments":{"path":"a.txt","content":"hi"}},{"name":"bash","arguments":{"command":"echo from_tool"}}]
+```

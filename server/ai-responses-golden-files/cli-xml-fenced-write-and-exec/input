@@ -1,0 +1,10 @@
+<WRITE x.txt>
+```txt
+xml body
+```
+</WRITE>
+<EXECUTE>
+```bash
+echo from_xml
+```
+</EXECUTE>
