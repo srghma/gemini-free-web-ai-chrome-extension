@@ -232,4 +232,76 @@ def prismaticCodec {α β : Type} (name : String)
       | none => .error (.named name (.unexpectedValue j)))
     (fun b => Codec.encodeRaw c (review b))
 
+/-- Lazy ordered alternative over codec thunks (avoids evaluating unused codecs). -/
+def firstOf {α : Type} : List (Unit → JsonCodec α) → JsonCodec α
+  | [] => Codec.codec' (fun j => .error (.unexpectedValue j)) (fun _ => .null)
+  | [c] => c ()
+  | c :: cs =>
+    { decode := fun j =>
+        match (c ()).decode j with
+        | .ok v => .ok v
+        | .error _ => (firstOf cs).decode j
+      encode := (c ()).encode }
+
+@[inline] def satisfies {α : Type} (name : String) (pred : α → Bool) (c : JsonCodec α) :
+    JsonCodec α :=
+  prismaticCodec name (fun a => if pred a then some a else none) id c
+
+/-- Required property matching `canonicalKey` or the first present alias in `aliases`.
+    Reports `.atKey usedKey` on decode failure or `.atKey canonicalKey .missingValue` if absent. -/
+def propAlias {α : Type} (canonicalKey : String) (aliases : List String)
+    (c : JsonCodec α) : JPropCodec α where
+  decode j :=
+    match j with
+    | .obj m =>
+      let keys := canonicalKey :: aliases
+      match keys.findSome? (fun k => (m.get? k).map (k, ·)) with
+      | some (k, v) => mapDecodeErr (.atKey k) (c.decode v)
+      | none => .error (.atKey canonicalKey .missingValue)
+    | _ => .error (.typeMismatch "Object")
+  encode a := ([(canonicalKey, Codec.encodeRaw c a)], a)
+
+/-- Strict optional property across `canonicalKey :: aliases` (propagates decode error if present). -/
+def propAliasOptional {α : Type} (canonicalKey : String) (aliases : List String)
+    (c : JsonCodec α) : JPropCodec (Option α) where
+  decode j :=
+    match j with
+    | .obj m =>
+      let keys := canonicalKey :: aliases
+      match keys.findSome? (fun k => (m.get? k).map (k, ·)) with
+      | some (k, v) => some <$> mapDecodeErr (.atKey k) (c.decode v)
+      | none => .ok none
+    | _ => .error (.typeMismatch "Object")
+  encode
+    | none => ([], none)
+    | some a => ([(canonicalKey, Codec.encodeRaw c a)], some a)
+
+/-- Strict defaulted property across `canonicalKey :: aliases` (propagates decode error if present). -/
+def propAliasDefault {α : Type} (canonicalKey : String) (aliases : List String)
+    (defaultVal : α) (c : JsonCodec α) : JPropCodec α where
+  decode j :=
+    match j with
+    | .obj m =>
+      let keys := canonicalKey :: aliases
+      match keys.findSome? (fun k => (m.get? k).map (k, ·)) with
+      | some (k, v) => mapDecodeErr (.atKey k) (c.decode v)
+      | none => .ok defaultVal
+    | _ => .error (.typeMismatch "Object")
+  encode a := ([(canonicalKey, Codec.encodeRaw c a)], a)
+
+/-- Lenient defaulted property across `canonicalKey :: aliases` (falls back to `defaultVal` if missing or wrong type). -/
+def propAliasDefaultTry {α : Type} (canonicalKey : String) (aliases : List String)
+    (defaultVal : α) (c : JsonCodec α) : JPropCodec α where
+  decode j :=
+    match j with
+    | .obj m =>
+      let keys := canonicalKey :: aliases
+      let hit := keys.findSome? fun k =>
+        match m.get? k with
+        | some v => match c.decode v with | .ok a => some a | .error _ => none
+        | none => none
+      .ok (hit.getD defaultVal)
+    | _ => .error (.typeMismatch "Object")
+  encode a := ([(canonicalKey, Codec.encodeRaw c a)], a)
+
 end JsonCodec

@@ -26,6 +26,9 @@ name = "ServerSpec"
 [[lean_lib]]
 name = "NonEmptyExtra"
 
+[[lean_lib]]
+name = "LenientJsonParser"
+
 [[lean_exe]]
 name = "ai-response-parser-spec"
 root = "AiResponseParserSpec.Main"

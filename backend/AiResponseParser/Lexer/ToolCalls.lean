@@ -3,7 +3,7 @@ import AiResponseParser.ParseItExtra
 import AiResponseParser.Lexer.Types
 import AiResponseParser.Lexer.Attrs
 import AiResponseParser.Lexer.Fences
-import AiResponseParser.LenientJson
+import LenientJsonParser
 import AiResponseParser.StringUtils
 
 namespace AiResponseParser.Lexer
@@ -11,6 +11,7 @@ namespace AiResponseParser.Lexer
 open ParseIt
 open ParseIt.Char
 open AiResponseParser
+open LenientJsonParser
 open AiResponseParser.ParseItExtra
 
 private partial def pXmlParam (openPfx closeTag : String.Slice) : CharP XmlToolParam := do

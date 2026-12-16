@@ -8,8 +8,11 @@ open Lean
 open Lean.Parser.Term
 
 private def mkCtorApp (base : TSyntax `term) (args : Array Ident) : MacroM (TSyntax `term) := do
-  args.foldlM (init := base) fun acc arg =>
-    `(term| $acc:term $arg:ident)
+  if args.isEmpty then
+    return base
+  else
+    let argTerms : TSyntaxArray `term := args.map fun arg => (⟨arg.raw⟩ : TSyntax `term)
+    return Syntax.mkApp base argTerms
 
 private def mkAppendExpr (idents : Array Ident) : MacroM (TSyntax `term) := do
   let terms := idents.map fun ident => (⟨ident.raw⟩ : TSyntax `term)
@@ -58,9 +61,9 @@ macro_rules
           $[$encStmts]* })
 
 declare_syntax_cat jsonSumArm
-syntax "|" "." ident : jsonSumArm
-syntax "|" "." ident "=>" "{" term,+ "}" : jsonSumArm
-syntax "|" "." ident "=>" term : jsonSumArm
+syntax (name := jsonSumArmNullary) "|" "." ident : jsonSumArm
+syntax (name := jsonSumArmRecord)  "|" "." ident "=>" "{" term,+ "}" : jsonSumArm
+syntax (name := jsonSumArmTerm)    "|" "." ident "=>" term : jsonSumArm
 
 syntax "sumCodec" str term jsonSumArm* : term
 
@@ -70,20 +73,22 @@ macro_rules
     let mut encAlts : Array (TSyntax ``Lean.Parser.Term.matchAltExpr) := #[]
     for armWithChoice in arms do
       let armRaw :=
-        if armWithChoice.raw.getKind == `choice then armWithChoice.raw.getArg 1
+        if armWithChoice.raw.getKind == `choice then
+          let args := armWithChoice.raw.getArgs
+          (args.find? (fun stx => stx.getKind == ``jsonSumArmRecord)).getD (armWithChoice.raw.getArg 0)
         else armWithChoice.raw
-      let arm : TSyntax `jsonSumArm := ⟨armRaw⟩
-      Macro.throwError s!"SELECTED kind={armRaw.getKind}; args={armRaw.getNumArgs}; ctor={reprStr armRaw[2]}; arg4kind={armRaw[4].getKind}"
-      match arm with
-      | `(jsonSumArm| | .$ctor:ident) =>
-        let tagLit := Syntax.mkStrLit ctor.getId.toString
+      let kind := armRaw.getKind
+      if kind == ``jsonSumArmNullary then
+        let ctor : Ident := ⟨armRaw[2]⟩
+        let tagLit := Syntax.mkStrLit ctor.getId.eraseMacroScopes.toString
         decAlts := decAlts.push (← `(Lean.Parser.Term.matchAltExpr|
           | $tagLit => .ok .$ctor))
         encAlts := encAlts.push (← `(Lean.Parser.Term.matchAltExpr|
           | .$ctor => Lean.Json.mkObj [("tag", .str $tagLit)]))
-      | `(jsonSumArm| | .$ctor:ident => { $ps,* }) =>
-        let tagLit := Syntax.mkStrLit ctor.getId.toString
-        let psArr := ps.getElems
+      else if kind == ``jsonSumArmRecord then
+        let ctor : Ident := ⟨armRaw[2]⟩
+        let tagLit := Syntax.mkStrLit ctor.getId.eraseMacroScopes.toString
+        let psArr : Array (TSyntax `term) := armRaw[5].getSepArgs.map (⟨·⟩)
         let mut xs : Array Ident := #[]
         let mut rs : Array Ident := #[]
         for i in [0:psArr.size] do
@@ -114,8 +119,10 @@ macro_rules
         encAlts := encAlts.push (← `(Lean.Parser.Term.matchAltExpr|
           | $ctorPat:term => Id.run do
             $[$encStmts]*))
-      | `(jsonSumArm| | .$ctor:ident => $codec:term) =>
-        let tagLit := Syntax.mkStrLit ctor.getId.toString
+      else if kind == ``jsonSumArmTerm then
+        let ctor : Ident := ⟨armRaw[2]⟩
+        let codec : TSyntax `term := ⟨armRaw[4]⟩
+        let tagLit := Syntax.mkStrLit ctor.getId.eraseMacroScopes.toString
         decAlts := decAlts.push (← `(Lean.Parser.Term.matchAltExpr|
           | $tagLit => do
             let _val ← (JsonCodec.prop "value" JsonCodec.json).decode _obj
@@ -125,15 +132,21 @@ macro_rules
         encAlts := encAlts.push (← `(Lean.Parser.Term.matchAltExpr|
           | .$ctor _x =>
             Lean.Json.mkObj [("tag", .str $tagLit), ("value", Codec.encodeRaw ($codec) _x)]))
-      | _ => Macro.throwUnsupported
+      else
+        Macro.throwUnsupported
 
     `(Codec.codec'
-        (fun (j : Lean.Json) => JsonCodec.mapDecodeErr (.named $name) do
-          let _obj ← JsonCodec.jobject.decode j
-          let _tag ← (JsonCodec.prop "tag" JsonCodec.string).decode _obj
-          match _tag with
-          $decAlts:matchAlt*
-          | _ => .error (.atKey "tag" (.unexpectedValue (.str _tag))))
+        (fun (j : Lean.Json) =>
+          JsonCodec.mapDecodeErr (.named $name)
+            (match JsonCodec.jobject.decode j with
+             | .error _e => .error _e
+             | .ok _obj =>
+               match (JsonCodec.prop "tag" JsonCodec.string).decode _obj with
+               | .error _e => .error _e
+               | .ok _tag =>
+                 match _tag with
+                 $decAlts:matchAlt*
+                 | _ => .error (.atKey "tag" (.unexpectedValue (.str _tag)))))
         (fun (v : $ty) =>
           match v with
           $encAlts:matchAlt*))

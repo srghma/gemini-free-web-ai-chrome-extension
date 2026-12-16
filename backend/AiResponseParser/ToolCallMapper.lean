@@ -1,470 +1,502 @@
 import Lean.Data.Json
-import Std.Data.HashSet
+import Std.Data.HashMap
 import NonEmpty.String.Basic
+import NonEmpty.StringSlice.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
+import Codec
+import JsonCodec
+import NonEmptyExtra
 import AiResponseParser.Types
-import AiResponseParser.Types.ToString
 import AiResponseParser.Types.FromString
+import AiResponseParser.Types.ToString
 import AiResponseParser.StringUtils
 import AiResponseParser.JsonToolProviders
+import LenientJsonParser
 
 namespace AiResponseParser
 
 open Lean
 open NonEmpty.String
+open NonEmpty.StringSlice
 open NonEmpty.ListCorrectByConstruction
 open KnownCodeLanguages
+open JsonCodec
+open NonEmptyExtra
+open LenientJsonParser
 
-private def nes (s : String) (h : s ≠ "" := by decide) : NonEmptyString := ⟨s, h⟩
+private def nesSlice (s : String) (h : s.toSlice.isEmpty = false := by decide) :
+    NonEmptyStringSlice :=
+  ⟨s.toSlice, h⟩
 
-private def argPath (base : JsonPath) (argName : NonEmptyString) : JsonPath :=
-  base ++ [.key (nes "arguments"), .key argName]
+private def nesStr (s : String) (h : s ≠ "" := by decide) : NonEmptyString :=
+  ⟨s, h⟩
 
 private def argsPath (base : JsonPath) : JsonPath :=
-  base ++ [.key (nes "arguments")]
+  base ++ [.key (nesSlice "arguments")]
 
-private def mkErr (path : JsonPath) (rawName : String.Slice) (reason : UnsupportedToolReason) :
-    Sum ToolCommand UnsupportedToolCommand :=
-  .inr {
-    path := path
-    name := rawName.trimAscii.copy
-    reason := reason
-  }
+-- ============================================================
+-- Domain argument JsonCodecs
+-- ============================================================
 
-private def pickNonEmptyStrKey (args : Json) (keys : List String) : Option (String × NonEmptyString) :=
-  keys.findSome? fun k =>
-    match getField? args k with
-    | some (.str s) =>
-      (NonEmptyString.fromString? s).map fun v => (k, v)
-    | _ => none
+private def codeSliceCodec : JsonCodec.JsonCodec NonEmptyStringSlice :=
+  Codec.codec'
+    (fun j => match j with
+      | .str s =>
+        match NonEmptyStringSlice.fromString? s with
+        | some v => .ok v
+        | none => .error (.named "EmptyCode" (.unexpectedValue j))
+      | _ => .error (.typeMismatch "String"))
+    (fun v => .str v.toString)
 
-private def pickAnyStrKey (args : Json) (keys : List String) : Option (String × String) :=
-  keys.findSome? fun k =>
-    match getField? args k with
-    | some (.str s) => some (k, s)
-    | _ => none
-
-private def pickNat (args : Json) (keys : List String) : Option Nat :=
-  keys.findSome? fun k =>
-    match getField? args k with
-    | some (.num n) =>
-      if n.exponent == 0 && n.mantissa >= 0 then some n.mantissa.toNat else none
-    | _ => none
-
-private def pickBool (args : Json) (keys : List String) : Option Bool :=
-  keys.findSome? fun k =>
-    match getField? args k with
-    | some (.bool b) => some b
-    | _ => none
-
-private def pickStringList (args : Json) (keys : List String) : Option (List String) :=
-  keys.findSome? fun k =>
-    match getField? args k with
-    | some (.arr arr) =>
-      let strs := arr.toList.filterMap fun
-        | .str s => some s
-        | _ => none
-      if strs.length == arr.size then some strs else none
-    | _ => none
-
-private def pickValidPath (base : JsonPath) (rawName : String.Slice) (args : Json) (keys : List String) (reqKey : NonEmptyString) :
-    Except UnsupportedToolCommand ValidFilePath :=
-  match pickAnyStrKey args keys with
-  | none =>
-    .error { path := argsPath base, name := rawName.trimAscii.copy, reason := .missingArgument reqKey }
-  | some (usedKey, raw) =>
-    match ValidFilePath.fromString? raw with
-    | some vp => .ok vp
+private def validPathArgCodec : JsonCodec.JsonCodec ValidFilePath :=
+  Codec.codec'
+    (fun j => match j with
+      | .str s =>
+        match ValidFilePath.fromString? s with
+        | some vp => .ok vp
+        | none => .error (.named "InvalidFilePath" (.unexpectedValue (.str s)))
+      | _ => .error (.typeMismatch "String"))
+    (fun vp => .str vp.toString)
+private def propAliasDefaultPath (canonicalKey : String) (aliases : List String)
+    (defaultStr : String) : JPropCodec ValidFilePath where
+  decode j := do
+    match ← (propAliasOptional canonicalKey aliases validPathArgCodec).decode j with
+    | some vp => return vp
     | none =>
-      let kNes := (NonEmptyString.fromString? usedKey).getD reqKey
-      .error { path := argPath base kNes, name := rawName.trimAscii.copy, reason := .invalidFilePath raw }
+      match ValidFilePath.fromString? defaultStr with
+      | some vp => return vp
+      | none => .error (.atKey canonicalKey (.named "InvalidFilePath" (.unexpectedValue (.str defaultStr))))
+  encode vp := ([(canonicalKey, .str vp.toString)], vp)
 
-private def pickOptionalValidPath (base : JsonPath) (rawName : String.Slice) (args : Json) (keys : List String) (defaultStr : String) :
-    Except UnsupportedToolCommand ValidFilePath :=
-  match pickAnyStrKey args keys with
+
+private def timeoutArgCodec : JsonCodec.JsonCodec ValidMinutesDuration :=
+  Codec.codec'
+    (fun j => match j with
+      | .str s =>
+        match ValidMinutesDuration.parse? s with
+        | some vd => .ok vd
+        | none => .error (.named "InvalidTimeout" (.unexpectedValue (.str s)))
+      | _ => .error (.typeMismatch "String"))
+    (fun vd => .str (toString vd))
+
+private def nonEmptyStringArgCodec : JsonCodec.JsonCodec NonEmptyString :=
+  NonEmptyExtra.nonEmptyStringCodec
+
+private def maybeLangArgCodec : JsonCodec.JsonCodec MaybeLang :=
+  Codec.dimap (fun ml => ml.toSlice.copy) MaybeLang.ofSlice JsonCodec.string
+
+private def compressedJsonStringCodec : JsonCodec.JsonCodec String :=
+  Codec.codec'
+    (fun j => .ok j.compress)
+    (fun s => (parseJsonSafe s).getD (.str s))
+
+-- ============================================================
+-- JsonDecodeError -> UnsupportedToolCommand mapping
+-- ============================================================
+
+private def extractUnexpectedStr : JsonDecodeError → String.Slice
+  | .unexpectedValue (.str s) => s.toSlice
+  | .named _ inner => extractUnexpectedStr inner
+  | _ => "".toSlice
+
+private def decodeErrToUnsupported
+    (base : JsonPath) (rawName : String.Slice) (err : JsonDecodeError) :
+    UnsupportedToolCommand :=
+  let rec go (curPath : JsonPath) (lastKey : Option NonEmptyStringSlice) :
+      JsonDecodeError → UnsupportedToolCommand
+    | .typeMismatch "Object" =>
+      if lastKey.isNone then
+        { path := curPath, name := rawName, reason := .malformedArguments }
+      else
+        let arg := lastKey.getD (nesSlice "arguments")
+        { path := curPath, name := rawName, reason := .invalidArgument arg (nesSlice "Object") }
+    | .atKey k .missingValue =>
+      let kNes := (NonEmptyStringSlice.fromString? k).getD (nesSlice "argument")
+      { path := curPath, name := rawName, reason := .missingArgument kNes }
+    | .atKey k inner =>
+      let nextPath := match NonEmptyStringSlice.fromString? k with
+        | some kNes => curPath ++ [.key kNes]
+        | none => curPath
+      let nextKey := NonEmptyStringSlice.fromString? k <|> lastKey
+      go nextPath nextKey inner
+    | .atIndex idx inner =>
+      go (curPath ++ [.index idx]) lastKey inner
+    | .named "EmptyCode" _ =>
+      { path := curPath, name := rawName, reason := .emptyCode }
+    | .named "InvalidFilePath" inner =>
+      { path := curPath, name := rawName, reason := .invalidFilePath (extractUnexpectedStr inner) }
+    | .named "InvalidTimeout" _ =>
+      let arg := lastKey.getD (nesSlice "timeout")
+      { path := curPath, name := rawName
+        reason := .invalidArgument arg (nesSlice "duration between 1m and 1440m") }
+    | .named _ inner =>
+      go curPath lastKey inner
+    | .typeMismatch expected =>
+      let arg := lastKey.getD (nesSlice "arguments")
+      let exp := (NonEmptyStringSlice.fromString? expected).getD (nesSlice "valid value")
+      { path := curPath, name := rawName, reason := .invalidArgument arg exp }
+    | .unexpectedValue _ =>
+      let arg := lastKey.getD (nesSlice "arguments")
+      { path := curPath, name := rawName, reason := .invalidArgument arg (nesSlice "valid value") }
+    | .missingValue =>
+      let arg := lastKey.getD (nesSlice "arguments")
+      { path := curPath, name := rawName, reason := .missingArgument arg }
+  go (argsPath base) none err
+
+-- ============================================================
+-- Shared alias key lists
+-- ============================================================
+
+private def pathKeys : List String := ["file_path", "filepath", "file", "target_file"]
+private def allPathKeys : List String := "path" :: pathKeys
+private def writeContentKeys : List String := ["text", "data", "contents"]
+private def cdPathKeys : List String := ["dir", "directory", "target"]
+private def listPathKeys : List String := ["dir_path", "directory", "dir", "target", "target_directory"]
+private def editOldKeys : List String := ["old_string", "old_str", "old_text", "search", "target_content", "TargetContent"]
+private def editNewKeys : List String := ["new_string", "new_str", "new_text", "replace", "replacement_content", "ReplacementContent"]
+private def patternKeys : List String := ["query", "regex", "glob", "text"]
+
+-- ============================================================
+-- Declarative tool argument decoders using JsonCodec
+-- ============================================================
+
+private abbrev ToolArgsDecoder := Json → Except JsonDecodeError ToolCommand
+
+private def execToolDecoder (lang : ExecutableByServerCodeLang)
+    (reqKey : String) (aliases : List String) : ToolArgsDecoder := fun args => do
+  let code ← (propAlias reqKey aliases codeSliceCodec).decode args
+  let timeout ← (propAliasDefault "timeout" [] ValidMinutesDuration.default1h timeoutArgCodec).decode args
+  return .core (.execute lang code timeout)
+
+private def writeToolDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let content ← (propAlias "content" writeContentKeys codeSliceCodec).decode args
+  let lang ← (propAliasDefaultTry "language" ["lang"] (.known (.nonExecutable .text)) maybeLangArgCodec).decode args
+  return .core (.write vp content lang)
+
+private def deleteToolDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  return .core (.delete vp)
+
+private def cdToolDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" cdPathKeys validPathArgCodec).decode args
+  return .core (.cd vp)
+
+private def readToolDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let fromL ← (propAliasDefaultTry "from_line" ["offset", "start_line"] 1 JsonCodec.nat).decode args
+  let toL? ← (propOptionalFirst ["to_line", "end_line"] JsonCodec.nat).decode args
+  let limit? ← (propOptionalFirst ["limit"] JsonCodec.nat).decode args
+  let toL := match toL? with
+    | some e => e
+    | none => match limit? with | some lim => fromL + lim - 1 | none => 0
+  let numbered ← (propAliasDefaultTry "numbered" [] false JsonCodec.boolean).decode args
+  return .ailib (.showLines vp fromL toL numbered)
+
+private def showMatchDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+  let bef ← (propAliasDefaultTry "before" [] 2 JsonCodec.nat).decode args
+  let aft ← (propAliasDefaultTry "after" [] 10 JsonCodec.nat).decode args
+  let rx ← (propAliasDefaultTry "regex" [] false JsonCodec.boolean).decode args
+  let num ← (propAliasDefaultTry "numbered" [] false JsonCodec.boolean).decode args
+  return .ailib (.showMatch vp pat bef aft rx num)
+
+private def findLinesDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+  let rx ← (propAliasDefaultTry "regex" [] false JsonCodec.boolean).decode args
+  return .ailib (.findLines vp pat rx)
+
+private def findLineDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+  let rx ← (propAliasDefaultTry "regex" [] false JsonCodec.boolean).decode args
+  let uniq ← (propAliasDefaultTry "unique" [] true JsonCodec.boolean).decode args
+  return .ailib (.findLine vp pat rx uniq)
+
+private def replaceLinesDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let fl ← (propAlias "from_line" [] JsonCodec.nat).decode args
+  let tl ← (propAlias "to_line" [] JsonCodec.nat).decode args
+  let nt ← (propAlias "new_text" ["new", "content"] JsonCodec.string).decode args
+  let es ← (propOptionalFirst ["expect_start"] JsonCodec.string).decode args
+  let ee ← (propOptionalFirst ["expect_end"] JsonCodec.string).decode args
+  return .ailib (.replaceLines vp fl tl nt es ee)
+
+private def removeLinesDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let fl ← (propAlias "from_line" [] JsonCodec.nat).decode args
+  let tl ← (propAlias "to_line" [] JsonCodec.nat).decode args
+  let es ← (propOptionalFirst ["expect_start"] JsonCodec.string).decode args
+  let ee ← (propOptionalFirst ["expect_end"] JsonCodec.string).decode args
+  return .ailib (.removeLines vp fl tl es ee)
+
+private def rmDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  return .ailib (.rm vp)
+
+private def replaceBetweenDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let sa ← (propAlias "start_anchor" [] nonEmptyStringArgCodec).decode args
+  let ea ← (propAlias "end_anchor" [] nonEmptyStringArgCodec).decode args
+  let nt ← (propAlias "new_text" ["new", "content"] JsonCodec.string).decode args
+  let incl ← (propAliasDefaultTry "inclusive" [] true JsonCodec.boolean).decode args
+  return .ailib (.replaceBetween vp sa ea nt incl)
+
+private def editToolDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let oldNes ← (propAlias "old" editOldKeys nonEmptyStringArgCodec).decode args
+  let newTxt ← (propAlias "new" editNewKeys JsonCodec.string).decode args
+  let cnt? ← (propOptionalFirst ["count"] JsonCodec.nat).decode args
+  let repAll ← (propAliasDefaultTry "replace_all" ["replaceAll"] false JsonCodec.boolean).decode args
+  let cnt := cnt?.getD (if repAll then 0 else 1)
+  return .ailib (.replaceText vp oldNes newTxt cnt)
+
+private def ensureTextDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let oldNes ← (propAlias "old" editOldKeys nonEmptyStringArgCodec).decode args
+  let newTxt ← (propAlias "new" editNewKeys JsonCodec.string).decode args
+  let cnt ← (propAliasDefaultTry "count" [] 1 JsonCodec.nat).decode args
+  return .ailib (.ensureText vp oldNes newTxt cnt)
+
+private def replaceRegexDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let patNes ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+  let repl ← (propAlias "repl" ["new", "new_text"] JsonCodec.string).decode args
+  let cnt ← (propAliasDefaultTry "count" [] 1 JsonCodec.nat).decode args
+  return .ailib (.replaceRegex vp patNes repl cnt)
+
+private def insertBeforeDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let anc ← (propAlias "anchor" [] nonEmptyStringArgCodec).decode args
+  let txt ← (propAlias "text" ["content"] nonEmptyStringArgCodec).decode args
+  return .ailib (.insertBefore vp anc txt)
+
+private def insertAfterDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let anc ← (propAlias "anchor" [] nonEmptyStringArgCodec).decode args
+  let txt ← (propAlias "text" ["content"] nonEmptyStringArgCodec).decode args
+  return .ailib (.insertAfter vp anc txt)
+
+private def writeNewFileDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
+  let content ← (propAlias "content" writeContentKeys JsonCodec.string).decode args
+  let skip ← (propAliasDefaultTry "skip_if_exists" [] false JsonCodec.boolean).decode args
+  return .ailib (.writeNewFile vp content skip)
+
+private def runDecoder : ToolArgsDecoder := fun args => do
+  let cmdNes ← (propAlias "cmd" ["command"] nonEmptyStringArgCodec).decode args
+  let tout ← (propAliasDefaultTry "timeout" [] 300 JsonCodec.nat).decode args
+  let tail ← (propAliasDefaultTry "tail" [] 30 JsonCodec.nat).decode args
+  let chk ← (propAliasDefaultTry "check" [] false JsonCodec.boolean).decode args
+  let strip ← (propAliasDefaultTry "strip_ansi" [] true JsonCodec.boolean).decode args
+  let quiet ← (propAliasDefaultTry "quiet" [] false JsonCodec.boolean).decode args
+  return .ailib (.run cmdNes tout tail chk strip quiet)
+
+private def gitDecoder : ToolArgsDecoder := fun args => do
+  let gargs ← (propAlias "args" [] (JsonCodec.list JsonCodec.string)).decode args
+  let tail ← (propAliasDefaultTry "tail" [] 30 JsonCodec.nat).decode args
+  let chk ← (propAliasDefaultTry "check" [] false JsonCodec.boolean).decode args
+  let rtk ← (propOptionalFirst ["rtk"] JsonCodec.boolean).decode args
+  let quiet ← (propAliasDefaultTry "quiet" [] false JsonCodec.boolean).decode args
+  return .ailib (.git gargs tail chk rtk quiet)
+
+private def gitRevDecoder : ToolArgsDecoder := fun args => do
+  let ref ← (propAliasDefaultTry "ref" [] (nesStr "HEAD") nonEmptyStringArgCodec).decode args
+  return .ailib (.gitRev ref)
+
+private def gitIsAncestorDecoder : ToolArgsDecoder := fun args => do
+  let anc ← (propAlias "ancestor" [] nonEmptyStringArgCodec).decode args
+  let desc ← (propAlias "descendant" [] nonEmptyStringArgCodec).decode args
+  return .ailib (.gitIsAncestor anc desc)
+
+private def grepDecoder : ToolArgsDecoder := fun args => do
+  let tail ← (propAliasDefaultTry "tail" [] 30 JsonCodec.nat).decode args
+  let chk ← (propAliasDefaultTry "check" [] false JsonCodec.boolean).decode args
+  match ← (propOptionalFirst ["args"] (JsonCodec.list JsonCodec.string)).decode args with
+  | some rargs => return .ailib (.rg rargs tail chk)
   | none =>
-    match ValidFilePath.fromString? defaultStr with
-    | some vp => .ok vp
-    | none => .error { path := argsPath base, name := rawName.trimAscii.copy, reason := .invalidFilePath defaultStr }
-  | some (usedKey, raw) =>
-    match ValidFilePath.fromString? raw with
-    | some vp => .ok vp
-    | none =>
-      let kNes := (NonEmptyString.fromString? usedKey).getD (nes "path")
-      .error { path := argPath base kNes, name := rawName.trimAscii.copy, reason := .invalidFilePath raw }
+    let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+    let target ← (propAliasDefaultTry "path" listPathKeys "." JsonCodec.string).decode args
+    return .ailib (.rg [pat.toString, target] tail chk)
 
-private def pathKeys : List String := ["path", "file_path", "filepath", "file", "target_file"]
-private def writeContentKeys : List String := ["content", "text", "data", "contents"]
-private def cdPathKeys : List String := ["path", "dir", "directory", "target"]
-private def listPathKeys : List String := ["path", "dir_path", "directory", "dir", "target", "target_directory"]
-private def editOldKeys : List String := ["old_string", "old_str", "old_text", "old", "search", "target_content", "TargetContent"]
-private def editNewKeys : List String := ["new_string", "new_str", "new_text", "new", "replace", "replacement_content", "ReplacementContent"]
-private def patternKeys : List String := ["pattern", "query", "regex", "glob", "text"]
+private def globDecoder : ToolArgsDecoder := fun args => do
+  let tail ← (propAliasDefaultTry "tail" [] 30 JsonCodec.nat).decode args
+  let chk ← (propAliasDefaultTry "check" [] false JsonCodec.boolean).decode args
+  match ← (propOptionalFirst ["args"] (JsonCodec.list JsonCodec.string)).decode args with
+  | some fargs => return .ailib (.fd fargs tail chk)
+  | none =>
+    let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+    let target ← (propAliasDefaultTry "path" listPathKeys "." JsonCodec.string).decode args
+    return .ailib (.fd ["--glob", pat.toString, target] tail chk)
 
-private structure LangToolSpec where
-  lang : ExecutableByServerCodeLang
-  argKeys : List String
+private def listDirDecoder : ToolArgsDecoder := fun args => do
+  let target ← (propAliasDefaultTry "path" listPathKeys "." JsonCodec.string).decode args
+  return .ailib (.fd ["--max-depth", "1", ".", target] 200 false)
 
-private def lookupLangTool (name : String) : Option LangToolSpec :=
-  let bashKeys := ["command", "code", "script"]
-  let pyKeys := ["code", "script", "command"]
-  match name with
-  | "bash" | "shell" | "execute" | "exec" | "run_command"
-  | "shell_command" | "run_shell_command" | "execute_command" | "local_shell"
-  | "terminal" | "sh" | "zsh" | "run_bash" =>
-    some { lang := .bash, argKeys := bashKeys }
-  | "python" | "py" | "python3" | "run_python" | "ailib" =>
-    some { lang := .python, argKeys := pyKeys }
-  | "node" | "nodejs" =>
-    some { lang := .node, argKeys := pyKeys }
-  | "bun" =>
-    some { lang := .bun, argKeys := pyKeys }
-  | _ => none
+private def ghDecoder : ToolArgsDecoder := fun args => do
+  let gargs ← (propAlias "args" [] (JsonCodec.list JsonCodec.string)).decode args
+  let tail ← (propAliasDefaultTry "tail" [] 30 JsonCodec.nat).decode args
+  let chk ← (propAliasDefaultTry "check" [] false JsonCodec.boolean).decode args
+  let rtk ← (propOptionalFirst ["rtk"] JsonCodec.boolean).decode args
+  let jo ← (propAliasDefaultTry "json_out" [] false JsonCodec.boolean).decode args
+  return .ailib (.gh gargs tail chk rtk jo)
 
-private def writeTools : Std.HashSet String := Std.HashSet.ofArray #[
-  "write_file", "write", "create_file", "createfile", "save_file",
-  "write_to_file", "overwrite_file", "put_file", "file_write"
-]
-private def deleteTools : Std.HashSet String := Std.HashSet.ofArray #[
-  "delete_file", "delete", "deletefile", "remove_file", "unlink"
-]
-private def cdTools : Std.HashSet String := Std.HashSet.ofArray #["cd", "change_dir", "chdir"]
-private def readTools : Std.HashSet String := Std.HashSet.ofArray #["read_file", "read", "view_file", "cat", "show_lines"]
-private def editTools : Std.HashSet String := Std.HashSet.ofArray #["edit_file", "str_replace", "replace", "replace_in_file", "replace_text"]
-private def listTools : Std.HashSet String := Std.HashSet.ofArray #["list_dir", "list_directory", "ls", "dir"]
-private def grepTools : Std.HashSet String := Std.HashSet.ofArray #["grep", "grep_search", "search_files", "rg"]
-private def globTools : Std.HashSet String := Std.HashSet.ofArray #["glob", "find_files", "fd"]
-private def pwdTools : Std.HashSet String := Std.HashSet.ofArray #["pwd"]
+private def cargoTestDecoder : ToolArgsDecoder := fun args => do
+  let pkgs ← (propAliasDefaultTry "packages" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  let extra ← (propAliasDefaultTry "extra" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  return .ailib (.cargoTest pkgs extra)
 
-def toolCallToEntry (call : ExtractedToolCall) : Sum ToolCommand UnsupportedToolCommand :=
+private def cargoBuildDecoder : ToolArgsDecoder := fun args => do
+  let rel ← (propAliasDefaultTry "release" [] true JsonCodec.boolean).decode args
+  let pkgs ← (propAliasDefaultTry "packages" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  let extra ← (propAliasDefaultTry "extra" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  return .ailib (.cargoBuild rel pkgs extra)
+
+private def cargoCheckDecoder : ToolArgsDecoder := fun args => do
+  let pkgs ← (propAliasDefaultTry "packages" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  let extra ← (propAliasDefaultTry "extra" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  return .ailib (.cargoCheck pkgs extra)
+
+private def cargoClippyDecoder : ToolArgsDecoder := fun args => do
+  let pkgs ← (propAliasDefaultTry "packages" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  let extra ← (propAliasDefaultTry "extra" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  return .ailib (.cargoClippy pkgs extra)
+
+private def rustfmtCheckDecoder : ToolArgsDecoder := fun args => do
+  let rawPaths ← (propAliasDefaultTry "paths" [] [] (JsonCodec.list JsonCodec.string)).decode args
+  return .ailib (.rustfmtCheck (rawPaths.filterMap ValidFilePath.fromString?))
+
+private def patchelfGuiDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAliasDefaultPath "binary" ["path"] "target/release/wezterm-gui").decode args
+  return .ailib (.patchelfGui vp)
+
+private def leanBeamEnsureDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAliasDefaultPath "root" ["path"] ".").decode args
+  let tout ← (propAliasDefaultTry "timeout" [] 15 JsonCodec.nat).decode args
+  return .ailib (.leanBeamEnsure vp tout)
+
+private def leanBeamStopDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAliasDefaultPath "root" ["path"] ".").decode args
+  return .ailib (.leanBeamStop vp)
+
+private def leanBeamDecoder : ToolArgsDecoder := fun args => do
+  let bargs ← (propAlias "args" [] (JsonCodec.list JsonCodec.string)).decode args
+  let vp ← (propAliasDefaultPath "root" ["path"] ".").decode args
+  let tail ← (propAliasDefaultTry "tail" [] 40 JsonCodec.nat).decode args
+  let chk ← (propAliasDefaultTry "check" [] false JsonCodec.boolean).decode args
+  return .ailib (.leanBeam bargs vp tail chk)
+
+private def leanLspDecoder : ToolArgsDecoder := fun args => do
+  let vp ← (propAliasDefaultPath "root" ["path"] ".").decode args
+  let toolOpt ← (propOptionalFirst ["tool"] nonEmptyStringArgCodec).decode args
+  let argsJson ← (propOptionalFirst ["arguments"] compressedJsonStringCodec).decode args
+  let tout ← (propAliasDefaultTry "timeout" [] 60 JsonCodec.nat).decode args
+  return .ailib (.leanLsp toolOpt argsJson vp tout)
+
+private def groqChatDecoder : ToolArgsDecoder := fun args => do
+  let pr ← (propAlias "prompt" ["message", "text"] nonEmptyStringArgCodec).decode args
+  let modelOpt ← (propOptionalFirst ["model"] nonEmptyStringArgCodec).decode args
+  let maxTok ← (propAliasDefaultTry "max_tokens" [] 4096 JsonCodec.nat).decode args
+  return .ailib (.groqChat pr modelOpt maxTok)
+
+private def groqAgentDecoder : ToolArgsDecoder := fun args => do
+  let tk ← (propAlias "task" ["prompt"] nonEmptyStringArgCodec).decode args
+  let modelOpt ← (propOptionalFirst ["model"] nonEmptyStringArgCodec).decode args
+  let cwdOpt ← (propOptionalFirst ["cwd"] validPathArgCodec).decode args
+  let steps ← (propAliasDefaultTry "max_steps" [] 20 JsonCodec.nat).decode args
+  let ctout ← (propAliasDefaultTry "command_timeout" [] 300 JsonCodec.nat).decode args
+  return .ailib (.groqAgent tk modelOpt cwdOpt steps ctout)
+
+-- ============================================================
+-- Registry
+-- ============================================================
+
+private def registerAliases (m : Std.HashMap String ToolArgsDecoder)
+    (names : List String) (dec : ToolArgsDecoder) : Std.HashMap String ToolArgsDecoder :=
+  names.foldl (fun acc k => acc.insert k dec) m
+
+private def toolRegistry : Std.HashMap String ToolArgsDecoder := Id.run do
+  let mut m : Std.HashMap String ToolArgsDecoder := {}
+  let bashDec := execToolDecoder .bash "command" ["code", "script"]
+  let pyDec := execToolDecoder .python "code" ["script", "command"]
+  let nodeDec := execToolDecoder .node "code" ["script", "command"]
+  let bunDec := execToolDecoder .bun "code" ["script", "command"]
+  m := registerAliases m [
+    "bash", "shell", "execute", "exec", "run_command",
+    "shell_command", "run_shell_command", "execute_command", "local_shell",
+    "terminal", "sh", "zsh", "run_bash"
+  ] bashDec
+  m := registerAliases m ["python", "py", "python3", "run_python", "ailib"] pyDec
+  m := registerAliases m ["node", "nodejs"] nodeDec
+  m := registerAliases m ["bun"] bunDec
+  m := registerAliases m [
+    "write_file", "write", "create_file", "createfile", "save_file",
+    "write_to_file", "overwrite_file", "put_file", "file_write"
+  ] writeToolDecoder
+  m := registerAliases m ["delete_file", "delete", "deletefile", "remove_file", "unlink"] deleteToolDecoder
+  m := registerAliases m ["cd", "change_dir", "chdir"] cdToolDecoder
+  m := registerAliases m ["read_file", "read", "view_file", "cat", "show_lines"] readToolDecoder
+  m := m.insert "show_match" showMatchDecoder
+  m := m.insert "find_lines" findLinesDecoder
+  m := m.insert "find_line" findLineDecoder
+  m := m.insert "replace_lines" replaceLinesDecoder
+  m := m.insert "remove_lines" removeLinesDecoder
+  m := m.insert "rm" rmDecoder
+  m := m.insert "replace_between" replaceBetweenDecoder
+  m := registerAliases m ["edit_file", "str_replace", "replace", "replace_in_file", "replace_text"] editToolDecoder
+  m := m.insert "ensure_text" ensureTextDecoder
+  m := m.insert "replace_regex" replaceRegexDecoder
+  m := m.insert "insert_before" insertBeforeDecoder
+  m := m.insert "insert_after" insertAfterDecoder
+  m := m.insert "write_new_file" writeNewFileDecoder
+  m := m.insert "run" runDecoder
+  m := m.insert "git" gitDecoder
+  m := m.insert "git_branch" (fun _ => .ok (.ailib .gitBranch))
+  m := m.insert "git_rev" gitRevDecoder
+  m := m.insert "git_is_clean" (fun _ => .ok (.ailib .gitIsClean))
+  m := m.insert "git_is_ancestor" gitIsAncestorDecoder
+  m := registerAliases m ["grep", "grep_search", "search_files", "rg"] grepDecoder
+  m := registerAliases m ["glob", "find_files", "fd"] globDecoder
+  m := registerAliases m ["list_dir", "list_directory", "ls", "dir"] listDirDecoder
+  m := m.insert "pwd" (fun _ => .ok (.ailib (.run (nesStr "pwd") 30 30 false true false)))
+  m := m.insert "gh" ghDecoder
+  m := m.insert "cargo_test" cargoTestDecoder
+  m := m.insert "cargo_build" cargoBuildDecoder
+  m := m.insert "cargo_check" cargoCheckDecoder
+  m := m.insert "cargo_clippy" cargoClippyDecoder
+  m := m.insert "rustfmt_check" rustfmtCheckDecoder
+  m := m.insert "patchelf_gui" patchelfGuiDecoder
+  m := m.insert "lean_beam_ensure" leanBeamEnsureDecoder
+  m := m.insert "lean_beam_stop" leanBeamStopDecoder
+  m := m.insert "lean_beam" leanBeamDecoder
+  m := m.insert "lean_lsp" leanLspDecoder
+  m := m.insert "groq_chat" groqChatDecoder
+  m := m.insert "groq_agent" groqAgentDecoder
+  return m
+
+def toolCallToEntry (call : ExtractedToolCall) : Except UnsupportedToolCommand ToolCommand :=
   let rawName := call.name.trimAscii
-  let name := toLowerAscii rawName
   let base := call.basePath
-  match NonEmptyString.fromString? rawName.copy with
+  match NonEmptyStringSlice.fromSlice? rawName with
   | none =>
-    mkErr base call.name.toSlice (.missingArgument (nes "name"))
+    .error { path := base, name := rawName, reason := .missingArgument (nesSlice "name") }
   | some nameNes =>
-    let args := call.args
-    if !isJsonObj args then
-      mkErr (argsPath base) rawName .malformedArguments
-    else
-      -- 1. Core exec tools
-      match lookupLangTool name with
-      | some spec =>
-        let reqKey := match spec.lang with | .bash | .sh | .zsh => nes "command" | _ => nes "code"
-        match pickAnyStrKey args spec.argKeys with
-        | none => mkErr (argsPath base) rawName (.missingArgument reqKey)
-        | some (usedKey, rawCode) =>
-          match NonEmptyString.fromString? rawCode with
-          | none =>
-            let kNes := (NonEmptyString.fromString? usedKey).getD reqKey
-            mkErr (argPath base kNes) rawName .emptyCode
-          | some codeNes =>
-            let timeoutRes : Except UnsupportedToolCommand ValidMinutesDuration :=
-              match pickAnyStrKey args ["timeout"] with
-              | none => .ok ValidMinutesDuration.default1h
-              | some (_, rawT) =>
-                match ValidMinutesDuration.parse? rawT with
-                | some vd => .ok vd
-                | none => .error {
-                    path := argPath base (nes "timeout")
-                    name := nameNes.toString
-                    reason := .invalidArgument (nes "timeout") (nes "duration between 1m and 1440m")
-                  }
-            match timeoutRes with
-            | .ok timeout => .inl (.core (.execute spec.lang codeNes timeout))
-            | .error err => .inr err
+    match JsonCodec.jobject.decode call.args with
+    | .error err =>
+      .error (decodeErrToUnsupported base rawName err)
+    | .ok argsObj =>
+      match toolRegistry.get? (toLowerAscii rawName) with
       | none =>
-        -- 2. Core write
-        if writeTools.contains name then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickAnyStrKey args writeContentKeys with
-            | none => mkErr (argsPath base) rawName (.missingArgument (nes "content"))
-            | some (_, rawContent) =>
-              match NonEmptyString.fromString? rawContent with
-              | none => mkErr (argPath base (nes "content")) rawName .emptyCode
-              | some contentNes =>
-                let lang := match pickAnyStrKey args ["language", "lang"] with
-                  | some (_, l) => MaybeLang.ofString l
-                  | none => .known (.nonExecutable .text)
-                .inl (.core (.write vp contentNes lang))
-        -- 3. Core delete
-        else if deleteTools.contains name then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp => .inl (.core (.delete vp))
-        -- 4. Core cd
-        else if cdTools.contains name then
-          match pickValidPath base rawName args cdPathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp => .inl (.core (.cd vp))
-        -- 5. Native ailib + agentic aliases
-        else if readTools.contains name then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            let fromL := (pickNat args ["from_line", "offset", "start_line"]).getD 1
-            let toL :=
-              match pickNat args ["to_line", "end_line"] with
-              | some e => e
-              | none =>
-                match pickNat args ["limit"] with
-                | some lim => fromL + lim - 1
-                | none => 0
-            let numbered := (pickBool args ["numbered"]).getD false
-            .inl (.ailib (.showLines vp fromL toL numbered))
-        else if name == "show_match" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args patternKeys with
-            | none => mkErr (argsPath base) rawName (.missingArgument (nes "pattern"))
-            | some (_, pat) =>
-              let bef := (pickNat args ["before"]).getD 2
-              let aft := (pickNat args ["after"]).getD 10
-              let rx := (pickBool args ["regex"]).getD false
-              let num := (pickBool args ["numbered"]).getD false
-              .inl (.ailib (.showMatch vp pat bef aft rx num))
-        else if name == "find_lines" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args patternKeys with
-            | none => mkErr (argsPath base) rawName (.missingArgument (nes "pattern"))
-            | some (_, pat) =>
-              let rx := (pickBool args ["regex"]).getD false
-              .inl (.ailib (.findLines vp pat rx))
-        else if name == "find_line" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args patternKeys with
-            | none => mkErr (argsPath base) rawName (.missingArgument (nes "pattern"))
-            | some (_, pat) =>
-              let rx := (pickBool args ["regex"]).getD false
-              let uniq := (pickBool args ["unique"]).getD true
-              .inl (.ailib (.findLine vp pat rx uniq))
-        else if name == "replace_lines" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNat args ["from_line"], pickNat args ["to_line"], pickAnyStrKey args ["new_text", "new", "content"] with
-            | some fl, some tl, some (_, nt) =>
-              let es := (pickAnyStrKey args ["expect_start"]).map Prod.snd
-              let ee := (pickAnyStrKey args ["expect_end"]).map Prod.snd
-              .inl (.ailib (.replaceLines vp fl tl nt es ee))
-            | none, _, _ => mkErr (argsPath base) rawName (.missingArgument (nes "from_line"))
-            | _, none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "to_line"))
-            | _, _, none => mkErr (argsPath base) rawName (.missingArgument (nes "new_text"))
-        else if name == "remove_lines" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNat args ["from_line"], pickNat args ["to_line"] with
-            | some fl, some tl =>
-              let es := (pickAnyStrKey args ["expect_start"]).map Prod.snd
-              let ee := (pickAnyStrKey args ["expect_end"]).map Prod.snd
-              .inl (.ailib (.removeLines vp fl tl es ee))
-            | none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "from_line"))
-            | _, none => mkErr (argsPath base) rawName (.missingArgument (nes "to_line"))
-        else if name == "rm" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp => .inl (.ailib (.rm vp))
-        else if name == "replace_between" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args ["start_anchor"], pickNonEmptyStrKey args ["end_anchor"], pickAnyStrKey args ["new_text", "new", "content"] with
-            | some (_, sa), some (_, ea), some (_, nt) =>
-              let incl := (pickBool args ["inclusive"]).getD true
-              .inl (.ailib (.replaceBetween vp sa ea nt incl))
-            | none, _, _ => mkErr (argsPath base) rawName (.missingArgument (nes "start_anchor"))
-            | _, none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "end_anchor"))
-            | _, _, none => mkErr (argsPath base) rawName (.missingArgument (nes "new_text"))
-        else if editTools.contains name then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args editOldKeys, pickAnyStrKey args editNewKeys with
-            | some (_, oldNes), some (_, newTxt) =>
-              let cnt := match pickNat args ["count"] with
-                | some c => c
-                | none => if (pickBool args ["replace_all", "replaceAll"]).getD false then 0 else 1
-              .inl (.ailib (.replaceText vp oldNes newTxt cnt))
-            | none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "old"))
-            | _, none => mkErr (argsPath base) rawName (.missingArgument (nes "new"))
-        else if name == "ensure_text" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args editOldKeys, pickAnyStrKey args editNewKeys with
-            | some (_, oldNes), some (_, newTxt) =>
-              let cnt := (pickNat args ["count"]).getD 1
-              .inl (.ailib (.ensureText vp oldNes newTxt cnt))
-            | none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "old"))
-            | _, none => mkErr (argsPath base) rawName (.missingArgument (nes "new"))
-        else if name == "replace_regex" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args patternKeys, pickAnyStrKey args ["repl", "new", "new_text"] with
-            | some (_, patNes), some (_, repl) =>
-              let cnt := (pickNat args ["count"]).getD 1
-              .inl (.ailib (.replaceRegex vp patNes repl cnt))
-            | none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "pattern"))
-            | _, none => mkErr (argsPath base) rawName (.missingArgument (nes "repl"))
-        else if name == "insert_before" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args ["anchor"], pickNonEmptyStrKey args ["text", "content"] with
-            | some (_, anc), some (_, txt) => .inl (.ailib (.insertBefore vp anc txt))
-            | none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "anchor"))
-            | _, none => mkErr (argsPath base) rawName (.missingArgument (nes "text"))
-        else if name == "insert_after" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickNonEmptyStrKey args ["anchor"], pickNonEmptyStrKey args ["text", "content"] with
-            | some (_, anc), some (_, txt) => .inl (.ailib (.insertAfter vp anc txt))
-            | none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "anchor"))
-            | _, none => mkErr (argsPath base) rawName (.missingArgument (nes "text"))
-        else if name == "write_new_file" then
-          match pickValidPath base rawName args pathKeys (nes "path") with
-          | .error err => .inr err
-          | .ok vp =>
-            match pickAnyStrKey args writeContentKeys with
-            | none => mkErr (argsPath base) rawName (.missingArgument (nes "content"))
-            | some (_, content) =>
-              let skip := (pickBool args ["skip_if_exists"]).getD false
-              .inl (.ailib (.writeNewFile vp content skip))
-        else if name == "run" then
-          match pickNonEmptyStrKey args ["cmd", "command"] with
-          | none => mkErr (argsPath base) rawName (.missingArgument (nes "cmd"))
-          | some (_, cmdNes) =>
-            let tout := (pickNat args ["timeout"]).getD 300
-            let tail := (pickNat args ["tail"]).getD 30
-            let chk := (pickBool args ["check"]).getD false
-            let strip := (pickBool args ["strip_ansi"]).getD true
-            let quiet := (pickBool args ["quiet"]).getD false
-            .inl (.ailib (.run cmdNes tout tail chk strip quiet))
-        else if name == "git" then
-          match pickStringList args ["args"] with
-          | none => mkErr (argsPath base) rawName (.missingArgument (nes "args"))
-          | some gargs =>
-            let tail := (pickNat args ["tail"]).getD 30
-            let chk := (pickBool args ["check"]).getD false
-            let rtk := pickBool args ["rtk"]
-            let quiet := (pickBool args ["quiet"]).getD false
-            .inl (.ailib (.git gargs tail chk rtk quiet))
-        else if name == "git_branch" then .inl (.ailib .gitBranch)
-        else if name == "git_rev" then
-          let ref := match pickNonEmptyStrKey args ["ref"] with | some (_, r) => r | none => nes "HEAD"
-          .inl (.ailib (.gitRev ref))
-        else if name == "git_is_clean" then .inl (.ailib .gitIsClean)
-        else if name == "git_is_ancestor" then
-          match pickNonEmptyStrKey args ["ancestor"], pickNonEmptyStrKey args ["descendant"] with
-          | some (_, a), some (_, d) => .inl (.ailib (.gitIsAncestor a d))
-          | none, _ => mkErr (argsPath base) rawName (.missingArgument (nes "ancestor"))
-          | _, none => mkErr (argsPath base) rawName (.missingArgument (nes "descendant"))
-        else if grepTools.contains name then
-          let tail := (pickNat args ["tail"]).getD 30
-          let chk := (pickBool args ["check"]).getD false
-          match pickStringList args ["args"] with
-          | some rargs => .inl (.ailib (.rg rargs tail chk))
-          | none =>
-            match pickNonEmptyStrKey args patternKeys with
-            | none => mkErr (argsPath base) rawName (.missingArgument (nes "pattern"))
-            | some (_, pat) =>
-              let target := match pickAnyStrKey args listPathKeys with | some (_, p) => p | none => "."
-              .inl (.ailib (.rg [pat.toString, target] tail chk))
-        else if globTools.contains name then
-          let tail := (pickNat args ["tail"]).getD 30
-          let chk := (pickBool args ["check"]).getD false
-          match pickStringList args ["args"] with
-          | some fargs => .inl (.ailib (.fd fargs tail chk))
-          | none =>
-            match pickNonEmptyStrKey args patternKeys with
-            | none => mkErr (argsPath base) rawName (.missingArgument (nes "pattern"))
-            | some (_, pat) =>
-              let target := match pickAnyStrKey args listPathKeys with | some (_, p) => p | none => "."
-              .inl (.ailib (.fd ["--glob", pat.toString, target] tail chk))
-        else if listTools.contains name then
-          let target := match pickAnyStrKey args listPathKeys with | some (_, p) => p | none => "."
-          .inl (.ailib (.fd ["--max-depth", "1", ".", target] 200 false))
-        else if pwdTools.contains name then
-          .inl (.ailib (.run (nes "pwd") 30 30 false true false))
-        else if name == "gh" then
-          match pickStringList args ["args"] with
-          | none => mkErr (argsPath base) rawName (.missingArgument (nes "args"))
-          | some gargs =>
-            let tail := (pickNat args ["tail"]).getD 30
-            let chk := (pickBool args ["check"]).getD false
-            let rtk := pickBool args ["rtk"]
-            let jo := (pickBool args ["json_out"]).getD false
-            .inl (.ailib (.gh gargs tail chk rtk jo))
-        else if name == "cargo_test" then
-          .inl (.ailib (.cargoTest ((pickStringList args ["packages"]).getD []) ((pickStringList args ["extra"]).getD [])))
-        else if name == "cargo_build" then
-          let rel := (pickBool args ["release"]).getD true
-          .inl (.ailib (.cargoBuild rel ((pickStringList args ["packages"]).getD []) ((pickStringList args ["extra"]).getD [])))
-        else if name == "cargo_check" then
-          .inl (.ailib (.cargoCheck ((pickStringList args ["packages"]).getD []) ((pickStringList args ["extra"]).getD [])))
-        else if name == "cargo_clippy" then
-          .inl (.ailib (.cargoClippy ((pickStringList args ["packages"]).getD []) ((pickStringList args ["extra"]).getD [])))
-        else if name == "rustfmt_check" then
-          let paths := ((pickStringList args ["paths"]).getD []).filterMap ValidFilePath.fromString?
-          .inl (.ailib (.rustfmtCheck paths))
-        else if name == "patchelf_gui" then
-          match pickOptionalValidPath base rawName args ["binary", "path"] "target/release/wezterm-gui" with
-          | .error err => .inr err
-          | .ok vp => .inl (.ailib (.patchelfGui vp))
-        else if name == "lean_beam_ensure" then
-          match pickOptionalValidPath base rawName args ["root", "path"] "." with
-          | .error err => .inr err
-          | .ok vp => .inl (.ailib (.leanBeamEnsure vp ((pickNat args ["timeout"]).getD 15)))
-        else if name == "lean_beam_stop" then
-          match pickOptionalValidPath base rawName args ["root", "path"] "." with
-          | .error err => .inr err
-          | .ok vp => .inl (.ailib (.leanBeamStop vp))
-        else if name == "lean_beam" then
-          match pickStringList args ["args"] with
-          | none => mkErr (argsPath base) rawName (.missingArgument (nes "args"))
-          | some bargs =>
-            match pickOptionalValidPath base rawName args ["root", "path"] "." with
-            | .error err => .inr err
-            | .ok vp =>
-              .inl (.ailib (.leanBeam bargs vp ((pickNat args ["tail"]).getD 40) ((pickBool args ["check"]).getD false)))
-        else if name == "lean_lsp" then
-          match pickOptionalValidPath base rawName args ["root", "path"] "." with
-          | .error err => .inr err
-          | .ok vp =>
-            let toolOpt := (pickNonEmptyStrKey args ["tool"]).map Prod.snd
-            let argsJson := match getField? args "arguments" with
-              | some j => some j.compress
-              | none => none
-            .inl (.ailib (.leanLsp toolOpt argsJson vp ((pickNat args ["timeout"]).getD 60)))
-        else if name == "groq_chat" then
-          match pickNonEmptyStrKey args ["prompt", "message", "text"] with
-          | none => mkErr (argsPath base) rawName (.missingArgument (nes "prompt"))
-          | some (_, pr) =>
-            let modelOpt := (pickNonEmptyStrKey args ["model"]).map Prod.snd
-            .inl (.ailib (.groqChat pr modelOpt ((pickNat args ["max_tokens"]).getD 4096)))
-        else if name == "groq_agent" then
-          match pickNonEmptyStrKey args ["task", "prompt"] with
-          | none => mkErr (argsPath base) rawName (.missingArgument (nes "task"))
-          | some (_, tk) =>
-            let modelOpt := (pickNonEmptyStrKey args ["model"]).map Prod.snd
-            let cwdOpt := (pickAnyStrKey args ["cwd"]).bind (fun (_, p) => ValidFilePath.fromString? p)
-            .inl (.ailib (.groqAgent tk modelOpt cwdOpt ((pickNat args ["max_steps"]).getD 20) ((pickNat args ["command_timeout"]).getD 300)))
-        else
-          mkErr base rawName (.unknownTool nameNes)
+        .error { path := base, name := rawName, reason := .unknownTool nameNes }
+      | some decoder =>
+        match decoder argsObj with
+        | .ok cmd => .ok cmd
+        | .error err => .error (decodeErrToUnsupported base rawName err)
 
 def toolCallsToEntries (calls : List ExtractedToolCall) :
-    Option (NonEmptyList (Sum ToolCommand UnsupportedToolCommand)) :=
+    Option (NonEmptyList (Except UnsupportedToolCommand ToolCommand)) :=
   match calls.map toolCallToEntry with
   | [] => none
   | x :: xs => some ⟨x, xs⟩
