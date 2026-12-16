@@ -33,9 +33,9 @@ name = "LenientJsonParser"
 name = "ai-response-parser-spec"
 root = "AiResponseParserSpec.Main"
 
-[[lean_exe]]
-name = "generate-google-ai-functions"
-root = "GenerateGoogleAiFunctions.Main"
+# [[lean_exe]]
+# name = "generate-google-ai-functions"
+# root = "GenerateGoogleAiFunctions.Main"
 
 [[lean_exe]]
 name = "raw-execute"
