@@ -3,6 +3,15 @@ version = "0.1.0"
 defaultTargets = ["AiResponseParser"]
 
 [[lean_lib]]
+name = "Codec"
+
+[[lean_lib]]
+name = "JsonCodec"
+
+[[lean_lib]]
+name = "Common"
+
+[[lean_lib]]
 name = "AiResponseParser"
 
 [[lean_lib]]
@@ -14,12 +23,17 @@ name = "Server"
 [[lean_lib]]
 name = "ServerSpec"
 
+[[lean_lib]]
+name = "NonEmptyExtra"
+
 [[lean_exe]]
 name = "ai-response-parser-spec"
 root = "AiResponseParserSpec.Main"
+
 [[lean_exe]]
 name = "generate-google-ai-functions"
 root = "GenerateGoogleAiFunctions.Main"
+
 [[lean_exe]]
 name = "raw-execute"
 root = "RawExecute.Main"
@@ -31,7 +45,6 @@ root = "Server.Main"
 [[lean_exe]]
 name = "server-spec"
 root = "ServerSpec.Spec"
-
 
 
 [[require]]
@@ -49,4 +62,9 @@ path = "/home/srghma/projects/lean-nonempty"
 [[require]]
 name = "ParseIt"
 git = "https://github.com/fgdorais/lean4-parseit"
+rev = "main"
+
+[[require]]
+name = "lean-tea"
+git = "https://github.com/Verilean/lean-tea"
 rev = "main"

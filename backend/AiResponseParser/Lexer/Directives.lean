@@ -10,23 +10,29 @@ open ParseIt.Char
 open AiResponseParser
 open AiResponseParser.ParseItExtra
 
-private def isValidTimeoutToken (s : String) : Bool :=
+private def isValidTimeoutToken (s : String.Slice) : Bool :=
   if s.isEmpty then false
   else
-    let cs := s.toList
-    let body := match cs.reverse with
-      | c :: r => if c == 's' || c == 'm' || c == 'h' || c == 'd' then r.reverse else cs
-      | [] => []
-    !body.isEmpty && match (String.ofList body).splitOn "." with
-      | [a] => !a.isEmpty && a.toList.all isAsciiDigit
-      | [a, b] => !a.isEmpty && !b.isEmpty && a.toList.all isAsciiDigit && b.toList.all isAsciiDigit
-      | _ => false
+    let body :=
+      match s.back? with
+      | some c => if (c matches 's' | 'm' | 'h' | 'd') then s.dropEnd 1 else s
+      | none => s
+    if body.isEmpty then false
+    else
+      let intPart := body.takeWhile (· != '.')
+      let rest := body.dropWhile (· != '.')
+      match rest.dropPrefix? "." with
+      | none => !intPart.isEmpty && !intPart.any (fun (c : Char) => !c.isDigit)
+      | some fracPart =>
+        !intPart.isEmpty && !fracPart.isEmpty &&
+        !intPart.any (fun (c : Char) => !c.isDigit) &&
+        !fracPart.any (fun (c : Char) => !c.isDigit)
 
-private def pValidWritePath : CharP String := do
-  let acc ← takeWhileChar (fun c => !isWsChar c && c != '`' && c != '\'' && c != '"')
+private def pValidWritePath : CharP String.Slice := do
+  let acc ← takeWhileCharSlice (fun c => !c.isWhitespace && c != '`' && c != '\'' && c != '"')
   let cleaned := stripMatchingQuotesOrBackticks acc
-  if cleaned.isEmpty || cleaned == "." || cleaned == ".." ||
-     startsWithCI cleaned "http://" || startsWithCI cleaned "https://" then
+  if cleaned.isEmpty || cleaned == ".".toSlice || cleaned == "..".toSlice ||
+     startsWithCI cleaned "http://".toSlice || startsWithCI cleaned "https://".toSlice then
     throwUnexpected
   return cleaned
 
@@ -40,7 +46,7 @@ private def pWriteFollowedByFenceLookahead : CharP Unit := lookAhead do
       first [
         discard <| string "```",
         discard <| string "IGNORE_PREV",
-        discard <| stringCI "<CodeBlock"
+        discard <| stringCISlice "<CodeBlock".toSlice
       ]
   ]
 
@@ -54,7 +60,7 @@ def pWriteDirective : CharP Directive := do
   return .write path
 
 def pWriteDirectiveTok : CharP ResponseToken := do
-  let (d, raw, st, en) ← withSpanCap pWriteDirective
+  let (d, raw, st, en) ← withSpanSliceCap pWriteDirective
   return .directive d raw { startByte := st, stopByte := en }
 
 private def pEolOrEof : CharP Unit := do
@@ -71,7 +77,7 @@ def pLineStartDirective : CharP Directive :=
       return .ignorePrev,
     do
       discard <| string "EXECUTE(timeout="
-      let tv ← takeWhileChar (fun c => c != ')' && c != '\n')
+      let tv ← takeWhileCharSlice (fun c => c != ')' && c != '\n')
       discard <| char ')'
       pEolOrEof
       if isValidTimeoutToken tv then return .execute (some tv) else throwUnexpected,
@@ -83,33 +89,33 @@ def pLineStartDirective : CharP Directive :=
       discard <| string "CD"
       discard <| tokenFilter isSpaceOrTab
       hws
-      let line ← takeLine
+      let line ← takeLineSlice
       let p := stripOuterQuotes line
       if p.isEmpty then throwUnexpected else return .cd p,
     do
       discard <| string "DELETE"
       discard <| tokenFilter isSpaceOrTab
       hws
-      let line ← takeLine
-      let p := stripMatchingQuotesOrBackticks (trimStr line)
-      if p.isEmpty || p.toList.any isWsChar then throwUnexpected else return .delete p
+      let line ← takeLineSlice
+      let p := stripMatchingQuotesOrBackticks line.trimAscii
+      if p.isEmpty || p.any Char.isWhitespace then throwUnexpected else return .delete p
   ]
 
 def pLineStartDirectiveTok : CharP ResponseToken := do
-  let (d, raw, st, en) ← withSpanCap pLineStartDirective
+  let (d, raw, st, en) ← withSpanSliceCap pLineStartDirective
   return .directive d raw { startByte := st, stopByte := en }
 
-private def pSingleTagDirective (tagName : String) (mk : String → Directive) : CharP Directive := do
-  discard <| stringCI s!"<{tagName}>"
-  let inner ← takeWhileChar (fun c => c != '\n' && c != '<')
-  discard <| stringCI s!"</{tagName}>"
-  let p := trimStr inner
+private def pSingleTagDirective (openTag closeTag : String.Slice) (mk : String.Slice → Directive) : CharP Directive := do
+  discard <| stringCISlice openTag
+  let inner ← takeWhileCharSlice (fun c => c != '\n' && c != '<')
+  discard <| stringCISlice closeTag
+  let p := inner.trimAscii
   if p.isEmpty then throwUnexpected else return mk p
 
 def pSimpleXmlDirectiveTok : CharP ResponseToken := do
-  let (dir, raw, st, en) ← withSpanCap (first [
-    pSingleTagDirective "CD" Directive.cd,
-    pSingleTagDirective "DELETE" Directive.delete
+  let (dir, raw, st, en) ← withSpanSliceCap (first [
+    pSingleTagDirective "<CD>".toSlice "</CD>".toSlice Directive.cd,
+    pSingleTagDirective "<DELETE>".toSlice "</DELETE>".toSlice Directive.delete
   ])
   return .directive dir raw { startByte := st, stopByte := en }
 

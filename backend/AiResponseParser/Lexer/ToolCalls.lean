@@ -13,109 +13,106 @@ open ParseIt.Char
 open AiResponseParser
 open AiResponseParser.ParseItExtra
 
-private partial def pXmlParam (openPfx closeTag : String) : CharP XmlToolParam := do
-  discard <| stringCI openPfx
-  let attrs ← pTagAttrsUntilGt
-  let name := (findTagAttr attrs ["name"]).getD ""
-  let mut val := ""
-  while true do
-    if (← option? (stringCI closeTag)).isSome then
-      return { name, value := val, attrs }
-    match ← peekChar? with
-    | none => throwUnexpected
-    | some c => discard <| anyToken; val := val.push c
-  throwUnexpected
+private partial def pXmlParam (openPfx closeTag : String.Slice) : CharP XmlToolParam := do
+  discard <| stringCISlice openPfx
+  let attrsRaw ← pTagAttrsUntilGt
+  let name := (findTagAttr (parseTagAttrsSlice attrsRaw) ["name"]).getD "".toSlice
+  let (_, val) ← captureSlice do
+    while (← option? (lookAhead (stringCISlice closeTag))).isNone do
+      discard <| anyToken
+  discard <| stringCISlice closeTag
+  return { name, value := val, attrsRaw }
 
-private partial def pXmlInvoke (invokeOpen invokeClose paramOpen paramClose : String) : CharP XmlToolInvoke := do
-  discard <| stringCI invokeOpen
-  let attrs ← pTagAttrsUntilGt
-  let name := (findTagAttr attrs ["name"]).getD ""
-  let mut params : List XmlToolParam := []
+private partial def pXmlInvoke (invokeOpen invokeClose paramOpen paramClose : String.Slice) : CharP XmlToolInvoke := do
+  discard <| stringCISlice invokeOpen
+  let attrsRaw ← pTagAttrsUntilGt
+  let name := (findTagAttr (parseTagAttrsSlice attrsRaw) ["name"]).getD "".toSlice
+  let mut params : Array XmlToolParam := #[]
   while true do
     ws
-    if (← option? (stringCI invokeClose)).isSome then
+    if (← option? (stringCISlice invokeClose)).isSome then
       return { name, params }
     match ← option? (pXmlParam paramOpen paramClose) with
-    | some p => params := params ++ [p]
+    | some p => params := params.push p
     | none => throwUnexpected
   throwUnexpected
 
 private partial def pXmlToolCallsFor (dialect : XmlToolDialect)
-    (rootOpen rootClose invokeOpen invokeClose paramOpen paramClose : String) : CharP ResponseToken := do
-  let (invs, raw, st, en) ← withSpanCap do
-    discard <| stringCI rootOpen
+    (rootOpen rootClose invokeOpen invokeClose paramOpen paramClose : String.Slice) : CharP ResponseToken := do
+  let (invs, raw, st, en) ← withSpanSliceCap do
+    discard <| stringCISlice rootOpen
     discard <| pTagAttrsUntilGt
-    let mut invs : List XmlToolInvoke := []
+    let mut invs : Array XmlToolInvoke := #[]
     while true do
       ws
-      if (← option? (stringCI rootClose)).isSome then
+      if (← option? (stringCISlice rootClose)).isSome then
         return invs
       match ← option? (pXmlInvoke invokeOpen invokeClose paramOpen paramClose) with
-      | some inv => invs := invs ++ [inv]
+      | some inv => invs := invs.push inv
       | none => throwUnexpected
     throwUnexpected
   return .xmlToolCalls dialect invs true raw { startByte := st, stopByte := en }
 
-private partial def pXmlInvokeFallback (invokeOpen invokeClose paramOpen paramClose : String) : CharP XmlToolInvoke := do
-  discard <| stringCI invokeOpen
-  let attrs ← pTagAttrsUntilGt
-  let name := (findTagAttr attrs ["name"]).getD ""
+private partial def pXmlInvokeFallback (invokeOpen invokeClose paramOpen paramClose : String.Slice) : CharP XmlToolInvoke := do
+  discard <| stringCISlice invokeOpen
+  let attrsRaw ← pTagAttrsUntilGt
+  let name := (findTagAttr (parseTagAttrsSlice attrsRaw) ["name"]).getD "".toSlice
   if name.isEmpty then throwUnexpected
-  let mut params : List XmlToolParam := []
-  let mut rawBody := ""
-  while true do
-    ws
-    if (← option? (stringCI invokeClose)).isSome then
-      if !params.isEmpty then
-        return { name, params }
-      else
-        let trimmed := trimStr rawBody
-        return { name, rawArgsJson? := if trimmed.isEmpty then none else some trimmed }
-    match ← option? (pXmlParam paramOpen paramClose) with
-    | some p => params := params ++ [p]
-    | none =>
-      match ← peekChar? with
-      | none => throwUnexpected
-      | some c => discard <| anyToken; rawBody := rawBody.push c
-  throwUnexpected
+  let (params, bodySl) ← captureSlice do
+    let mut params : Array XmlToolParam := #[]
+    while true do
+      ws
+      if (← option? (lookAhead (stringCISlice invokeClose))).isSome then
+        return params
+      match ← option? (pXmlParam paramOpen paramClose) with
+      | some p => params := params.push p
+      | none => discard <| anyToken
+    return params
+  discard <| stringCISlice invokeClose
+  if !params.isEmpty then
+    return { name, params }
+  else
+    let trimmed := bodySl.trimAscii
+    return { name, params := #[], rawArgsJson? := if trimmed.isEmpty then none else some trimmed }
 
 def pBareInvokeTok : CharP ResponseToken := do
-  let (inv, raw, st, en) ← withSpanCap <| first [
-    pXmlInvokeFallback "<invoke" "</invoke>" "<parameter" "</parameter>",
-    pXmlInvokeFallback "<function" "</function>" "<parameter" "</parameter>",
-    pXmlInvokeFallback "<tool" "</tool>" "<parameter" "</parameter>"
+  let (inv, raw, st, en) ← withSpanSliceCap <| first [
+    pXmlInvokeFallback "<invoke".toSlice "</invoke>".toSlice "<parameter".toSlice "</parameter>".toSlice,
+    pXmlInvokeFallback "<function".toSlice "</function>".toSlice "<parameter".toSlice "</parameter>".toSlice,
+    pXmlInvokeFallback "<tool".toSlice "</tool>".toSlice "<parameter".toSlice "</parameter>".toSlice
   ]
-  return .xmlToolCalls .anthropicInvoke [inv] true raw { startByte := st, stopByte := en }
+  return .xmlToolCalls .anthropicInvoke #[inv] true raw { startByte := st, stopByte := en }
 
-private def pSimpleTagTextCI (tagNames : List String) : CharP String := do
-  let chosen ← first (tagNames.map fun t => do
-    discard <| stringCI s!"<{t}"
+private partial def pSimpleTagTextSliceCI (tags : List (String.Slice × String.Slice)) : CharP String.Slice := do
+  let closeTag ← first (tags.map fun (openPfx, closeTag) => do
+    discard <| stringCISlice openPfx
     discard <| pTagAttrsUntilGt
-    return t)
-  let mut acc := ""
-  while true do
-    if (← option? (stringCI s!"</{chosen}>")).isSome then
-      return acc
-    match ← peekChar? with
-    | none => throwUnexpected
-    | some c => discard <| anyToken; acc := acc.push c
-  throwUnexpected
+    return closeTag)
+  let (_, sl) ← captureSlice do
+    while (← option? (lookAhead (stringCISlice closeTag))).isNone do
+      discard <| anyToken
+  discard <| stringCISlice closeTag
+  return sl
 
 def pToolUseXmlTok : CharP ResponseToken := do
-  let (inv, raw, st, en) ← withSpanCap do
-    discard <| stringCI "<tool_use"
+  let (inv, raw, st, en) ← withSpanSliceCap do
+    discard <| stringCISlice "<tool_use".toSlice
     discard <| pTagAttrsUntilGt
     ws
-    let name ← pSimpleTagTextCI ["name"]
+    let name ← pSimpleTagTextSliceCI [("<name".toSlice, "</name>".toSlice)]
     ws
-    let inputRaw := (← option? (pSimpleTagTextCI ["input", "arguments", "args"])).getD ""
+    let inputRaw := (← option? (pSimpleTagTextSliceCI [
+      ("<input".toSlice, "</input>".toSlice),
+      ("<arguments".toSlice, "</arguments>".toSlice),
+      ("<args".toSlice, "</args>".toSlice)
+    ])).getD "".toSlice
     ws
-    discard <| stringCI "</tool_use>"
-    let nameTrim := trimStr name
+    discard <| stringCISlice "</tool_use>".toSlice
+    let nameTrim := name.trimAscii
     if nameTrim.isEmpty then throwUnexpected
-    let inpTrim := trimStr inputRaw
-    return { name := nameTrim, rawArgsJson? := if inpTrim.isEmpty then none else some inpTrim : XmlToolInvoke }
-  return .xmlToolCalls .anthropicToolUse [inv] true raw { startByte := st, stopByte := en }
+    let inpTrim := inputRaw.trimAscii
+    return { name := nameTrim, params := #[], rawArgsJson? := if inpTrim.isEmpty then none else some inpTrim : XmlToolInvoke }
+  return .xmlToolCalls .anthropicToolUse #[inv] true raw { startByte := st, stopByte := en }
 
 -- ============================================================
 -- DeepSeek V3 / V3.1 `<|tool_sep|>` / `<｜tool_sep｜>` Tool Calls
@@ -127,44 +124,42 @@ private def pVbar : CharP Char :=
 private def pSepChar : CharP Char :=
   tokenFilter (fun c => c == '_' || c == '▁' || c == '-')
 
-private def pDsSpecialToken (words : List String) : CharP Unit := do
+private def pDsSpecialToken (first : String.Slice) (rest : Array String.Slice) : CharP Unit := do
   discard <| char '<'
   discard <| pVbar
-  match words with
-  | [] => throwUnexpected
-  | w :: wsRest =>
-    discard <| stringCI w
-    for part in wsRest do
-      discard <| pSepChar
-      discard <| stringCI part
+  discard <| stringCISlice first
+  for w in rest do
+    discard <| pSepChar
+    discard <| stringCISlice w
   discard <| pVbar
   discard <| char '>'
 
-private def pDsToolCallsBegin : CharP Unit := pDsSpecialToken ["tool", "calls", "begin"]
-private def pDsToolCallsEnd : CharP Unit := pDsSpecialToken ["tool", "calls", "end"]
-private def pDsToolCallBegin : CharP Unit := pDsSpecialToken ["tool", "call", "begin"]
-private def pDsToolCallEnd : CharP Unit := pDsSpecialToken ["tool", "call", "end"]
-private def pDsToolSep : CharP Unit := pDsSpecialToken ["tool", "sep"]
+private def pDsToolCallsBegin : CharP Unit := pDsSpecialToken "tool".toSlice #["calls".toSlice, "begin".toSlice]
+private def pDsToolCallsEnd : CharP Unit := pDsSpecialToken "tool".toSlice #["calls".toSlice, "end".toSlice]
+private def pDsToolCallBegin : CharP Unit := pDsSpecialToken "tool".toSlice #["call".toSlice, "begin".toSlice]
+private def pDsToolCallEnd : CharP Unit := pDsSpecialToken "tool".toSlice #["call".toSlice, "end".toSlice]
+private def pDsToolSep : CharP Unit := pDsSpecialToken "tool".toSlice #["sep".toSlice]
 
-private def pToolIdent : CharP String := do
-  let c0 ← tokenFilter (fun c => isAsciiAlpha c || c == '_')
-  let rest ← takeWhileChar (fun c => isAsciiAlnum c || c == '_' || c == '-' || c == '.')
-  return (String.singleton c0) ++ rest
+private def pToolIdent : CharP String.Slice := do
+  let (_, sl) ← captureSlice do
+    discard <| tokenFilter (fun c => c.isAlpha || c == '_')
+    discard <| dropMany (tokenFilter (fun c => c.isAlphanum || (c matches '_' | '-' | '.')))
+  return sl
 
-private def pRestToDsEndOrEof : CharP String := do
-  let mut acc := ""
-  while true do
-    if (← option? (lookAhead pDsToolCallEnd)).isSome ||
-       (← option? (lookAhead pDsToolCallsEnd)).isSome then
-      return acc
-    match ← peekChar? with
-    | none => return acc
-    | some c => discard <| anyToken; acc := acc.push c
-  return acc
+private partial def pRestToDsEndOrEof : CharP String.Slice := do
+  let (_, sl) ← captureSlice do
+    while true do
+      if (← option? (lookAhead pDsToolCallEnd)).isSome ||
+         (← option? (lookAhead pDsToolCallsEnd)).isSome then
+        return ()
+      match ← peekChar? with
+      | none => return ()
+      | some _ => discard <| anyToken
+  return sl
 
 private def pDsToolSepSingleCall : CharP XmlToolInvoke := do
   discard <| optional (pDsToolCallBegin *> ws)
-  discard <| optional (stringCI "function" *> hws)
+  discard <| optional (stringCISlice "function".toSlice *> hws)
   let name ← first [
     (do pDsToolSep; hws; pToolIdent),
     (do let n ← pToolIdent; hws; pDsToolSep; return n)
@@ -174,29 +169,29 @@ private def pDsToolSepSingleCall : CharP XmlToolInvoke := do
     (do
       let (_, code, closed) ← pFenceCore
       if !closed then throwUnexpected
-      return trimStr code),
-    balancedJsonTextP,
+      return code.trimAscii),
+    balancedJsonTextSliceP,
     (do
       let raw ← pRestToDsEndOrEof
-      let trimmed := trimStr raw
-      if trimmed.isEmpty then return "{}"
-      else if (parseJsonLenient trimmed).isSome then return trimmed
+      let trimmed := raw.trimAscii
+      if trimmed.isEmpty then return "{}".toSlice
+      else if (parseJsonLenient trimmed.copy).isSome then return trimmed
       else throwUnexpected)
   ]
   ws
   discard <| optional pDsToolCallEnd
-  return { name, rawArgsJson? := some argsJson }
+  return { name, params := #[], rawArgsJson? := some argsJson }
 
 def pDeepseekToolSepTok : CharP ResponseToken := do
-  let (invs, raw, st, en) ← withSpanCap do
+  let (invs, raw, st, en) ← withSpanSliceCap do
     let hasBegin := (← option? pDsToolCallsBegin).isSome
     if hasBegin then ws
     let firstInv ← pDsToolSepSingleCall
-    let mut invs := [firstInv]
+    let mut invs := #[firstInv]
     while true do
       ws
       match ← option? pDsToolSepSingleCall with
-      | some nxt => invs := invs ++ [nxt]
+      | some nxt => invs := invs.push nxt
       | none => break
     ws
     discard <| optional pDsToolCallsEnd
@@ -205,9 +200,9 @@ def pDeepseekToolSepTok : CharP ResponseToken := do
 
 def pAngleToolCallsTok : CharP ResponseToken :=
   first [
-    pXmlToolCallsFor .anthropic "<function_calls" "</function_calls>" "<invoke" "</invoke>" "<parameter" "</parameter>",
-    pXmlToolCallsFor .anthropicAntml "<antml:function_calls" "</antml:function_calls>" "<antml:invoke" "</antml:invoke>" "<antml:parameter" "</antml:parameter>",
-    pXmlToolCallsFor .deepseekDsml "<｜｜DSML｜｜ calls" "</｜｜DSML｜｜ calls>" "<｜｜DSML｜｜ invoke" "</｜｜DSML｜｜ invoke>" "<｜｜DSML｜｜ parameter" "</｜｜DSML｜｜ parameter>",
+    pXmlToolCallsFor .anthropic "<function_calls".toSlice "</function_calls>".toSlice "<invoke".toSlice "</invoke>".toSlice "<parameter".toSlice "</parameter>".toSlice,
+    pXmlToolCallsFor .anthropicAntml "<antml:function_calls".toSlice "</antml:function_calls>".toSlice "<antml:invoke".toSlice "</antml:invoke>".toSlice "<antml:parameter".toSlice "</antml:parameter>".toSlice,
+    pXmlToolCallsFor .deepseekDsml "<｜｜DSML｜｜ calls".toSlice "</｜｜DSML｜｜ calls>".toSlice "<｜｜DSML｜｜ invoke".toSlice "</｜｜DSML｜｜ invoke>".toSlice "<｜｜DSML｜｜ parameter".toSlice "</｜｜DSML｜｜ parameter>".toSlice,
     pBareInvokeTok,
     pToolUseXmlTok,
     pDeepseekToolSepTok
@@ -218,22 +213,22 @@ def pAngleToolCallsTok : CharP ResponseToken :=
 -- ============================================================
 
 def pToolCallsJsonTok : CharP ResponseToken := do
-  let (jsonStr, raw, st, en) ← withSpanCap do
-    discard <| stringCI "tool_calls"
+  let (jsonStr, raw, st, en) ← withSpanSliceCap do
+    discard <| stringCISlice "tool_calls".toSlice
     discard <| optional (char ':')
     hws
     discard <| char '\n'
     ws
-    balancedJsonTextP
+    balancedJsonTextSliceP
   return .jsonCandidate true jsonStr raw { startByte := st, stopByte := en }
 
 def pBareJsonCandidateTok : CharP ResponseToken := do
-  let (jsonStr, raw, st, en) ← withSpanCap <| first [
-    balancedJsonTextP,
+  let (jsonStr, raw, st, en) ← withSpanSliceCap <| first [
+    balancedJsonTextSliceP,
     (do
       discard <| lookAhead (tokenFilter (fun c => c == '{' || c == '['))
-      let rest ← takeRestToEof
-      if (parseJsonLenient rest).isSome then return rest
+      let rest ← takeRestToEofSlice
+      if (parseJsonLenient rest.copy).isSome then return rest
       else throwUnexpected)
   ]
   return .jsonCandidate false jsonStr raw { startByte := st, stopByte := en }

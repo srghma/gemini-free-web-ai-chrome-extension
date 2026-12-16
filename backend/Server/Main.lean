@@ -8,16 +8,6 @@ import Std.Http
 open Std Async Http
 open Std.Http.Server
 
-namespace Server
-
-/-- Runtime handed to the HTTP handler. -/
-structure Runtime where
-  rt : RuntimeState
-
-instance : Handler Runtime where
-  onRequest self req := route self.rt req
-
-end Server
 
 open Server
 
@@ -36,10 +26,9 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln s!"Server already running (pid {existingPid}). Lock: {pidFile cfg}"
     return 1
   | none =>
+    let rt ← RuntimeState.new cfg
     try
       IO.println s!"[server] starting on {cfg.host}:{cfg.port} (state={cfg.stateDir})"
-      let rt ← RuntimeState.new cfg
-      -- Start the scheduler worker in the background.
       let _ ← IO.asTask (prio := .dedicated) (workerLoop rt)
       Async.block do
         let addr : Net.SocketAddress :=
@@ -47,5 +36,7 @@ def main (args : List String) : IO UInt32 := do
         let server ← Server.serve addr (Runtime.mk rt)
         server.waitShutdown
     finally
+      rt.shutdown.set true
+      rt.notifyWorker
       releasePidLock cfg
     return 0

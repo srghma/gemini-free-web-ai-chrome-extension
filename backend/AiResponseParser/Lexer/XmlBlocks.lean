@@ -1,3 +1,4 @@
+-- ==== FILE: backend/AiResponseParser/Lexer/XmlBlocks.lean ====
 import ParseIt
 import AiResponseParser.ParseItExtra
 import AiResponseParser.Lexer.Types
@@ -13,14 +14,14 @@ open ParseIt.Char
 open AiResponseParser
 open AiResponseParser.ParseItExtra
 
-private def pXmlOpenHeader (tagName : String) : CharP String := do
+private def pXmlOpenHeader (tagName : String.Slice) : CharP String.Slice := do
   discard <| char '<'
-  discard <| stringCI tagName
+  discard <| stringCISlice tagName
   match ← peekChar? with
-  | some '>' => discard <| anyToken; return ""
+  | some '>' => discard <| anyToken; return "".toSlice
   | some c =>
-    if isWsChar c then
-      let attrs ← takeWhileChar (· != '>')
+    if c.isWhitespace then
+      let attrs ← takeWhileCharSlice (· != '>')
       discard <| char '>'
       return attrs
     else throwUnexpected
@@ -28,59 +29,62 @@ private def pXmlOpenHeader (tagName : String) : CharP String := do
 
 private def pInterruptingXmlOpen : CharP Unit := lookAhead do
   first [
-    discard <| pXmlOpenHeader "EXECUTE",
-    discard <| pXmlOpenHeader "WRITE",
-    discard <| pXmlOpenHeader "CodeBlock"
+    discard <| pXmlOpenHeader "EXECUTE".toSlice,
+    discard <| pXmlOpenHeader "WRITE".toSlice,
+    discard <| pXmlOpenHeader "CodeBlock".toSlice
   ]
 
-private def pXmlCloseTag (tagName : String) : CharP Unit :=
-  discard <| stringCI s!"</{tagName}>"
+private def pXmlCloseTag (closeTag : String.Slice) : CharP Unit :=
+  discard <| stringCISlice closeTag
 
-private partial def pXmlBodyAndClose (tagName : String) : CharP (XmlBody × XmlTermination) := do
+private partial def scanXmlRawBody (closeTag : String.Slice) : CharP XmlTermination := do
+  while true do
+    if (← option? (lookAhead (pXmlCloseTag closeTag))).isSome then
+      return .closed
+    if (← option? pInterruptingXmlOpen).isSome then
+      return .interrupted
+    match ← peekChar? with
+    | none => return .eof
+    | some _ => discard <| anyToken
+  return .eof
+
+private partial def pXmlBodyAndClose (closeTag : String.Slice) : CharP (XmlBody × XmlTermination) := do
   let fenced? ← option? do
     ws
     let (info, code, closed) ← pFenceCore
     if !closed then throwUnexpected
     ws
-    pXmlCloseTag tagName
-    return XmlBody.fenced info (trimStr code)
+    pXmlCloseTag closeTag
+    return XmlBody.fenced info code.trimAscii
   match fenced? with
   | some b => return (b, .closed)
   | none =>
-    let mut acc := ""
-    while true do
-      if (← option? (pXmlCloseTag tagName)).isSome then
-        return (.raw (trimStr acc), .closed)
-      if (← option? pInterruptingXmlOpen).isSome then
-        return (.raw (trimStr acc), .interrupted)
-      match ← peekChar? with
-      | none => return (.raw (trimStr acc), .eof)
-      | some c =>
-        discard <| anyToken
-        acc := acc.push c
-    return (.raw (trimStr acc), .eof)
+    let (term, sl) ← captureSlice (scanXmlRawBody closeTag)
+    if term == .closed then
+      pXmlCloseTag closeTag
+    return (.raw sl.trimAscii, term)
 
 def pXmlBlockTok : CharP ResponseToken := do
-  let ((kind, body, term), raw, st, en) ← withSpanCap (first [
+  let ((kind, body, term), raw, st, en) ← withSpanSliceCap (first [
     do
-      let attrsRaw ← pXmlOpenHeader "EXECUTE"
-      let (body, term) ← pXmlBodyAndClose "EXECUTE"
-      return (XmlBlockKind.execute (parseTagAttrsStr attrsRaw), body, term),
+      let attrsRaw ← pXmlOpenHeader "EXECUTE".toSlice
+      let (body, term) ← pXmlBodyAndClose "</EXECUTE>".toSlice
+      return (XmlBlockKind.execute attrsRaw, body, term),
     do
-      let pathRaw ← pXmlOpenHeader "WRITE"
-      let path := trimStr pathRaw
-      if path.isEmpty || path.toList.any isWsChar then throwUnexpected
-      let (body, term) ← pXmlBodyAndClose "WRITE"
+      let pathRaw ← pXmlOpenHeader "WRITE".toSlice
+      let path := pathRaw.trimAscii
+      if path.isEmpty || path.any Char.isWhitespace then throwUnexpected
+      let (body, term) ← pXmlBodyAndClose "</WRITE>".toSlice
       return (XmlBlockKind.write path, body, term),
     do
-      let attrsRaw ← pXmlOpenHeader "CodeBlock"
-      let (body, term) ← pXmlBodyAndClose "CodeBlock"
-      return (XmlBlockKind.codeBlock (parseTagAttrsStr attrsRaw), body, term)
+      let attrsRaw ← pXmlOpenHeader "CodeBlock".toSlice
+      let (body, term) ← pXmlBodyAndClose "</CodeBlock>".toSlice
+      return (XmlBlockKind.codeBlock attrsRaw, body, term)
   ])
   return .xmlBlock kind body term raw { startByte := st, stopByte := en }
 
 def pEscapedBlockToks : CharP (List ResponseToken) := do
-  discard <| stringCI "<escape>"
+  discard <| stringCISlice "<escape>".toSlice
   ws
   let toks ← first [
     (do let t ← pXmlBlockTok; return [t]),
@@ -93,7 +97,7 @@ def pEscapedBlockToks : CharP (List ResponseToken) := do
       | none => return [dTok])
   ]
   ws
-  discard <| stringCI "</escape>"
+  discard <| stringCISlice "</escape>".toSlice
   return toks
 
 end AiResponseParser.Lexer

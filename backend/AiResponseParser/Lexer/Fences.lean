@@ -1,3 +1,4 @@
+-- ==== FILE: backend/AiResponseParser/Lexer/Fences.lean ====
 import ParseIt
 import AiResponseParser.ParseItExtra
 import AiResponseParser.Lexer.Types
@@ -21,33 +22,34 @@ def pBacktickRun3 : CharP Nat := do
     n := n + 1
   return n
 
-private def pInlineSameLineFence : CharP (String × Bool) := do
-  let mut acc := ""
+private partial def scanInlineSameLineFence : CharP Unit := do
   while true do
     match ← peekChar? with
     | none | some '\n' => throwUnexpected
     | some '`' =>
-      if (← option? pBacktickRun3).isSome then
-        return (acc, true)
+      if (← option? (lookAhead pBacktickRun3)).isSome then
+        return ()
       else
         discard <| anyToken
-        acc := acc.push '`'
-    | some c =>
+    | some _ =>
       discard <| anyToken
-      acc := acc.push c
-  throwUnexpected
 
-def pFenceCore : CharP (FenceInfo × String × Bool) := do
+private def pInlineSameLineFence : CharP (String.Slice × Bool) := do
+  let (_, sl) ← captureSlice scanInlineSameLineFence
+  discard <| pBacktickRun3
+  return (sl, true)
+
+def pFenceCore : CharP (FenceInfo × String.Slice × Bool) := do
   let tickCount ← pBacktickRun3
   match ← option? pInlineSameLineFence with
   | some (inlineBody, closed) =>
-    let info : FenceInfo := { tickCount, rawInfo := "", langToken? := none, knownLang? := none, attrs := [] }
+    let info : FenceInfo := { tickCount, rawInfo := "".toSlice, langToken? := none, knownLang? := none, attrsRaw := "".toSlice }
     return (info, inlineBody, closed)
   | none =>
-    let rawInfo ← takeLine
+    let rawInfo ← takeLineSlice
     let info := parseFenceInfo tickCount rawInfo
     match ← peekChar? with
-    | none => return (info, "", false)
+    | none => return (info, "".toSlice, false)
     | some '\n' =>
       discard <| anyToken
       let spec := (info.knownLang?.map KnownCodeLang.lexSpec).getD {}
@@ -56,7 +58,7 @@ def pFenceCore : CharP (FenceInfo × String × Bool) := do
     | some _ => throwUnexpected
 
 def pFenceTok : CharP ResponseToken := do
-  let ((info, body, closed), raw, st, en) ← withSpanCap pFenceCore
+  let ((info, body, closed), raw, st, en) ← withSpanSliceCap pFenceCore
   return .fence info body closed raw { startByte := st, stopByte := en }
 
 end AiResponseParser.Lexer

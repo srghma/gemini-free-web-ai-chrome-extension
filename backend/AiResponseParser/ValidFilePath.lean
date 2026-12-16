@@ -7,10 +7,13 @@ structure ValidFilePath where
   noControl : !(path.toString.any (fun c => c == '\x00' || c == '\n' || c == '\r'))
   deriving BEq, Repr
 
-instance : ToString ValidFilePath where
-  toString p := p.path.toString
+@[inline] def ValidFilePath.toString (p : ValidFilePath) := p.path.toString
 
-def ValidFilePath.fromString? (s : String) : Option ValidFilePath :=
+@[inline] instance : ToString ValidFilePath where
+  toString := ValidFilePath.toString
+
+-- TODO: no need for Slice, waiting for Path
+@[inline] def ValidFilePath.fromString? (s : String) : Option ValidFilePath :=
   let fp : System.FilePath := ⟨s⟩
   if h1 : !fp.toString.isEmpty then
     if h2 : !(fp.toString.any (fun c => c == '\x00' || c == '\n' || c == '\r')) then

@@ -24,56 +24,45 @@ def hws : CharP Unit :=
 
 @[inline]
 def ws : CharP Unit :=
-  discard <| dropMany (tokenFilter isWsChar)
+  discard <| dropMany (tokenFilter Char.isWhitespace)
 
 @[inline]
 def charCI (c : Char) : CharP Char :=
-  tokenFilter (fun ch => toLowerChar ch == toLowerChar c)
+  let lc := c.toLower
+  tokenFilter (fun ch => ch.toLower == lc)
 
-def stringCI (s : String) : CharP String := do
-  let mut acc := ""
-  for c in s.toList do
-    let ch ← charCI c
-    acc := acc.push ch
-  return acc
+def stringCISlice (s : String.Slice) : CharP String.Slice := do
+  let (_, sl) ← captureSlice (do
+    for c in s.chars do
+      discard <| charCI c)
+  return sl
 
-def takeLine : CharP String := do
-  let mut acc := ""
-  while true do
-    match ← peekChar? with
-    | none | some '\n' => return acc
-    | some c =>
-      discard <| anyToken
-      acc := acc.push c
-  return acc
+@[inline]
+def takeLineSlice : CharP String.Slice := do
+  let (_, sl) ← captureSlice (dropMany (tokenFilter (· != '\n')))
+  return sl
 
-def takeRestToEof : CharP String := do
-  let mut acc := ""
-  while true do
-    match ← peekChar? with
-    | none => return acc
-    | some c =>
-      discard <| anyToken
-      acc := acc.push c
-  return acc
+@[inline]
+def takeRestToEofSlice : CharP String.Slice := do
+  let (_, sl) ← captureSlice (dropMany anyToken)
+  return sl
 
-def takeWhileChar (p : Char → Bool) : CharP String := do
-  let mut acc := ""
-  while true do
-    match ← peekChar? with
-    | some c =>
-      if p c then
-        discard <| anyToken
-        acc := acc.push c
-      else break
-    | none => break
-  return acc
+@[inline]
+def takeWhileCharSlice (p : Char → Bool) : CharP String.Slice := do
+  let (_, sl) ← captureSlice (dropMany (tokenFilter p))
+  return sl
+
+/-- Capture both value `α` and the raw matched `String.Slice` + byte span `[startByte, stopByte)`. -/
+@[inline]
+def withSpanSliceCap {α : Type} (p : CharP α) : CharP (α × String.Slice × Nat × Nat) := do
+  let ((val, sl), st, en) ← withSpan (captureSlice p)
+  return (val, sl, st.byteIdx, en.byteIdx)
 
 /-- Capture both value `α` and the raw matched slice `String` + byte span `[startByte, stopByte)`. -/
 @[inline]
 def withSpanCap {α : Type} (p : CharP α) : CharP (α × String × Nat × Nat) := do
-  let ((val, sl), st, en) ← withSpan (captureSlice p)
-  return (val, sl.copy, st.byteIdx, en.byteIdx)
+  let (val, sl, st, en) ← withSpanSliceCap p
+  return (val, sl.copy, st, en)
 
 /-- Match a balanced `{...}`, `[...]`, or `(...)` span, respecting `'...'` and `"..."` quotes. -/
 def balancedBracketP (allowParens : Bool := true) : CharP Unit := do
@@ -100,8 +89,9 @@ def balancedBracketP (allowParens : Bool := true) : CharP Unit := do
       else if ch == closer then
         depth := depth - 1
 
-def balancedJsonTextP : CharP String := do
+@[inline]
+def balancedJsonTextSliceP : CharP String.Slice := do
   let (_, sl) ← captureSlice (balancedBracketP false)
-  return sl.copy
+  return sl
 
 end AiResponseParser.ParseItExtra

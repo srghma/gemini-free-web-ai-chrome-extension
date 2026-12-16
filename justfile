@@ -65,3 +65,20 @@ srv-dev:
 
 srv-start:
     cd frontend && bun run start
+
+# --- Lean Backend (backend/) ---
+
+backend-gen-roots:
+    python3 backend/check-modules.py --write
+
+backend-lake-build-all:
+    cd backend && lake build Common AiResponseParser AiResponseParserSpec Server ServerSpec GenerateGoogleAiFunctions.Main RawExecute.Main ai-response-parser-spec generate-google-ai-functions raw-execute server server-spec
+
+backend-test:
+    cd backend && ./.lake/build/bin/ai-response-parser-spec
+    cd backend && ./.lake/build/bin/server-spec
+
+backend-check:
+    python3 backend/check-modules.py
+    just backend-lake-build-all
+    just backend-test

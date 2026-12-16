@@ -1,17 +1,22 @@
 import Lean.Data.Json
-import NonEmpty.String.Basic
+import NonEmpty.StringSlice.Basic
+import Codec
+import JsonCodec
+import NonEmptyExtra
 import AiResponseParser.Types
 import AiResponseParser.LenientJson
 
 namespace AiResponseParser
 
 open Lean
-open NonEmpty.String
+open NonEmpty.StringSlice
+open JsonCodec
+open NonEmptyExtra
 
-private def mkKeySeg (k : String) : Option JsonPathSegment :=
-  (NonEmptyString.fromString? k).map JsonPathSegment.key
+private def mkKeySeg (k : String.Slice) : Option JsonPathSegment :=
+  (NonEmptyStringSlice.fromSlice? k).map JsonPathSegment.key
 
-private def pushKey (p : JsonPath) (k : String) : JsonPath :=
+private def pushKey (p : JsonPath) (k : String.Slice) : JsonPath :=
   match mkKeySeg k with
   | some seg => p ++ [seg]
   | none => p
@@ -63,47 +68,56 @@ private def resolveArgsJson (raw : Json) : Json :=
     | none => .str s
   | other => other
 
+def argsJsonCodec : JsonCodec.JsonCodec Json :=
+  Codec.codec' (fun j => .ok (resolveArgsJson j)) id
+
+/-- Canonical bidirectional codec for `{ "name": ..., "arguments": ... }`. -/
+def extractedToolCallCodec : JsonCodec.JsonCodec ExtractedToolCall :=
+  JsonCodec.object "ExtractedToolCall" <|
+    (fun name args => { name, args, basePath := [] })
+      <$> (·.name) ~ JsonCodec.prop "name" nonEmptyStrSliceCodec
+      <*> (·.args) ~ JsonCodec.propDefault "arguments" (Json.mkObj []) argsJsonCodec
+
+private structure RawFnPayload where
+  name? : Option String.Slice
+  args? : Option Json
+
+private def rawFnPayloadCodec : JsonCodec.JsonCodec RawFnPayload :=
+  JsonCodec.object "FunctionPayload" <|
+    RawFnPayload.mk
+      <$> (·.name?) ~ JsonCodec.propOptionalTry "name" nonEmptyStrSliceCodec
+      <*> (·.args?) ~ JsonCodec.propOptionalFirst ["arguments", "args", "input"] argsJsonCodec
+
+private structure RawToolItem where
+  type? : Option String
+  fn? : Option RawFnPayload
+  name? : Option String.Slice
+  args? : Option Json
+
+private def rawToolItemCodec : JsonCodec.JsonCodec RawToolItem :=
+  JsonCodec.object "ToolCallItem" <|
+    RawToolItem.mk
+      <$> (·.type?) ~ JsonCodec.propOptionalTry "type" JsonCodec.string
+      <*> (·.fn?)   ~ JsonCodec.propOptionalFirst ["function", "function_call", "functionCall"] rawFnPayloadCodec
+      <*> (·.name?) ~ JsonCodec.propOptionalFirst ["name", "tool", "tool_name", "recipient_name"] nonEmptyStrSliceCodec
+      <*> (·.args?) ~ JsonCodec.propOptionalFirst ["arguments", "parameters", "args", "input"] argsJsonCodec
+
 def callFromItem (path : JsonPath) (item : Json) (allowMissingName : Bool := false) : Option ExtractedToolCall :=
-  if !isJsonObj item then none
-  else
-    let typeSkip :=
-      match getField? item "type" >>= getNonEmptyStr? with
+  match rawToolItemCodec.decode item with
+  | .error _ => none
+  | .ok raw =>
+    let typeSkip := match raw.type? with
       | some t => nonToolBlockTypes.contains t.toLower
       | none => false
     if typeSkip then none
     else
-      let fnCandidate := firstSomeOpt [
-        getField? item "function",
-        getField? item "function_call",
-        getField? item "functionCall"
-      ]
-      let fn := match fnCandidate with
-        | some j => if isJsonObj j then j else Json.mkObj []
-        | none => Json.mkObj []
-      let name? := firstSomeOpt [
-        getField? item "name" >>= getNonEmptyStr?,
-        getField? item "tool" >>= getNonEmptyStr?,
-        getField? item "tool_name" >>= getNonEmptyStr?,
-        getField? item "recipient_name" >>= getNonEmptyStr?,
-        getField? fn "name" >>= getNonEmptyStr?
-      ]
-      let rawArgs := match firstSomeOpt [
-        getField? item "arguments",
-        getField? fn "arguments",
-        getField? item "parameters",
-        getField? item "args",
-        getField? fn "args",
-        getField? item "input",
-        getField? fn "input"
-      ] with
-      | some v => v
-      | none => Json.mkObj []
-      let argsJson := resolveArgsJson rawArgs
+      let name? := raw.name? <|> (raw.fn?.bind (·.name?))
+      let argsJson := (raw.args? <|> (raw.fn?.bind (·.args?))).getD (Json.mkObj [])
       match name? with
-      | some name => some { name := name, args := argsJson, basePath := path }
+      | some name => some { name, args := argsJson, basePath := path }
       | none =>
         if allowMissingName then
-          some { name := "", args := argsJson, basePath := path }
+          some { name := "".toSlice, args := argsJson, basePath := path }
         else none
 
 mutual
@@ -120,7 +134,7 @@ private def collectFromArray (basePath : JsonPath) (items : List Json) (remDepth
         | none =>
           if isJsonObj item || isJsonArr item then
             match callsFromDataRem itemPath item rem' with
-            | some nested => nested.foldl (fun a x => a.push x) cs
+            | some nested => nested.foldl Array.push cs
             | none => cs
           else cs
       (idx + 1, cs')
@@ -139,18 +153,18 @@ private def callsFromDataRem (basePath : JsonPath) (data : Json) (remDepth : Nat
         | some arr =>
           let (_, cs) := arr.toList.foldl (fun (acc : Nat × Array ExtractedToolCall) c =>
             let (idx, out) := acc
-            let cPath : JsonPath := (pushKey basePath "choices") ++ [JsonPathSegment.index idx]
+            let cPath : JsonPath := (pushKey basePath "choices".toSlice) ++ [JsonPathSegment.index idx]
             let out' :=
               if isJsonObj c then
                 let (mPath, m) :=
                   match getField? c "message" with
-                  | some msg => (pushKey cPath "message", msg)
+                  | some msg => (pushKey cPath "message".toSlice, msg)
                   | none =>
                     match getField? c "delta" with
-                    | some d => (pushKey cPath "delta", d)
+                    | some d => (pushKey cPath "delta".toSlice, d)
                     | none => (cPath, c)
                 match callsFromDataRem mPath m rem' with
-                | some nested => nested.foldl (fun a x => Array.push a x) out
+                | some nested => nested.foldl Array.push out
                 | none => out
               else out
             (idx + 1, out')
@@ -165,15 +179,15 @@ private def callsFromDataRem (basePath : JsonPath) (data : Json) (remDepth : Nat
           | some arr =>
             let (_, cs) := arr.toList.foldl (fun (acc : Nat × Array ExtractedToolCall) c =>
               let (idx, out) := acc
-              let cPath : JsonPath := (pushKey basePath "candidates") ++ [JsonPathSegment.index idx]
+              let cPath : JsonPath := (pushKey basePath "candidates".toSlice) ++ [JsonPathSegment.index idx]
               let out' :=
                 if isJsonObj c then
                   let (mPath, m) :=
                     match getField? c "content" with
-                    | some ct => (pushKey cPath "content", ct)
+                    | some ct => (pushKey cPath "content".toSlice, ct)
                     | none => (cPath, c)
                   match callsFromDataRem mPath m rem' with
-                  | some nested => nested.foldl (fun a x => Array.push a x) out
+                  | some nested => nested.foldl Array.push out
                   | none => out
                 else out
               (idx + 1, out')
@@ -197,15 +211,15 @@ private def callsFromDataRem (basePath : JsonPath) (data : Json) (remDepth : Nat
             match (v? : Option Json) with
             | some (.arr arr) =>
               let isExplicitTc := k == "tool_calls" || k == "tool_call" || k == "calls"
-              collectFromArray (pushKey basePath k) arr.toList rem' isExplicitTc
-            | some c => if isJsonObj c then callsFromDataRem (pushKey basePath k) c rem' else none
+              collectFromArray (pushKey basePath k.toSlice) arr.toList rem' isExplicitTc
+            | some c => if isJsonObj c then callsFromDataRem (pushKey basePath k.toSlice) c rem' else none
             | none => none
           match containerCalls with
           | some cs => some cs
           | none =>
             let msgCalls :=
               match getField? data "message" with
-              | some m => if isJsonObj m then callsFromDataRem (pushKey basePath "message") m rem' else none
+              | some m => if isJsonObj m then callsFromDataRem (pushKey basePath "message".toSlice) m rem' else none
               | none => none
             match msgCalls with
             | some cs => some cs

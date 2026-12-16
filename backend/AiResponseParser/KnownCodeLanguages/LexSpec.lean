@@ -21,7 +21,7 @@ structure MultilineLexSpec where
   isDocFence : Bool := false
   deriving Repr, BEq, Inhabited
 
-def KnownCodeLang.lexSpec : KnownCodeLang → MultilineLexSpec
+def ExecutableByServerCodeLang.lexSpec : ExecutableByServerCodeLang → MultilineLexSpec
   | .python =>
     { tripleDoubleQuote := true
       tripleSingleQuote := true
@@ -32,6 +32,12 @@ def KnownCodeLang.lexSpec : KnownCodeLang → MultilineLexSpec
       multilineSingleQuote := true
       heredocs := true
       lineComments := ["#"] }
+  | .javascript | .typescript | .bun | .node =>
+    { backtickTemplate := true
+      blockComments := [("/*", "*/", false)]
+      lineComments := ["//"] }
+
+def NonExecutableByServerCodeLang.lexSpec : NonExecutableByServerCodeLang → MultilineLexSpec
   | .lean =>
     { multilineDoubleQuote := true
       hashRawStringPrefixes := ["r"]
@@ -42,7 +48,7 @@ def KnownCodeLang.lexSpec : KnownCodeLang → MultilineLexSpec
       hashRawStringPrefixes := ["r", "br", "cr"]
       blockComments := [("/*", "*/", true)]
       lineComments := ["//"] }
-  | .javascript | .typescript | .jsx | .tsx | .bun | .node =>
+  | .jsx | .tsx | .go =>
     { backtickTemplate := true
       blockComments := [("/*", "*/", false)]
       lineComments := ["//"] }
@@ -52,10 +58,6 @@ def KnownCodeLang.lexSpec : KnownCodeLang → MultilineLexSpec
       lineComments := ["//"] }
   | .c | .css =>
     { blockComments := [("/*", "*/", false)]
-      lineComments := ["//"] }
-  | .go =>
-    { backtickTemplate := true
-      blockComments := [("/*", "*/", false)]
       lineComments := ["//"] }
   | .java | .kotlin | .scala | .swift =>
     { tripleDoubleQuote := true
@@ -105,5 +107,9 @@ def KnownCodeLang.lexSpec : KnownCodeLang → MultilineLexSpec
   | .markdown | .html | .xml =>
     { isDocFence := true }
   | .json | .yaml | .text => {}
+
+def KnownCodeLang.lexSpec : KnownCodeLang → MultilineLexSpec
+  | .executable lang => lang.lexSpec
+  | .nonExecutable lang => lang.lexSpec
 
 end AiResponseParser.KnownCodeLanguages

@@ -1,8 +1,9 @@
+-- ==== FILE: backend/AiResponseParser/Lexer/Attrs.lean ====
 import ParseIt
 import AiResponseParser.ParseItExtra
 import AiResponseParser.Lexer.Types
 import AiResponseParser.KnownCodeLanguages.Types
-import AiResponseParser.KnownCodeLanguages.FromToFence
+import AiResponseParser.KnownCodeLanguages.FromFence
 import AiResponseParser.StringUtils
 
 namespace AiResponseParser.Lexer
@@ -13,42 +14,51 @@ open AiResponseParser
 open AiResponseParser.ParseItExtra
 open AiResponseParser.KnownCodeLanguages
 
-def parseTagAttrsStr (raw : String) : List TagAttr :=
-  (splitWs (trimStr raw)).map fun tok =>
-    match tok.splitOn "=" with
-    | [k, v] => { key? := some (toLowerAscii k), value := stripOuterQuotes v }
-    | k :: rest =>
-      if rest.isEmpty then { key? := none, value := stripOuterQuotes k }
-      else { key? := some (toLowerAscii k), value := stripOuterQuotes ("=".intercalate rest) }
-    | [] => { key? := none, value := "" }
+@[inline] def parseTagAttrsSlice (raw : String.Slice) :=
+  (splitWsIter raw).map fun tok =>
+    let k := tok.takeWhile (· != '=')
+    match (tok.dropWhile (· != '=')).dropPrefix? "=" with
+    | some v => ({ key? := some k, value := stripOuterQuotes v } : TagAttr)
+    | none   => ({ key? := none, value := stripOuterQuotes tok } : TagAttr)
 
-def findTagAttr (attrs : List TagAttr) (keys : List String) : Option String :=
-  attrs.findSome? fun a =>
-    match a.key? with
-    | some k => if keys.contains k then some a.value else none
-    | none => none
+@[inline] def FenceInfo.attrs (fi : FenceInfo) :=
+  parseTagAttrsSlice fi.attrsRaw
 
-def findBareTagAttr (attrs : List TagAttr) : Option String :=
-  attrs.findSome? fun a => if a.key?.isNone then some a.value else none
+@[inline] def XmlToolParam.attrs (p : XmlToolParam) :=
+  parseTagAttrsSlice p.attrsRaw
 
-def parseFenceInfo (tickCount : Nat) (rawInfo : String) : FenceInfo :=
-  let toks := splitWs (trimStr rawInfo)
-  match toks with
-  | [] => { tickCount, rawInfo, langToken? := none, knownLang? := none, attrs := [] }
-  | first :: rest =>
+def findTagAttr {C : Type} [ForIn Id C TagAttr] (attrs : C) (keys : List String) : Option String.Slice := Id.run do
+  for a in attrs do
+    if let some k := a.key? then
+      if keys.any (fun key => k.eqIgnoreAsciiCase key.toSlice) then
+        return some a.value
+  return none
+
+def findBareTagAttr {C : Type} [ForIn Id C TagAttr] (attrs : C) : Option String.Slice := Id.run do
+  for a in attrs do
+    if a.key?.isNone then
+      return some a.value
+  return none
+
+def parseFenceInfo (tickCount : Nat) (rawInfo : String.Slice) : FenceInfo :=
+  let trimmed := rawInfo.trimAscii
+  if trimmed.isEmpty then
+    { tickCount, rawInfo, langToken? := none, knownLang? := none, attrsRaw := "".toSlice }
+  else
+    let first := trimmed.takeWhile (fun (c : Char) => !c.isWhitespace)
+    let rest := trimmed.dropWhile (fun (c : Char) => !c.isWhitespace)
     if first.contains '=' then
-      { tickCount, rawInfo, langToken? := none, knownLang? := none, attrs := parseTagAttrsStr rawInfo }
+      { tickCount, rawInfo, langToken? := none, knownLang? := none, attrsRaw := trimmed }
     else
-      let lang := toLowerAscii first
       { tickCount
         rawInfo
-        langToken? := some lang
-        knownLang? := KnownCodeLang.fromFenceTag? lang
-        attrs := parseTagAttrsStr (" ".intercalate rest) }
+        langToken? := some first
+        knownLang? := KnownCodeLang.fromFenceTag? first.copy
+        attrsRaw := rest }
 
-def pTagAttrsUntilGt : CharP (List TagAttr) := do
-  let raw ← takeWhileChar (· != '>')
+def pTagAttrsUntilGt : CharP String.Slice := do
+  let raw ← takeWhileCharSlice (· != '>')
   discard <| char '>'
-  return parseTagAttrsStr raw
+  return raw
 
 end AiResponseParser.Lexer

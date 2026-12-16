@@ -53,7 +53,7 @@ def verifyKnownLangRoundtrip (lang : KnownCodeLang) (trials : Nat := 25) : IO Un
     let md := wrapFenceForRoundtrip lang code tickCount
     match scanResponseTokens md with
     | [.fence _ body true _ _] =>
-      if trimStr body != trimStr code then
+      if trimAscii body != trimAscii code then
         throw <| IO.userError s!"roundtrip mismatch for {lang.toFenceTag} (seed {i}):\n  expected: {repr code}\n  actual:   {repr body}"
     | other =>
       throw <| IO.userError s!"expected single closed fence for {lang.toFenceTag} (seed {i}), got {repr other}"

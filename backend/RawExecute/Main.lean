@@ -1,7 +1,9 @@
 import AiResponseParser
+import Common.Exec
 
 open System IO
 open AiResponseParser
+open Common
 
 structure CliArgs where
   file : Option String := none
@@ -46,63 +48,49 @@ def printUsage : IO Unit := do
   IO.println "  --stop-on-error       Stop on first failed command"
   IO.println "  -h, --help            Show this help"
 
-def resolveRel (cwd : FilePath) (rel : String) : FilePath :=
-  let p : FilePath := rel
-  if p.isAbsolute then p else cwd / p
-
 def execCommand (cmd : Command) (cwdRef : IO.Ref FilePath) (dryRun quiet : Bool) : IO UInt32 := do
   let cwd ← cwdRef.get
   match cmd with
   | .cd path =>
-    let target := resolveRel cwd (toString path)
+    let target ← resolvePath cwd (toString path)
     if dryRun then
       if !quiet then IO.println s!"[DRY-RUN] CD {target}"
       cwdRef.set target
       return 0
-    if !(← target.isDir) then
-      IO.eprintln s!"CD failed: not a directory: {target}"
+    match ← execCd cwd (toString path) with
+    | .ok resolved =>
+      cwdRef.set resolved
+      if !quiet then IO.println s!"CD {resolved}"
+      return 0
+    | .error msg =>
+      IO.eprintln s!"CD failed: {msg}"
       return 1
-    cwdRef.set target
-    if !quiet then IO.println s!"CD {target}"
-    return 0
   | .write path code _ =>
-    let target := resolveRel cwd (toString path)
+    let target ← resolvePath cwd (toString path)
     if dryRun then
       if !quiet then IO.println s!"[DRY-RUN] WRITE {target}"
       return 0
-    if let some parent := target.parent then
-      IO.FS.createDirAll parent
-    let content := if (toString code).endsWith "\n" then (toString code) else (toString code) ++ "\n"
-    IO.FS.writeFile target content
-    if !quiet then IO.println s!"WRITE {target}"
-    return 0
+    let res ← execWriteFile cwd (toString path) (toString code)
+    if !quiet && !res.stdout.isEmpty then IO.println res.stdout
+    if !res.stderr.isEmpty then IO.eprintln res.stderr
+    return res.exitCode
   | .delete path =>
-    let target := resolveRel cwd (toString path)
+    let target ← resolvePath cwd (toString path)
     if dryRun then
       if !quiet then IO.println s!"[DRY-RUN] DELETE {target}"
       return 0
-    if (← target.pathExists) then
-      IO.FS.removeFile target
-    if !quiet then IO.println s!"DELETE {target}"
-    return 0
-  | .execute lang code _timeout =>
+    let res ← execDeleteFile cwd (toString path)
+    if !quiet && !res.stdout.isEmpty then IO.println res.stdout
+    if !res.stderr.isEmpty then IO.eprintln res.stderr
+    return res.exitCode
+  | .execute lang code timeout =>
     let langStr := toString lang
     if dryRun then
       if !quiet then IO.println s!"[DRY-RUN] EXECUTE {langStr}"
       return 0
-    let (exe, args) := match langStr with
-      | "python" => ("python3", #["-c", (toString code)])
-      | "javascript" | "js" => ("node", #["-e", (toString code)])
-      | "typescript" | "ts" => ("bun", #["-e", (toString code)])
-      | _ => ("bash", #["-c", (toString code)])
-    let out ← IO.Process.output {
-      cmd := exe
-      args := args
-      cwd := some cwd
-    }
-    if !out.stdout.isEmpty then IO.print out.stdout
-    if !out.stderr.isEmpty then IO.eprint out.stderr
-    return out.exitCode
+    let res ← runCode langStr (toString code) cwd.toString (timeout.minutes * 60 * 1000)
+      none (some IO.print) (some IO.eprint)
+    return res.exitCode
 
 def main (args : List String) : IO UInt32 := do
   let cli ← match parseArgs args with

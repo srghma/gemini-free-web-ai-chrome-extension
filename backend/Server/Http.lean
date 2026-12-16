@@ -60,7 +60,7 @@ private def parseTaskRequest (body : String) : Option (String × TaskKind × Mut
     | "execute" =>
       let lang ← j.getObjValAs? String "lang" |>.toOption
       let code ← j.getObjValAs? String "code" |>.toOption
-      let timeout ← (j.getObjValAs? Nat "timeoutSec" |>.toOption).getD 60
+      let timeout := (j.getObjValAs? Nat "timeoutSec" |>.toOption).getD 60
       pure (TaskKind.execute lang code timeout)
     | "writeFile" =>
       let path ← j.getObjValAs? String "path" |>.toOption
@@ -95,7 +95,7 @@ private def enqueueBatch (rt : RuntimeState) (body : String) : IO (Except String
           q := q'
           ids := task.id :: ids
       rt.queue.atomically (set q)
-      rt.wake.notify
+      rt.notifyWorker
       return .ok ids.reverse
 
 /-- GET /api/state -/
@@ -125,18 +125,39 @@ private def handleEnqueue (rt : RuntimeState) (req : Request Body.Stream) :
 private def handleCancel (rt : RuntimeState) (idStr : String) : ContextAsync (Response Body.Any) := do
   match idStr.toNat? with
   | none =>
-    Response.badRequest |>.text "invalid task id"
+    Response.badRequest |>.header! "Access-Control-Allow-Origin" "*" |>.text "invalid task id"
   | some id =>
     let cancels ← rt.cancels.atomically (return (← get))
     match cancels.find? (fun (tid, _) => tid == id) with
-    | some (_, ref) =>
-      ref.set true
+    | some (_, tok) =>
+      tok.cancel
       Response.ok |>.header! "Access-Control-Allow-Origin" "*"
         |>.header! "Content-Type" "application/json"
         |>.text "{\"ok\":true}"
     | none =>
-      Response.notFound |>.header! "Access-Control-Allow-Origin" "*"
-        |>.text "task not found"
+      let removedPending ← rt.queue.atomically do
+        let q ← get
+        if q.pending.any (·.id == id) then
+          let r : TaskResult := {
+            taskId := id, exitCode := 130, timedOut := false, cancelled := true,
+            stdout := "", stderr := ""
+          }
+          set { q with
+            pending := q.pending.filter (·.id != id)
+            completed := q.completed.push r }
+          return some r
+        else
+          return none
+      match removedPending with
+      | some r =>
+        rt.results.atomically (modify ((r.taskId, r) :: ·))
+        rt.notifyWorker
+        Response.ok |>.header! "Access-Control-Allow-Origin" "*"
+          |>.header! "Content-Type" "application/json"
+          |>.text "{\"ok\":true}"
+      | none =>
+        Response.notFound |>.header! "Access-Control-Allow-Origin" "*"
+          |>.text "task not found"
 
 /-- Route a request to a handler. -/
 def route (rt : RuntimeState) (req : Request Body.Stream) :
@@ -153,5 +174,19 @@ def route (rt : RuntimeState) (req : Request Body.Stream) :
     handleCancel rt (path.drop 12 |>.toString)
   else
     Response.notFound |>.header! "Access-Control-Allow-Origin" "*" |>.text "Not Found"
+
+/-- Runtime handed to the HTTP handler. -/
+structure Runtime where
+  rt : RuntimeState
+
+instance : Handler Runtime where
+  onRequest self req := route self.rt req
+
+/-- Runtime handed to the HTTP handler. -/
+structure Runtime where
+  rt : RuntimeState
+
+instance : Handler Runtime where
+  onRequest self req := route self.rt req
 
 end Server

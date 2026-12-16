@@ -220,7 +220,7 @@ def parseJsonLenient (raw : String) : Option Json :=
     if trimmed.isEmpty then none
     else
       let startsWithBrace := trimmed.startsWith "{"
-      match Parser.parseString (lenientTopParser startsWithBrace) trimmed with
+      match Parser.parseSlice (lenientTopParser startsWithBrace) trimmed with
       | .ok j => some j
       | .error _ => none
 

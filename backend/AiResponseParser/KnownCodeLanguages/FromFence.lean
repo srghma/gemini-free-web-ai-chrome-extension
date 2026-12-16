@@ -5,18 +5,22 @@ namespace AiResponseParser.KnownCodeLanguages
 
 open AiResponseParser
 
-def KnownCodeLang.fromFenceTag? (raw : String) : Option KnownCodeLang :=
-  match toLowerAscii (trimStr raw) with
+def ExecutableByServerCodeLang.fromFenceTag? (raw : String.Slice) : Option ExecutableByServerCodeLang :=
+  match toLowerAscii raw.trimAscii with
   | "python" | "py" | "python3" => some .python
   | "bash" => some .bash
   | "sh" => some .sh
   | "zsh" | "shell" => some .zsh
   | "js" | "javascript" => some .javascript
   | "ts" | "typescript" => some .typescript
-  | "jsx" => some .jsx
-  | "tsx" => some .tsx
   | "bun" => some .bun
   | "node" | "nodejs" => some .node
+  | _ => none
+
+def NonExecutableByServerCodeLang.fromFenceTag? (raw : String.Slice) : Option NonExecutableByServerCodeLang :=
+  match toLowerAscii raw.trimAscii with
+  | "jsx" => some .jsx
+  | "tsx" => some .tsx
   | "lean" | "lean4" => some .lean
   | "rs" | "rust" => some .rust
   | "c" => some .c
@@ -46,43 +50,9 @@ def KnownCodeLang.fromFenceTag? (raw : String) : Option KnownCodeLang :=
   | "txt" | "text" | "plaintext" => some .text
   | _ => none
 
-def KnownCodeLang.toFenceTag : KnownCodeLang → String
-  | .python => "python"
-  | .bash => "bash"
-  | .sh => "sh"
-  | .zsh => "zsh"
-  | .javascript => "javascript"
-  | .typescript => "typescript"
-  | .jsx => "jsx"
-  | .tsx => "tsx"
-  | .bun => "bun"
-  | .node => "node"
-  | .lean => "lean"
-  | .rust => "rust"
-  | .c => "c"
-  | .cpp => "cpp"
-  | .go => "go"
-  | .java => "java"
-  | .kotlin => "kotlin"
-  | .scala => "scala"
-  | .swift => "swift"
-  | .zig => "zig"
-  | .haskell => "haskell"
-  | .ocaml => "ocaml"
-  | .lua => "lua"
-  | .nix => "nix"
-  | .ruby => "ruby"
-  | .perl => "perl"
-  | .php => "php"
-  | .elixir => "elixir"
-  | .sql => "sql"
-  | .json => "json"
-  | .toml => "toml"
-  | .yaml => "yaml"
-  | .markdown => "markdown"
-  | .html => "html"
-  | .xml => "xml"
-  | .css => "css"
-  | .text => "text"
+def KnownCodeLang.fromFenceTag? (raw : String.Slice) : Option KnownCodeLang :=
+  match ExecutableByServerCodeLang.fromFenceTag? raw with
+  | some lang => some (.executable lang)
+  | none => (NonExecutableByServerCodeLang.fromFenceTag? raw).map .nonExecutable
 
 end AiResponseParser.KnownCodeLanguages
