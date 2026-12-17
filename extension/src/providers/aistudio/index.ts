@@ -1,5 +1,6 @@
 import { Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
+import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
 import { buildExportJson } from "./jsonExporter";
 import { extractCandidatesFromClosureResponse, parseTurnsFromRequest } from "./networkParser";
@@ -19,7 +20,10 @@ function extractAiStudioDomTurns(): ExtractedTurn[] {
     if (!turn) continue;
 
     const isUser = turn.classList.contains("user-turn");
-    const isModel = turn.classList.contains("model-turn");
+    const isModel =
+      turn.classList.contains("agent-turn") || turn.classList.contains("model-turn");
+    const isThoughtActivity = turn.classList.contains("thought-activity-host");
+    if (isThoughtActivity) continue;
     if (!isUser && !isModel) continue;
 
     // Extract text content from the turn's content area
@@ -28,7 +32,23 @@ function extractAiStudioDomTurns(): ExtractedTurn[] {
       turn.querySelector<HTMLElement>("[class*='content']") ||
       turn;
 
-    const text = (contentEl.textContent || "").trim();
+    const text = isModel
+      ? extractMarkdownFromDom(contentEl, {
+          detectCodeLang: (preEl, codeEl) => {
+            const language = preEl
+              .closest("ms-code-block")
+              ?.getAttribute("data-test-language");
+            if (language) return language;
+            const className = codeEl?.className || "";
+            return className.match(/language-([a-z0-9_+-]+)/i)?.[1] || "";
+          },
+          // AI Studio's code toolbar has visible labels ("code", language,
+          // download) outside its buttons. They are UI chrome, not answer text.
+          shouldSkipElement: (el) =>
+            el.tagName.toLowerCase() === "mat-expansion-panel-header" ||
+            el.classList.contains("turn-information"),
+        })
+      : (contentEl.textContent || "").trim();
     if (!text) continue;
 
     if (isUser) {

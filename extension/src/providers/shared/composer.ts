@@ -28,7 +28,9 @@ export function getComposerControlsRoot(input: HTMLElement): HTMLElement {
 export function getActionButtonsNearInput(input: HTMLElement | null): HTMLElement[] {
   if (!input) return [];
   const root = getComposerControlsRoot(input);
-  return Array.from(root.querySelectorAll<HTMLElement>('button, div[role="button"]')).filter(isVisible);
+  return Array.from(root.querySelectorAll<HTMLElement>('button, div[role="button"]')).filter(
+    isVisible
+  );
 }
 
 export function isGenerating(input: HTMLElement | null, hints: ButtonHints): boolean {

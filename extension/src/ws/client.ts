@@ -26,6 +26,15 @@ export class BridgeWebSocket {
   private isManuallyDisabled = false;
   private commandHandlers = new Map<string, CommandHandler>();
   private initialDataProvider: (() => InitialDataPayload) | null = null;
+  private connectionAttempt = 0;
+
+  private recordDiagnostic(type: string, detail: unknown): void {
+    window.dispatchEvent(
+      new CustomEvent("bridge_diagnostic", {
+        detail: JSON.stringify({ source: "ws-client", type, detail }),
+      })
+    );
+  }
 
   constructor(
     private statusBadge: StatusBadgeManager,
@@ -89,16 +98,24 @@ export class BridgeWebSocket {
 
   private connect(): void {
     if (this.isManuallyDisabled) return;
+    this.connectionAttempt += 1;
+    const attempt = this.connectionAttempt;
 
     try {
       this.socket = new WebSocket(CONFIG.wsUrl);
-    } catch {
+    } catch (error) {
+      this.recordDiagnostic("websocket_constructor_error", {
+        attempt,
+        url: CONFIG.wsUrl,
+        error: String(error),
+      });
       this.statusBadge.setOffline("Daemon Offline");
       this.scheduleReconnect();
       return;
     }
 
     this.socket.onopen = () => {
+      this.recordDiagnostic("websocket_open", { attempt, url: CONFIG.wsUrl });
       if (this.isManuallyDisabled) {
         this.socket?.close();
         return;
@@ -145,20 +162,28 @@ export class BridgeWebSocket {
       }
     };
 
-    this.socket.onclose = () => {
+    this.socket.onclose = (event: CloseEvent) => {
+      this.recordDiagnostic("websocket_close", {
+        attempt,
+        code: event.code,
+        reason: event.reason,
+        wasClean: event.wasClean,
+      });
       if (!this.isManuallyDisabled) {
         this.statusBadge.setOffline("Daemon Offline");
         this.scheduleReconnect();
       }
     };
 
-    this.socket.onerror = () => {
+    this.socket.onerror = (event: Event) => {
+      this.recordDiagnostic("websocket_error", { attempt, type: event.type, url: CONFIG.wsUrl });
       this.socket?.close();
     };
   }
 
   private scheduleReconnect(): void {
     if (this.isReconnecting || this.isManuallyDisabled) return;
+    this.recordDiagnostic("websocket_reconnect_scheduled", { delayMs: this.retryDelayMs });
     this.isReconnecting = true;
     setTimeout(() => {
       this.isReconnecting = false;

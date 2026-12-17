@@ -169,8 +169,9 @@ export const submitPrompt = async (
   const observeInput = pendingResponse?.input ?? promptTextarea;
   if (!observeInput) return Except_error("AI Studio composer was not found");
   const observeTarget =
-    observeInput.closest<HTMLElement>("form, ms-function-call-chunk, ms-chat-turn, ms-prompt-box") ??
-    observeInput;
+    observeInput.closest<HTMLElement>(
+      "form, ms-function-call-chunk, ms-chat-turn, ms-prompt-box"
+    ) ?? observeInput;
   const isReady = await waitForReadyToSubmit({
     minQuietMs: CONFIG.turnSettledMs,
     maxWaitMs: timeoutMs,

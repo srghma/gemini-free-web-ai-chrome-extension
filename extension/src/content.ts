@@ -45,7 +45,9 @@ interface BridgeGenerationErrorDetail {
   const reportHydrationError = (message: string): void => {
     if (hydrationErrorReported) return;
     hydrationErrorReported = true;
-    const error = new Error(`[Bridge] ${provider.displayName} history hydration failed: ${message}`);
+    const error = new Error(
+      `[Bridge] ${provider.displayName} history hydration failed: ${message}`
+    );
     console.error(error);
     recordDiagnostic("history_hydration_error", { provider: provider.id, error: message });
     statusBadge.setError(error.message);
@@ -339,10 +341,6 @@ interface BridgeGenerationErrorDetail {
         turnsHistory = extracted.v;
       }
     }
-    if (turnsHistory.length === 0 && !hydrationErrorReported) {
-      setTimeout(startDomHydration, 0);
-    }
-
     return {
       title: provider.getTitle(),
       turns: turnsHistory,
@@ -350,6 +348,11 @@ interface BridgeGenerationErrorDetail {
       preferenceVote: provider.detectPreferenceVote?.() ?? null,
     };
   });
+
+  // DOM history exists independently of the local daemon. Hydrate immediately
+  // so a later WebSocket reconnect can send the snapshot instead of starting
+  // with an empty tab and waiting for another page mutation.
+  startDomHydration();
 
   statusBadge.onToggle((enabled) => {
     if (enabled) wsClient.enable();

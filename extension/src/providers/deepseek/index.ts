@@ -95,7 +95,11 @@ function extractDeepSeekDomTurns(): ExtractedTurn[] {
     const node = msgNodes[i];
     if (!node) continue;
 
-    const mdNode = node.querySelector<HTMLElement>(".ds-markdown");
+    // DeepSeek can render reasoning and the final answer in sibling markdown
+    // roots. Prefer the final-answer container when it is present.
+    const mdNode =
+      node.querySelector<HTMLElement>(".ds-assistant-message-main-content") ||
+      node.querySelector<HTMLElement>(".ds-markdown");
     if (mdNode) {
       // The thinking indicator (e.g., class "_74c0879") is a sibling of .ds-markdown,
       // not a child. extractMarkdownFromElement naturally ignores it, so no regex is needed.

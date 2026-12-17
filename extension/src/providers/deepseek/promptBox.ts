@@ -90,7 +90,8 @@ export async function submitDeepSeekPrompt(
     },
     30000,
     200,
-    (elapsedMs) => onProgress(`Waiting for send button to enable... (${Math.ceil(elapsedMs / 1000)}s)`)
+    (elapsedMs) =>
+      onProgress(`Waiting for send button to enable... (${Math.ceil(elapsedMs / 1000)}s)`)
   );
 
   if (!sendBtn) {
@@ -103,9 +104,12 @@ export async function submitDeepSeekPrompt(
 
   sendBtn.click();
   const submitted = await waitFor(
-    () => readComposerText(textarea).trim().length === 0 || isDeepSeekGenerating() || isNetworkStreaming()
-      ? true
-      : null,
+    () =>
+      readComposerText(textarea).trim().length === 0 ||
+      isDeepSeekGenerating() ||
+      isNetworkStreaming()
+        ? true
+        : null,
     5000,
     100,
     () => undefined

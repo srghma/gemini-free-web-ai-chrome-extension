@@ -49,9 +49,12 @@ export function getChatGptSendButton(): HTMLButtonElement | null {
     if (aria.includes("send") || aria.includes("enviar")) return control;
   }
   return (
-    [...controls].reverse().find((control) =>
-      control instanceof HTMLButtonElement && control.querySelector(".icon-primary-action")
-    ) as HTMLButtonElement | undefined ?? null
+    ([...controls]
+      .reverse()
+      .find(
+        (control) =>
+          control instanceof HTMLButtonElement && control.querySelector(".icon-primary-action")
+      ) as HTMLButtonElement | undefined) ?? null
   );
 }
 
@@ -121,7 +124,8 @@ export async function submitChatGptPrompt(
     },
     30000,
     200,
-    (elapsedMs) => onProgress(`Waiting for send button to enable... (${Math.ceil(elapsedMs / 1000)}s)`)
+    (elapsedMs) =>
+      onProgress(`Waiting for send button to enable... (${Math.ceil(elapsedMs / 1000)}s)`)
   );
 
   if (!sendBtn) {
@@ -135,13 +139,19 @@ export async function submitChatGptPrompt(
   }
 
   sendBtn.click();
-  const submitted = await waitFor(() => {
-    const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
-    return (readComposerText(input).trim().length === 0 && !hasAttachments) ||
-      isChatGptGenerating() || isNetworkStreaming()
-      ? true
-      : null;
-  }, 5000, 100, () => undefined);
+  const submitted = await waitFor(
+    () => {
+      const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
+      return (readComposerText(input).trim().length === 0 && !hasAttachments) ||
+        isChatGptGenerating() ||
+        isNetworkStreaming()
+        ? true
+        : null;
+    },
+    5000,
+    100,
+    () => undefined
+  );
 
   if (submitted) {
     return Except_ok(null);

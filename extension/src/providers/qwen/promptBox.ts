@@ -86,7 +86,8 @@ export async function submitQwenPrompt(
     },
     30000,
     200,
-    (elapsedMs) => onProgress(`Waiting for send button to enable... (${Math.ceil(elapsedMs / 1000)}s)`)
+    (elapsedMs) =>
+      onProgress(`Waiting for send button to enable... (${Math.ceil(elapsedMs / 1000)}s)`)
   );
 
   if (!sendBtn) {
@@ -99,9 +100,10 @@ export async function submitQwenPrompt(
 
   sendBtn.click();
   const submitted = await waitFor(
-    () => readComposerText(input).trim().length === 0 || isQwenGenerating() || isNetworkStreaming()
-      ? true
-      : null,
+    () =>
+      readComposerText(input).trim().length === 0 || isQwenGenerating() || isNetworkStreaming()
+        ? true
+        : null,
     5000,
     100,
     () => undefined

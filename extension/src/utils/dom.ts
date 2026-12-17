@@ -184,7 +184,9 @@ export const waitForReadyToSubmit = (opts: WaitReadyOptions): Promise<Except<str
       if (!empty && !streaming && !uiBusy) {
         clearInterval(interval);
         observer.disconnect();
-        resolve(Except_error("composer already contains text or attachments; refusing to overwrite it"));
+        resolve(
+          Except_error("composer already contains text or attachments; refusing to overwrite it")
+        );
         return;
       }
 

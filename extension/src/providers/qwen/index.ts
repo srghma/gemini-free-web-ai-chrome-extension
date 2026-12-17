@@ -3,11 +3,7 @@ import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
-import {
-  isQwenGenerationCancelled,
-  parseQwenRequestTurns,
-  parseQwenSse,
-} from "./networkParser";
+import { isQwenGenerationCancelled, parseQwenRequestTurns, parseQwenSse } from "./networkParser";
 import { getQwenPromptStatus, isQwenGenerating, submitQwenPrompt } from "./promptBox";
 
 // Best-effort DOM extraction for cold-load history only (live replies come from
@@ -78,15 +74,19 @@ function extractQwenDomTurns(): Except<string, ExtractedTurn[]> {
           const codeClass = codeEl?.className || "";
           const language = codeClass.match(/language-([a-z0-9_+-]+)/i)?.[1];
           if (language) return language;
-          return preEl
-            .querySelector<HTMLElement>(".qwen-markdown-code-header > div:first-child")
-            ?.textContent?.trim() || "";
+          return (
+            preEl
+              .querySelector<HTMLElement>(".qwen-markdown-code-header > div:first-child")
+              ?.textContent?.trim() || ""
+          );
         },
       }).trim();
       if (!text) {
         const content = extractionRoot.querySelector<HTMLElement>(".response-message-content");
         if (content?.textContent?.trim()) {
-          return Except_error(`Qwen assistant message ${i} has content that DOM extraction could not read`);
+          return Except_error(
+            `Qwen assistant message ${i} has content that DOM extraction could not read`
+          );
         }
         continue;
       }
