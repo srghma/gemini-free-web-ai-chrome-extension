@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { Terminal, X } from '@lucide/svelte';
-	import type { ActiveTaskDto, LogEntryDto } from '../../../../shared/types';
+	import type { LogEntryDto } from '../shared/types';
 
 	interface Props {
 		logs: LogEntryDto[];
-		currentTask: ActiveTaskDto | null;
 		onClose: () => void;
 	}
 
-	let { logs, currentTask, onClose }: Props = $props();
+	let { logs, onClose }: Props = $props();
 </script>
 
 <aside class="flex w-full shrink-0 flex-col border-l border-zinc-800 bg-zinc-950 lg:w-96">
@@ -24,18 +23,6 @@
 			<X class="h-3.5 w-3.5" />
 		</button>
 	</div>
-
-	{#if currentTask}
-		<div class="border-b border-zinc-800 bg-amber-950/20 p-3">
-			<div class="mb-1.5 text-xs font-semibold text-amber-300">
-				Running {currentTask.lang.toUpperCase()} ({currentTask.idx}/{currentTask.total})
-			</div>
-			<pre
-				class="max-h-40 overflow-auto font-mono text-[11px] whitespace-pre-wrap text-zinc-300">{currentTask.tail.join(
-					'\n'
-				) || 'Running...'}</pre>
-		</div>
-	{/if}
 
 	<div class="flex-1 space-y-1.5 overflow-y-auto p-3 font-mono text-[11px]">
 		{#each logs.slice().reverse() as entry, i (`${entry.ts}_${i}`)}

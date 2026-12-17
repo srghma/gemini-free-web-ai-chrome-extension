@@ -1,67 +1,372 @@
+import Std.Sync.Mutex
+import Std.Sync.Channel
+import Std.Async
+import Lean.Data.Json
+import LeanTea.Net.WebSocketServer
+import ApiTypes.Common.Turn.Types
+import ApiTypes.Common.PreferenceVote.Types
+import ApiTypes.Frontend.GetState.Out
+import ApiTypes.Extension.SubmitPrompt.Out
+import ApiTypes.Extension.StatusRunning.Out
+import ApiTypes.Extension.SelectVariant.Out
+import ApiTypes.Extension.TriggerExport.Out
+import TsJsonCodecExtra
+import Server.Config
 import Server.Task
 import Server.Queue
 import Server.Runner
-import Std.Sync.Mutex
-import Std.Sync.Channel
-import Server.Config
+import Server.Settings
+import Server.Logger
+import Server.RateLimiter
 
 namespace Server
 
-/-- Runtime state shared across HTTP handlers and the queue worker. -/
-structure RuntimeState where
-  /-- Scheduler state, guarded by a mutex. -/
-  queue : Std.Mutex QueueState
-  /-- Cancellation tokens keyed by task id, for in-flight tasks. -/
-  cancels : Std.Mutex (List (Nat × CancelToken))
-  /-- Readable status for each task id. -/
-  results : Std.Mutex (List (Nat × TaskResult))
-  /-- Registered tab sessions (tabId, cwd). -/
-  tabs : Std.Mutex (List (String × String))
-  /-- Current working directory. -/
-  cwd : Std.Mutex String
-  /-- Monotonic batch counter. -/
-  nextBatch : Std.Mutex Nat
-  /-- Server config flags. -/
-  stopOnError : Bool
-  /-- RPM limit (informational for now). -/
-  maxRpm : Nat
-  /-- Bounded-1 wake channel for the worker (coalesces wakeups without missed signals). -/
-  wake : Std.Channel.Sync Unit
-  /-- Set when the server begins shutting down. -/
-  shutdown : IO.Ref Bool
+open Std.Async
+open ApiTypes.Common.Turn
+open ApiTypes.Common.PreferenceVote
+open ApiTypes.Frontend.GetState
+open ApiTypes.Extension.SubmitPrompt
+open ApiTypes.Extension.StatusRunning
+open ApiTypes.Extension.SelectVariant
+open ApiTypes.Extension.TriggerExport
+open TsJsonCodecExtra
 
-/-- Create a fresh runtime state. -/
+private def maxUiLogs : Nat := 300
+private def maxCodeResults : Nat := 500
+
+structure TabState where
+  tabId : String
+  provider : Option String := none
+  title : String := "Chat Tab"
+  isPrinting : Bool := false
+  buttonLabel : String := "Run"
+  promptText : String := ""
+  cwd : String
+  autoExecute : Bool := true
+  lastSeen : String := ""
+  turns : Array ExtractedTurn := #[]
+  editedTurnIds : List String := []
+  handledTurnIds : List String := []
+  pendingVariantChoice : Option PreferenceVoteData := none
+  tasksCompleted : Nat := 0
+  tasksFailed : Nat := 0
+  lastCommandFailed : Bool := false
+  promptQueue : Array QueuedPromptItem := #[]
+  deriving Inhabited
+
+structure BatchTracker where
+  batchId : Nat
+  tabId : String
+  total : Nat
+  completedCount : Nat := 0
+  autoSubmit : Bool := true
+  blockId? : Option String := none
+  action : CodeBlockAction := .execute
+  replies : Array String := #[]
+  batchOutputs : Array String := #[]
+  allOk : Bool := true
+  anyTimedOut : Bool := false
+  lastFailCode : UInt32 := 0
+  cancelled : Bool := false
+  lastLang : String := ""
+  lastPath : String := ""
+  lastOutput : String := ""
+  lastExitCode : UInt32 := 0
+  lastTimedOut : Bool := false
+  deriving Inhabited
+
+structure RuntimeState where
+  config : ServerConfig
+  logger : FileLogger
+  queue : Std.Mutex QueueState
+  cancels : Std.Mutex (List (Nat × CancelToken))
+  cancelledTaskIds : Std.Mutex (List Nat)
+  tabs : Std.Mutex (List (String × TabState))
+  extSockets : Std.Mutex (List (String × LeanTea.Net.WebSocketServer.Conn))
+  logs : Std.Mutex (Array LogEntryDto)
+  codeResults : Std.Mutex (Array CodeBlockResultDto)
+  runningBlockIds : Std.Mutex (Array String)
+  currentTask : Std.Mutex (Option ActiveTaskDto)
+  batchTrackers : Std.Mutex (List (Nat × BatchTracker))
+  tasksCompleted : IO.Ref Nat
+  tasksFailed : IO.Ref Nat
+  nextBatch : Std.Mutex Nat
+  settings : Std.Mutex PersistedSettings
+  stopOnError : IO.Ref Bool
+  maxRpm : IO.Ref Nat
+  rateLimiter : Std.Mutex RateLimiterState
+  promptQueueGen : Std.Mutex (List (String × Nat))
+  version : IO.Ref Nat
+  waiters : Std.Mutex (List (IO.Promise Unit))
+  wake : Std.Channel.Sync Unit
+  shutdown : IO.Ref Bool
+  homeDir : Option String
+
 def RuntimeState.new (cfg : ServerConfig) : IO RuntimeState := do
+  let logger ← FileLogger.new cfg
+  let initSettings ← loadSettings cfg
   let queue ← Std.Mutex.new ({} : QueueState)
   let cancels ← Std.Mutex.new []
-  let results ← Std.Mutex.new []
+  let cancelledTaskIds ← Std.Mutex.new []
   let tabs ← Std.Mutex.new []
-  let cwd ← Std.Mutex.new cfg.workspaceRoot
+  let extSockets ← Std.Mutex.new []
+  let logs ← Std.Mutex.new #[]
+  let codeResults ← Std.Mutex.new #[]
+  let runningBlockIds ← Std.Mutex.new #[]
+  let currentTask ← Std.Mutex.new none
+  let batchTrackers ← Std.Mutex.new []
+  let tasksCompleted ← IO.mkRef 0
+  let tasksFailed ← IO.mkRef 0
   let nextBatch ← Std.Mutex.new 1
+  let settings ← Std.Mutex.new initSettings
+  let stopOnError ← IO.mkRef initSettings.stopOnError
+  let maxRpm ← IO.mkRef initSettings.maxRpm
+  let rateLimiter ← Std.Mutex.new ({} : RateLimiterState)
+  let promptQueueGen ← Std.Mutex.new []
+  let version ← IO.mkRef 1
+  let waiters ← Std.Mutex.new []
   let wake ← Std.Channel.Sync.new (capacity := some 1)
   let shutdown ← IO.mkRef false
+  let homeDir ← IO.getEnv "HOME"
   return {
+    config := cfg
+    logger := logger
     queue := queue
     cancels := cancels
-    results := results
+    cancelledTaskIds := cancelledTaskIds
     tabs := tabs
-    cwd := cwd
+    extSockets := extSockets
+    logs := logs
+    codeResults := codeResults
+    runningBlockIds := runningBlockIds
+    currentTask := currentTask
+    batchTrackers := batchTrackers
+    tasksCompleted := tasksCompleted
+    tasksFailed := tasksFailed
     nextBatch := nextBatch
-    stopOnError := cfg.stopOnError
-    maxRpm := cfg.maxRpm
+    settings := settings
+    stopOnError := stopOnError
+    maxRpm := maxRpm
+    rateLimiter := rateLimiter
+    promptQueueGen := promptQueueGen
+    version := version
+    waiters := waiters
     wake := wake
     shutdown := shutdown
+    homeDir := homeDir
   }
 
-/-- Wake the worker loop without blocking (coalesces duplicate wakeups). -/
 def RuntimeState.notifyWorker (rt : RuntimeState) : BaseIO Unit :=
   discard <| rt.wake.trySend ()
 
-/-- Allocate a fresh batch id. -/
-def allocBatch (rt : RuntimeState) : IO Nat := do
+def RuntimeState.bumpVersion (rt : RuntimeState) : IO Unit := do
+  rt.version.modify (· + 1)
+  let ps ← rt.waiters.atomically do
+    let list ← get
+    set ([] : List (IO.Promise Unit))
+    return list
+  for p in ps do
+    p.resolve ()
+
+def RuntimeState.addLog (rt : RuntimeState) (message : String) (level : LogLevel := .info) : IO Unit := do
+  let ts ← nowIsoSec
+  let entry : LogEntryDto := { ts, level, message }
+  rt.logs.atomically do
+    let cur ← get
+    let next := cur.push entry
+    if next.size > maxUiLogs then
+      set (next.extract (next.size - maxUiLogs) next.size)
+    else
+      set next
+  rt.bumpVersion
+
+def RuntimeState.getLogRotation (rt : RuntimeState) : IO LogRotationConfig := do
+  let s ← rt.settings.atomically get
+  return s.logRotation
+
+def RuntimeState.allocBatch (rt : RuntimeState) : IO Nat :=
   rt.nextBatch.atomically do
     let n ← get
     set (n + 1)
     return n
+
+def RuntimeState.getOrCreateTab (rt : RuntimeState) (tabId : String) : IO TabState := do
+  let st ← rt.settings.atomically get
+  let ts ← nowIsoSec
+  rt.tabs.atomically do
+    let list ← get
+    match list.find? (fun p => p.1 == tabId) with
+    | some (_, existing) => return existing
+    | none =>
+      let tab : TabState := {
+        tabId := tabId
+        cwd := st.cwd
+        autoExecute := st.autoExecute
+        lastSeen := ts
+      }
+      set (list ++ [(tabId, tab)])
+      return tab
+
+def RuntimeState.getTab? (rt : RuntimeState) (tabId : String) : IO (Option TabState) :=
+  rt.tabs.atomically do
+    let list ← get
+    return (list.find? (fun p => p.1 == tabId)).map (·.2)
+
+def RuntimeState.modifyTab (rt : RuntimeState) (tabId : String) (f : TabState → TabState) :
+    IO (Option TabState) :=
+  rt.tabs.atomically do
+    let list ← get
+    let mut updated : Option TabState := none
+    let mut nextList : List (String × TabState) := []
+    for (id, t) in list do
+      if id == tabId then
+        let t' := f t
+        updated := some t'
+        nextList := nextList ++ [(id, t')]
+      else
+        nextList := nextList ++ [(id, t)]
+    set nextList
+    return updated
+
+def RuntimeState.upsertCodeResult (rt : RuntimeState) (res : CodeBlockResultDto) : IO Unit := do
+  rt.codeResults.atomically do
+    let arr ← get
+    let filtered := arr.filter (fun r => !(r.tabId == res.tabId && r.blockId == res.blockId))
+    let next := filtered.push res
+    if next.size > maxCodeResults then
+      set (next.extract (next.size - maxCodeResults) next.size)
+    else
+      set next
+
+def RuntimeState.addRunningBlock (rt : RuntimeState) (blockId? : Option String) : IO Unit := do
+  if let some bid := blockId? then
+    rt.runningBlockIds.atomically do
+      let arr ← get
+      if !arr.contains bid then
+        set (arr.push bid)
+
+def RuntimeState.removeRunningBlock (rt : RuntimeState) (blockId? : Option String) : IO Unit := do
+  if let some bid := blockId? then
+    rt.runningBlockIds.atomically do
+      let arr ← get
+      set (arr.filter (· != bid))
+
+def RuntimeState.sendWsCodec {α : Type} (rt : RuntimeState) (tabId : String)
+    (c : TsNamedCodec α) (val : α) : IO Bool := do
+  let conn? ← rt.extSockets.atomically do
+    let list ← get
+    return (list.find? (fun p => p.1 == tabId)).map (·.2)
+  match conn? with
+  | none => return false
+  | some conn =>
+    let txt := (Codec.encodeRaw c.codec.codec val).compress
+    try
+      conn.sendText txt
+      let rot ← rt.getLogRotation
+      rt.logger.logRawWs "SEND" tabId txt rot
+      return true
+    catch _ =>
+      rt.extSockets.atomically do
+        set ((← get).filter (fun p => p.1 != tabId))
+      return false
+
+def RuntimeState.sendStatusRunning (rt : RuntimeState) (tabId type : String) (timeoutSec : Nat) :
+    IO Unit := do
+  discard <| rt.sendWsCodec tabId statusRunningOutNamed { type := type, timeout := timeoutSec }
+
+def RuntimeState.sendSubmitPrompt (rt : RuntimeState) (tabId text : String) : IO Bool :=
+  rt.sendWsCodec tabId submitPromptOutNamed { tabId := tabId, text := text }
+
+def RuntimeState.sendSelectVariant (rt : RuntimeState) (tabId : String) (variantIndex : Nat)
+    (selectedText : String) : IO Bool :=
+  rt.sendWsCodec tabId selectVariantOutNamed
+    { tabId := tabId, variantIndex := variantIndex, selectedText := selectedText }
+
+def RuntimeState.sendTriggerExport (rt : RuntimeState) (tabId : String) : IO Bool :=
+  rt.sendWsCodec tabId triggerExportOutNamed { tabId := tabId }
+
+def RuntimeState.toGetStateOut (rt : RuntimeState) : IO GetStateOut := do
+  let ver ← rt.version.get
+  let completed ← rt.tasksCompleted.get
+  let failed ← rt.tasksFailed.get
+  let q ← rt.queue.atomically get
+  let curTask ← rt.currentTask.atomically get
+  let s ← rt.settings.atomically get
+  let stopErr ← rt.stopOnError.get
+  let rpm ← rt.maxRpm.get
+  let serverCfg : ServerConfigDto := {
+    stopOnError := stopErr
+    maxRpm := rpm
+    promptQueue := s.promptQueue
+    logRotation := s.logRotation
+  }
+  let tabsList ← rt.tabs.atomically get
+  let tabDtos : Array TabSessionDto := tabsList.toArray.map fun (_, t) =>
+    let tabPending := q.pending.foldl (fun acc task =>
+      if task.tabId == t.tabId then acc + 1 else acc) 0
+    let tabRunning := match curTask with
+      | some ct => if ct.tabId == t.tabId then 1 else 0
+      | none => 0
+    { tabId := t.tabId
+      provider := t.provider
+      title := t.title
+      isPrinting := t.isPrinting
+      buttonLabel := t.buttonLabel
+      promptText := t.promptText
+      cwd := t.cwd
+      autoExecute := t.autoExecute
+      lastSeen := t.lastSeen
+      turns := t.turns
+      pendingVariantChoice := t.pendingVariantChoice
+      tasksCompleted := t.tasksCompleted
+      tasksFailed := t.tasksFailed
+      queueDepth := tabPending + tabRunning
+      promptQueue := t.promptQueue }
+  let logs ← rt.logs.atomically get
+  let codeResults ← rt.codeResults.atomically get
+  let runningBlockIds ← rt.runningBlockIds.atomically get
+  let globalDepth := q.pending.size + (if curTask.isSome then 1 else 0)
+  return {
+    version := ver
+    tasksCompleted := completed
+    tasksFailed := failed
+    queueDepth := globalDepth
+    currentTask := curTask
+    homeDir := rt.homeDir
+    serverConfig := serverCfg
+    tabs := tabDtos
+    logs := logs
+    codeResults := codeResults
+    runningBlockIds := runningBlockIds
+  }
+
+private def promiseSelector (p : IO.Promise Unit) : Selector Unit where
+  tryFn := do
+    if ← IO.hasFinished p.result? then
+      return some ()
+    else
+      return none
+  registerFn waiter := do
+    let mapped := p.result?.map fun _ => ()
+    discard <| BaseIO.chainTask mapped fun _ =>
+      waiter.race (pure ()) (fun w => w.resolve (.ok ()))
+  unregisterFn := pure ()
+
+/-- Long-poll until `rt.version > since` or `timeoutMs` elapses. -/
+def RuntimeState.waitForUpdate (rt : RuntimeState) (since : Nat) (timeoutMs : Nat := 25000) :
+    IO GetStateOut := do
+  if since == 0 || (← rt.version.get) > since then
+    return ← rt.toGetStateOut
+  let p ← IO.Promise.new
+  rt.waiters.atomically (modify (p :: ·))
+  if (← rt.version.get) > since then
+    return ← rt.toGetStateOut
+  Async.block do
+    let sleepSel ← Selector.sleep (.ofNat timeoutMs)
+    Selectable.one #[
+      .case (promiseSelector p) (fun _ => pure ()),
+      .case sleepSel (fun _ => pure ())
+    ]
+  rt.toGetStateOut
 
 end Server

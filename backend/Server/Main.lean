@@ -1,13 +1,10 @@
+import LeanTea.Net.Server
 import Server.Config
 import Server.PidLock
 import Server.State
 import Server.Worker
+import Server.WsRouter
 import Server.Http
-import Std.Http
-
-open Std Async Http
-open Std.Http.Server
-
 
 open Server
 
@@ -28,13 +25,13 @@ def main (args : List String) : IO UInt32 := do
   | none =>
     let rt ← RuntimeState.new cfg
     try
-      IO.println s!"[server] starting on {cfg.host}:{cfg.port} (state={cfg.stateDir})"
+      IO.println s!"[server] starting on http://{cfg.host}:{cfg.port} (static={cfg.staticDir}, state={cfg.stateDir})"
       let _ ← IO.asTask (prio := .dedicated) (workerLoop rt)
-      Async.block do
-        let addr : Net.SocketAddress :=
-          .v4 (.mk (.ofParts 127 0 0 1) (UInt16.ofNat cfg.port))
-        let server ← Server.serve addr (Runtime.mk rt)
-        server.waitShutdown
+      LeanTea.Net.Server.serveConcurrent
+        (port := UInt16.ofNat cfg.port)
+        (host := cfg.host)
+        (handler := Server.httpHandler rt)
+        (ws := Server.wsRouter rt)
     finally
       rt.shutdown.set true
       rt.notifyWorker

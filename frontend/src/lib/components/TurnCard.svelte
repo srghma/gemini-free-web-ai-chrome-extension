@@ -12,18 +12,18 @@
 		Send,
 		User
 	} from '@lucide/svelte';
-	import { Except_getD } from '../../../../core/types';
+	import { Except_getD } from '@core/types';
 	import {
 		extractBlockCommands,
 		getCommandParseOptions,
 		summarizeTurnCommandsFromTokens
-	} from '../../../../shared/commandParser';
-	import { parseMarkdownFilesFromTokens } from '../../../../shared/mdExtractor';
+	} from '../shared/commandParser';
+	import { parseMarkdownFilesFromTokens } from '../shared/mdExtractor';
 	import {
 		scanResponseTokens,
 		tokensToResponseSegments
-	} from '../../../../shared/responseBlocks';
-	import type { CodeBlockResultDto, ExtractedTurn } from '../../../../shared/types';
+	} from '../shared/responseBlocks';
+	import type { CodeBlockResultDto, ExtractedTurn } from '../shared/types';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 	import CodeBlockCard from './CodeBlockCard.svelte';
 	import ProseMarkdown from './ProseMarkdown.svelte';
@@ -45,6 +45,7 @@
 		) => void;
 		onSendResult: (tabId: string, result: CodeBlockResultDto) => void;
 		onSendBatchResults: (tabId: string, results: CodeBlockResultDto[]) => void;
+		onCancelBlock?: (blockId: string) => void;
 		onEditTurn?: (tabId: string, turnId: string, chatContent: string) => void;
 	}
 
@@ -61,6 +62,7 @@
 		onRunTurnCommands,
 		onSendResult,
 		onSendBatchResults,
+		onCancelBlock,
 		onEditTurn
 	}: Props = $props();
 
@@ -427,6 +429,7 @@
 							result={codeResults[seg.id]}
 							onExecute={onExecuteBlock}
 							onWrite={onWriteBlock}
+							onCancel={onCancelBlock}
 							onSendResult={(res) => onSendResult(tabId, res)}
 						/>
 					{/if}

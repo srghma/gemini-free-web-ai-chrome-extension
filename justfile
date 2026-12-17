@@ -13,21 +13,19 @@ update:
     cd frontend && bun update --latest
 
 # Run all checks, linters, tests, and builds
-all: ext-lint ext-test ext-build srv-check srv-lint srv-test srv-build
+all: ext-lint ext-test ext-build srv-check srv-lint srv-build backend-check
 
 # Format both Extension and Server sources
 fmt: ext-fmt srv-fmt
-# Regenerate google-ai-functions.json from shared/toolCallSchemas.ts
-gen-functions:
-    cd backend && lake exe generate-google-ai-functions ../google-ai-functions.json
 
 # Convenience aliases
-check: srv-check
+check: srv-check backend-check
 lint: ext-lint srv-lint
-test: ext-test srv-test
-build: ext-build srv-build
-start: srv-start
-dev: srv-dev
+test: ext-test backend-test
+
+build: backend-generate-ts ext-build srv-build backend-lake-build-all
+
+serve: build backend-exe-server
 
 # --- Chrome Extension (extension/) ---
 
@@ -43,7 +41,7 @@ ext-test:
 ext-build:
     cd extension && bun run build
 
-# --- Unified SvelteKit + Bun Server (server/) ---
+# --- Static SvelteKit Frontend (frontend/) ---
 
 srv-fmt:
     cd frontend && bun run format
@@ -54,31 +52,28 @@ srv-check:
 srv-lint:
     cd frontend && bun run lint
 
-srv-test:
-    cd frontend && bun test tests
-
 srv-build:
     cd frontend && bun run build
-
-srv-dev:
-    cd frontend && bun run dev
-
-srv-start:
-    cd frontend && bun run start
 
 # --- Lean Backend (backend/) ---
 
 backend-gen-roots:
     python3 backend/check-modules.py --write
 
+backend-generate-ts:
+    cd backend && lake build generate-ts && lake exe generate-ts ../shared
+
+backend-exe-server:
+    cd backend && ./.lake/build/bin/server --port 5173 --static-dir ../frontend/build
+
 backend-lake-build-all:
-    cd backend && lake build Common AiResponseParser AiResponseParserSpec Server ServerSpec RawExecute.Main ai-response-parser-spec raw-execute server server-spec
+    cd backend && lake build Common AiResponseParser AiResponseParserSpec Server ServerSpec RawExecute.Main TsJsonCodecExtra ApiTypes GenerateTs.Main ai-response-parser-spec raw-execute generate-ts server server-spec
 
 backend-test:
     cd backend && ./.lake/build/bin/ai-response-parser-spec
     cd backend && ./.lake/build/bin/server-spec
 
 backend-check:
-    # python3 backend/check-modules.py
+    python3 backend/check-modules.py
     just backend-lake-build-all
     just backend-test

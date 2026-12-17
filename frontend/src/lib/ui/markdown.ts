@@ -1,4 +1,4 @@
-import { scanResponseBlocks } from "../../../../shared/responseBlocks";
+import { scanResponseBlocks } from "../shared/responseBlocks";
 
 export type MessageSegment =
   | { kind: "prose"; id: string; text: string }

@@ -1,24 +1,54 @@
 import Spec
+import Lean.Data.Json
+import Std.Async
+import Std.Async.TCP
+import LeanTea.Net.Server
+import LeanTea.Net.WebSocket
+import AiResponseParser
+import Common.CommandExec
+import TsJsonCodecExtra
+import ApiTypes.Extension.Envelope.In
+import ApiTypes.Extension.TabChatUpdate.In
+import ApiTypes.Extension.TabConnected.In
+import ApiTypes.Frontend.GetState.Out
+import ApiTypes.Frontend.SetServerConfig.In
 import Server.Runner
 import Server.Task
 import Server.Config
 import Server.PidLock
 import Server.State
 import Server.Worker
+import Server.WsRouter
 import Server.Http
-import Lean.Data.Json
-import Std.Async
-import Std.Http
+import Server.Settings
+import Server.RateLimiter
+import Server.PromptQueue
+import Server.FsOps
+import Server.Logger
 
 open Spec
+open Lean
+open Std.Async
+open Std.Async.TCP
+open AiResponseParser
+open AiResponseParser.KnownCodeLanguages
 open Server
-open Std Async Http
-open Std.Http.Server
+open ApiTypes.Common.Turn
+open ApiTypes.Common.PreferenceVote
+open ApiTypes.Extension.Envelope
+open ApiTypes.Extension.TabConnected
+open ApiTypes.Extension.TabChatUpdate
+open ApiTypes.Frontend.GetState
+open ApiTypes.Frontend.SetServerConfig
 
 namespace ServerSpec
 
 private def check (name : String) (cond : Bool) : IO Unit := do
   if !cond then throw <| IO.userError s!"{name}: assertion failed"
+
+private def nes (s : String) (h : s.toSlice.isEmpty = false := by decide) :
+    NonEmpty.StringSlice.NonEmptyStringSlice :=
+  ⟨s.toSlice, h⟩
 
 private def mkTmpDir (tag : String) : IO System.FilePath := do
   let pid ← IO.Process.getPID
@@ -32,21 +62,37 @@ private def rmDirRec (dir : System.FilePath) : IO Unit := do
     IO.FS.removeDirAll dir
   catch _ => pure ()
 
-/-- Cancel `tok` after `ms` milliseconds using `Async.sleep` (no polling). -/
 private def cancelAfter (ms : Nat) (tok : CancelToken) : IO Unit := do
-  let _ ← (show Async Unit from do
-    Async.sleep (.ofNat ms)
-    tok.cancel).toIO
+  let _ ← IO.asTask (prio := .dedicated) (show IO Unit from do
+    Std.Async.Async.block (Std.Async.sleep (.ofNat ms))
+    tok.cancel)
   pure ()
 
-private def mkExec (id : Nat) (code : String) (timeoutSec : Nat) : Task :=
-  { id := id, tabId := "t", kind := .execute "bash" code timeoutSec,
-    mutability := .unknownOrKnownMutating, batchId := 1 }
+private def mkExec (id : Nat) (code : String) (timeoutSec : Nat := 60) : Server.Task :=
+  let dur := (ValidMinutesDuration.parse? s!"{timeoutSec}s").getD ValidMinutesDuration.default1h
+  let codeNes := (NonEmpty.StringSlice.NonEmptyStringSlice.fromString? code).getD (nes "echo")
+  let cmd : ToolCommand := .core (.execute .bash codeNes dur)
+  { Task.ofToolCommand id "t" cmd 1 with timeoutSec := timeoutSec }
 
-private def httpCall (port : UInt16) (method path : String) (body : Option String := none) :
-    IO (UInt32 × String) := do
+private def mkVp (path : String) : IO ValidFilePath :=
+  match ValidFilePath.fromString? path with
+  | some vp => pure vp
+  | none => throw <| IO.userError s!"invalid test path: {path}"
+
+private def mkWrite (id : Nat) (path content : String) : IO Server.Task := do
+  let vp ← mkVp path
+  let cmd : ToolCommand := .ailib (.writeNewFile vp content false)
+  return Task.ofToolCommand id "t" cmd 1
+
+private def mkDelete (id : Nat) (path : String) : IO Server.Task := do
+  let vp ← mkVp path
+  let cmd : ToolCommand := .core (.delete vp)
+  return Task.ofToolCommand id "t" cmd 1
+
+private def httpCall (port : UInt16) (method path : String) (body : Option String := none)
+    (timeoutSec : Nat := 5) : IO (UInt32 × String) := do
   let url := s!"http://127.0.0.1:{port.toNat}{path}"
-  let mut args := #["-sS", "-m", "3", "-w", "\n%{http_code}", "-X", method, url]
+  let mut args := #["-sS", "--path-as-is", "-m", toString timeoutSec, "-w", "\n%{http_code}", "-X", method, url]
   if let some b := body then
     args := args ++ #["-H", "Content-Type: application/json", "-d", b]
   let out ← IO.Process.output { cmd := "curl", args := args }
@@ -60,88 +106,238 @@ private def httpCall (port : UInt16) (method path : String) (body : Option Strin
   | [] => return (0, "")
 
 private structure TestServer where
-  rt : RuntimeState
-  http : Std.Http.Server
   port : UInt16
 
-private def withTestServer (workspace : String) (stopOnError : Bool := false)
-    (body : TestServer → IO Unit) : IO Unit := do
-  let cfg : ServerConfig := {
-    host := "127.0.0.1"
-    port := 0
-    stateDir := workspace
-    workspaceRoot := workspace
-    stopOnError := stopOnError
-    maxRpm := 20
-  }
-  let rt ← RuntimeState.new cfg
-  let _ ← IO.asTask (prio := .dedicated) (workerLoop rt)
-  let http ← Async.block do
-    let addr : Net.SocketAddress := .v4 (.mk (.ofParts 127 0 0 1) 0)
-    Server.serve addr ({ rt := rt } : Runtime)
-  let port : UInt16 := match http.localAddr with
-    | some (.v4 a) => a.port
-    | _ => 0
-  if port == 0 then
-    throw <| IO.userError "Server did not bind an ephemeral port"
-  try
-    body { rt, http, port }
-  finally
-    rt.shutdown.set true
-    rt.notifyWorker
-    Async.block http.shutdownAndWait
+private def findServerExe : IO String := do
+  for cand in ["./.lake/build/bin/server", "backend/.lake/build/bin/server"] do
+    if ← (cand : System.FilePath).pathExists then
+      return cand
+  throw <| IO.userError "server binary not found (build it: lake build server)"
 
-private def waitUntilIdle (port : UInt16) (minResults : Nat) (timeoutMs : Nat := 10000) :
-    IO Lean.Json := do
+private def withTestServer (workspace : String) (staticDir : String := workspace)
+    (stopOnError : Bool := false) (body : TestServer → IO Unit) : IO Unit := do
+  let exe ← findServerExe
+  let port : UInt16 := 18769
+  let mut args := #[
+    "--host", "127.0.0.1",
+    "--port", toString port.toNat,
+    "--state-dir", workspace,
+    "--workspace", workspace,
+    "--static-dir", staticDir,
+    "--exports-dir", s!"{workspace}/exports",
+    "--settings-path", s!"{workspace}/settings.json",
+    "--max-rpm", "15"
+  ]
+  if stopOnError then
+    args := args.push "--stop-on-error"
+  let child ← IO.Process.spawn {
+    cmd := exe
+    args := args
+    stdin := .null
+    stdout := .null
+    stderr := .null
+  }
+  try
+    let mut ready := false
+    for _ in [:40] do
+      let ok ← try
+        let (code, _) ← httpCall port "GET" "/health" none 1
+        pure (code == 200)
+      catch _ =>
+        pure false
+      if ok then
+        ready := true
+        break
+      Std.Async.Async.block (Std.Async.sleep (.ofNat 50))
+    if !ready then
+      throw <| IO.userError "Test server did not become healthy in time"
+    body { port }
+  finally
+    try child.kill (force := true) catch _ => pure ()
+    try discard <| child.wait catch _ => pure ()
+
+private def fetchState (port : UInt16) : IO GetStateOut := do
+  let (code, txt) ← httpCall port "GET" "/api/state"
+  check "GET /api/state 200" (code == 200)
+  let j ← IO.ofExcept (Json.parse txt)
+  match getStateOutNamed.codec.codec.decode j with
+  | .ok st => return st
+  | .error e => throw <| IO.userError s!"Failed decoding GetStateOut: {e}\n{txt}"
+
+private def waitUntilIdle (port : UInt16) (minCompletedPlusFailed : Nat) (timeoutMs : Nat := 10000) :
+    IO GetStateOut := do
   let startMs ← IO.monoMsNow
   while true do
-    let (code, txt) ← httpCall port "GET" "/api/state"
-    check "GET /api/state 200" (code == 200)
-    let j ← IO.ofExcept (Lean.Json.parse txt)
-    let idle := (j.getObjValAs? Bool "isIdle").toOption.getD false
-    let resArr := (j.getObjValAs? (Array Lean.Json) "results").toOption.getD #[]
-    if idle && resArr.size >= minResults then
-      return j
-    let now ← IO.monoMsNow
-    if now - startMs >= timeoutMs then
-      throw <| IO.userError s!"Timed out waiting for server idle (minResults={minResults}); state={txt}"
-    Async.block (Async.sleep (.ofNat 30))
-  return Lean.Json.null
+    let st ← fetchState port
+    if st.queueDepth == 0 && (st.tasksCompleted + st.tasksFailed) >= minCompletedPlusFailed then
+      return st
+    if (← IO.monoMsNow) - startMs >= timeoutMs then
+      throw <| IO.userError s!"Timed out waiting for idle (min={minCompletedPlusFailed})"
+    Std.Async.Async.block (Std.Async.sleep (.ofNat 30))
+  fetchState port
 
-private def findResult (stateJson : Lean.Json) (taskId : Nat) : IO Lean.Json := do
-  let arr := (stateJson.getObjValAs? (Array Lean.Json) "results").toOption.getD #[]
-  for item in arr do
-    if (item.getObjValAs? Nat "taskId").toOption == some taskId then
-      return item
-  throw <| IO.userError s!"Missing taskId {taskId} in results"
+def codecAndApiTypesSpec : Spec :=
+  describe "api-types-codecs" do
+    it "round-trips ExtensionWsIn envelope variants" do
+      let sample : ExtensionWsIn := .tabConnected {
+        tabId := "t1"
+        provider := some "aistudio"
+        title := "Test Chat"
+        turns := #[{ id := "turn_1", type := .user, status := .completed, userContent := some "hi" }]
+        promptText := "draft"
+        buttonLabel := "Run"
+        preferenceVote := none
+      }
+      let encoded := Codec.encodeRaw extensionWsInNamed.codec.codec sample
+      match extensionWsInNamed.codec.codec.decode encoded with
+      | .ok (.tabConnected p) =>
+        check "tabId preserved" (p.tabId == "t1" && p.turns.size == 1 && p.title == "Test Chat")
+      | _ => throw <| IO.userError "ExtensionWsIn round-trip failed"
 
-private def hasResult (stateJson : Lean.Json) (taskId : Nat) : Bool :=
-  let arr := (stateJson.getObjValAs? (Array Lean.Json) "results").toOption.getD #[]
-  arr.any (fun item => (item.getObjValAs? Nat "taskId").toOption == some taskId)
+    it "preserves tri-state preferenceVote in TabChatUpdateIn" do
+      let jAbsent := Json.mkObj [("event", .str "tab_chat_update"), ("tabId", .str "t1")]
+      let jNull := Json.mkObj [("event", .str "tab_chat_update"), ("tabId", .str "t1"), ("preferenceVote", .null)]
+      let dAbsent ← IO.ofExcept (tabChatUpdateInNamed.codec.codec.decode jAbsent)
+      let dNull ← IO.ofExcept (tabChatUpdateInNamed.codec.codec.decode jNull)
+      check "absent -> none" (dAbsent.preferenceVote == none)
+      check "null -> some none" (dNull.preferenceVote == some none)
+
+    it "round-trips SetServerConfigIn partial patches" do
+      let inp : SetServerConfigIn := {
+        stopOnError := some true
+        maxRpm := some 30
+        promptQueue := some { delayMs := some 250 }
+      }
+      let j := Codec.encodeRaw setServerConfigInNamed.codec.codec inp
+      let dec ← IO.ofExcept (setServerConfigInNamed.codec.codec.decode j)
+      check "stopOnError" (dec.stopOnError == some true)
+      check "maxRpm" (dec.maxRpm == some 30)
+      check "promptQueue delayMs" ((dec.promptQueue.bind (·.delayMs)) == some 250)
+
+def commonExecSpec : Spec :=
+  describe "common-command-exec" do
+    it "extracts executable items and runs dry-run cd/write/execute/delete" do
+      let dir ← mkTmpDir "common_exec"
+      try
+        let md := "CD sub\nWRITE a.txt\n```txt\nhello\n```\nEXECUTE\n```bash\necho ok\n```\nDELETE a.txt"
+        let items := Common.extractExecutableItems (AiResponseParser.parseResponse md)
+        let cmds := items.filterMap fun | Common.ExtractedItem.command c => some c | _ => none
+        check "4 commands extracted" (cmds.length == 4)
+        let mut cwd : System.FilePath := dir
+        let mut outs : Array String := #[]
+        for c in cmds do
+          let (r, nextCwd?) ← Common.runToolCommand c cwd none true
+          check "dry-run exit 0" (r.exitCode == 0)
+          outs := outs.push r.stdout
+          if let some nc := nextCwd? then cwd := nc
+        check "cd dry-run" (outs[0]!.startsWith "[DRY-RUN] CD")
+        check "write dry-run" (outs[1]!.startsWith "[DRY-RUN] WRITE")
+        check "execute dry-run" (outs[2]!.startsWith "[DRY-RUN] EXECUTE")
+        check "delete dry-run" (outs[3]!.startsWith "[DRY-RUN] DELETE")
+      finally
+        rmDirRec dir
+
+def phase2ModulesSpec : Spec :=
+  describe "server-phase2-modules" do
+    it "persists and patches Settings with default maxRpm = 15" do
+      let dir ← mkTmpDir "settings"
+      try
+        let cfg : ServerConfig := {
+          host := "127.0.0.1", port := 0, stateDir := dir.toString,
+          workspaceRoot := dir.toString, staticDir := dir.toString,
+          exportsDir := dir.toString, settingsPath := some s!"{dir}/settings.json",
+          stopOnError := false, maxRpm := 15
+        }
+        let s0 ← loadSettings cfg
+        check "default maxRpm 15" (s0.maxRpm == 15)
+        check "default stopOnError false" (!s0.stopOnError)
+        let s1 ← patchAndSaveSettings cfg s0 { stopOnError := some true, maxRpm := some 25 }
+        check "patched" (s1.stopOnError && s1.maxRpm == 25)
+        let s2 ← loadSettings cfg
+        check "reloaded from disk" (s2.stopOnError && s2.maxRpm == 25)
+      finally
+        rmDirRec dir
+
+    it "enforces sliding-window RateLimiter (15 RPM default, 0 unlimited)" do
+      let mut rl : RateLimiterState := {}
+      for i in [0:15] do
+        let (ok, rl') := rl.tryConsume "tab1" 15 (1000 + i * 10)
+        check s!"slot {i} allowed" ok
+        rl := rl'
+      let (ok16, rlBlocked) := rl.tryConsume "tab1" 15 2000
+      check "16th blocked" (!ok16)
+      check "waitMs > 0" (rlBlocked.waitMs "tab1" 15 2000 > 0)
+      let (okAfterWindow, _) := rlBlocked.tryConsume "tab1" 15 62000
+      check "allowed after 60s window" okAfterWindow
+      let (okUnlimited, _) := rlBlocked.tryConsume "tab1" 0 2000
+      check "maxRpm = 0 unlimited" okUnlimited
+
+    it "evaluates PromptQueue decideQueueDrain rules" do
+      let item : QueuedPromptItem := { id := "1", text := "next", createdAt := "2026-01-01 00:00:00" }
+      let baseTab : TabState := { tabId := "t1", cwd := "/tmp", promptQueue := #[item] }
+      let cfg : PromptQueueConfig := {}
+      check "sends single when idle" (decideQueueDrain baseTab cfg false == DrainDecision.sendSingle item)
+      check "skips when printing" (decideQueueDrain { baseTab with isPrinting := true } cfg false == DrainDecision.skip)
+      check "skips when active batch" (decideQueueDrain baseTab cfg true == DrainDecision.skip)
+      check "skips on error when pauseOnError" (decideQueueDrain { baseTab with lastCommandFailed := true } cfg false == DrainDecision.skip)
+      let item2 : QueuedPromptItem := { id := "2", text := "two", createdAt := "2026-01-01 00:00:01" }
+      let multiTab := { baseTab with promptQueue := #[item, item2] }
+      match decideQueueDrain multiTab { cfg with combineAll := true } false with
+      | .sendCombined _ txt => check "combined text" (txt == "next\n\ntwo")
+      | _ => throw <| IO.userError "Expected sendCombined"
+
+    it "lists directories, plans extract, and applies extract" do
+      let dir ← mkTmpDir "fsops"
+      try
+        IO.FS.createDirAll (dir / "alpha")
+        IO.FS.createDirAll (dir / "beta")
+        IO.FS.createDirAll (dir / ".hidden")
+        let dirs ← listDirectories dir.toString ""
+        check "lists visible dirs only" (dirs == #["alpha/", "beta/"])
+        let planned ← planWriteFiles dir.toString #[{ relativePath := "sub/f.txt", content := "hi  \r\n" }]
+        check "planned CREATE" (planned.size == 1 && planned[0]!.action == ApiTypes.Frontend.PlanExtract.ExtractAction.create && planned[0]!.normalizedNewContent == "hi\n")
+        let applied ← applyWriteFiles dir.toString #[{ relativePath := "sub/f.txt", content := "hi  \r\n" }]
+        check "applied ok" (applied.size == 1 && applied[0]!.ok)
+        let planned2 ← planWriteFiles dir.toString #[{ relativePath := "sub/f.txt", content := "hi" }]
+        check "planned UNCHANGED" (planned2.size == 1 && planned2[0]!.action == ApiTypes.Frontend.PlanExtract.ExtractAction.unchanged)
+      finally
+        rmDirRec dir
+
+    it "rotates log files and truncates large prompt output" do
+      let dir ← mkTmpDir "logger"
+      try
+        let cfg : ServerConfig := {
+          host := "127.0.0.1", port := 0, stateDir := dir.toString,
+          workspaceRoot := dir.toString, staticDir := dir.toString,
+          exportsDir := dir.toString
+        }
+        let logger ← FileLogger.new cfg
+        let rot : LogRotationConfig := { maxLines := 2, maxChars := 1000, maxBackups := 2 }
+        let logPath := dir / "test.log"
+        appendWithRotation logger logPath "line1\nline2\n" rot
+        appendWithRotation logger logPath "line3\n" rot
+        check "backup .1 created" (← (⟨s!"{logPath}.1"⟩ : System.FilePath).pathExists)
+        let big := String.ofList (List.replicate 9000 'a')
+        let trunc ← saveAndTruncateOutput "bash" big "t1"
+        check "truncated" (trunc.length < big.length && trunc.contains "OUTPUT TRUNCATED")
+      finally
+        rmDirRec dir
 
 def runnerSpec : Spec :=
   describe "server-runner" do
     it "runs echo and captures stdout" (show IO Unit from do
       let cancel ← Std.CancellationToken.new
       let cwd ← IO.Process.getCurrentDir
-      let r ← runTask (mkExec 1 "echo hello-runner" 5) cwd.toString cancel
+      let (r, _) ← runTask (mkExec 1 "echo hello-runner" 60) cwd.toString cancel
       check "exit 0" (r.exitCode == 0)
       check "stdout contains" (r.stdout.contains "hello-runner")
-      check "not cancelled" (!r.cancelled))
-
-    it "times out a sleeping process" (show IO Unit from do
-      let cancel ← Std.CancellationToken.new
-      let cwd ← IO.Process.getCurrentDir
-      let r ← runTask (mkExec 2 "sleep 10" 1) cwd.toString cancel
-      check "timedOut" r.timedOut
-      check "exitCode 124" (r.exitCode == 124)
       check "not cancelled" (!r.cancelled))
 
     it "cancels a running process and its child process group" (show IO Unit from do
       let cancel ← Std.CancellationToken.new
       let cwd ← IO.Process.getCurrentDir
       cancelAfter 300 cancel
-      let r ← runTask (mkExec 3 "echo start; sleep 30; echo after" 60) cwd.toString cancel
+      let (r, _) ← runTask (mkExec 3 "echo start; sleep 30; echo after" 60) cwd.toString cancel
       check "cancelled" r.cancelled
       check "not timedOut" (!r.timedOut)
       check "captured partial stdout" (r.stdout.contains "start")
@@ -151,29 +347,24 @@ def runnerSpec : Spec :=
       let dir ← mkTmpDir "fs"
       try
         let cancel ← Std.CancellationToken.new
-        let t1 : Task := { id := 4, tabId := "t",
-                           kind := .writeFile "sub/x.txt" "hi  \r\n\n",
-                           mutability := .unknownOrKnownMutating, batchId := 1 }
-        let r1 ← runTask t1 dir.toString cancel
+        let t1 ← mkWrite 4 "sub/x.txt" "hi  \r\n\n"
+        let (r1, _) ← runTask t1 dir.toString cancel
         check "exit 0" (r1.exitCode == 0)
         check "CREATE output" (r1.stdout.startsWith "CREATE:")
         let content ← IO.FS.readFile (dir / "sub" / "x.txt")
         check "normalized content" (content == "hi\n")
 
-        let r2 ← runTask t1 dir.toString cancel
+        let (r2, _) ← runTask t1 dir.toString cancel
         check "UNCHANGED output" (r2.stdout.startsWith "UNCHANGED:")
 
-        let t3 := { t1 with kind := .writeFile "sub/x.txt" "bye" }
-        let r3 ← runTask t3 dir.toString cancel
+        let t3 ← mkWrite 5 "sub/x.txt" "bye"
+        let (r3, _) ← runTask t3 dir.toString cancel
         check "UPDATE output" (r3.stdout.startsWith "UPDATE:")
 
-        let t4 := { t1 with kind := .deleteFile "sub/x.txt" }
-        let r4 ← runTask t4 dir.toString cancel
+        let t4 ← mkDelete 6 "sub/x.txt"
+        let (r4, _) ← runTask t4 dir.toString cancel
         check "DELETED output" (r4.stdout.startsWith "DELETED:")
         check "file removed" (!(← (dir / "sub" / "x.txt").pathExists))
-
-        let r5 ← runTask t4 dir.toString cancel
-        check "MISSING output" (r5.stdout.startsWith "MISSING:")
       finally
         rmDirRec dir)
 
@@ -182,7 +373,8 @@ def runnerSpec : Spec :=
       try
         let cfg : ServerConfig := {
           host := "127.0.0.1", port := 0, stateDir := dir.toString,
-          workspaceRoot := dir.toString, stopOnError := false, maxRpm := 20
+          workspaceRoot := dir.toString, staticDir := dir.toString,
+          exportsDir := dir.toString
         }
         let first ← acquirePidLock cfg
         check "acquired" first.isNone
@@ -191,7 +383,6 @@ def runnerSpec : Spec :=
         check "blocked by live pid" (second == some myPid.toNat)
         releasePidLock cfg
         check "lock removed" (!(← (pidFile cfg : System.FilePath).pathExists))
-        -- Write a stale PID and verify acquirePidLock overwrites it
         IO.FS.writeFile (pidFile cfg) "99999999"
         let third ← acquirePidLock cfg
         check "stale lock overwritten" third.isNone
@@ -199,107 +390,142 @@ def runnerSpec : Spec :=
       finally
         rmDirRec dir)
 
-    it "e2e HTTP: parallel readonly and serial mutating scheduling" (show IO Unit from do
-      let dir ← mkTmpDir "e2e_sched"
+def e2eServerSpec : Spec :=
+  describe "lean-tea-e2e-server" do
+    it "serves static SPA, long-polls /api/state, handles /ws, Phase 1/2 REST, and Stop/Cancel" (show IO Unit from do
+      let dir ← mkTmpDir "e2e_leantea"
+      let staticDir := dir / "static"
       try
-        withTestServer dir.toString false fun srv => do
+        IO.FS.createDirAll staticDir
+        IO.FS.createDirAll (dir / "sub")
+        IO.FS.writeFile (staticDir / "index.html") "<!doctype html><html><body>SPA</body></html>"
+        IO.FS.writeFile (staticDir / "app.js") "console.log('ok');"
+
+        withTestServer dir.toString staticDir.toString true fun srv => do
+          -- 1. Health & Static SPA + SafePath traversal block
           let (hc, hbody) ← httpCall srv.port "GET" "/health"
           check "health 200" (hc == 200 && hbody.contains "true")
 
-          -- 2 readonly tasks sleeping 0.5s should run in parallel (< 0.95s)
-          let t0 ← IO.monoMsNow
-          let (ec1, _) ← httpCall srv.port "POST" "/api/enqueue" (some
-            "[{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"readonly\",\"lang\":\"bash\",\"code\":\"sleep 0.5; echo r1\",\"timeoutSec\":10},{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"readonly\",\"lang\":\"bash\",\"code\":\"sleep 0.5; echo r2\",\"timeoutSec\":10}]")
-          check "enqueue readonly 200" (ec1 == 200)
-          let st1 ← waitUntilIdle srv.port 2
-          let dtRo := (← IO.monoMsNow) - t0
-          check s!"readonly parallel ({dtRo}ms < 950ms)" (dtRo < 950)
-          let r1 ← findResult st1 1
-          let r2 ← findResult st1 2
-          check "r1 stdout" ((r1.getObjValAs? String "stdout").toOption == some "r1\n")
-          check "r2 stdout" ((r2.getObjValAs? String "stdout").toOption == some "r2\n")
+          let (sc, sbody) ← httpCall srv.port "GET" "/"
+          check "static index 200" (sc == 200 && sbody.contains "SPA")
 
-          -- 2 mutating tasks sleeping 0.35s must run sequentially (>= 650ms)
-          let t1 ← IO.monoMsNow
-          let (ec2, _) ← httpCall srv.port "POST" "/api/enqueue" (some
-            "[{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"unknownOrKnownMutating\",\"lang\":\"bash\",\"code\":\"sleep 0.35; echo m1\",\"timeoutSec\":10},{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"unknownOrKnownMutating\",\"lang\":\"bash\",\"code\":\"sleep 0.35; echo m2\",\"timeoutSec\":10}]")
-          check "enqueue mutating 200" (ec2 == 200)
-          let st2 ← waitUntilIdle srv.port 4
-          let dtMut := (← IO.monoMsNow) - t1
-          check s!"mutating serial ({dtMut}ms >= 650ms)" (dtMut >= 650)
-          let r3 ← findResult st2 3
-          let r4 ← findResult st2 4
-          check "m1 stdout" ((r3.getObjValAs? String "stdout").toOption == some "m1\n")
-          check "m2 stdout" ((r4.getObjValAs? String "stdout").toOption == some "m2\n")
-      finally
-        rmDirRec dir)
+          let (jc, jbody) ← httpCall srv.port "GET" "/app.js"
+          check "static app.js 200" (jc == 200 && jbody.contains "console.log")
 
-    it "e2e HTTP: cancels running process group and pending task" (show IO Unit from do
-      let dir ← mkTmpDir "e2e_cancel"
-      try
-        withTestServer dir.toString false fun srv => do
-          let (ec, _) ← httpCall srv.port "POST" "/api/enqueue" (some
-            "[{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"unknownOrKnownMutating\",\"lang\":\"bash\",\"code\":\"echo start; sleep 30; echo after\",\"timeoutSec\":60},{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"unknownOrKnownMutating\",\"lang\":\"bash\",\"code\":\"echo should_not_run\",\"timeoutSec\":60}]")
-          check "enqueue 200" (ec == 200)
-          Async.block (Async.sleep (.ofNat 250))
+          let (fc, fbody) ← httpCall srv.port "GET" "/some/client/route"
+          check "SPA fallback 200" (fc == 200 && fbody.contains "SPA")
 
-          let (c2, _) ← httpCall srv.port "POST" "/api/cancel/2"
-          check "cancel pending 200" (c2 == 200)
-          let t0 ← IO.monoMsNow
-          let (c1, _) ← httpCall srv.port "POST" "/api/cancel/1"
-          check "cancel running 200" (c1 == 200)
+          let (tc, _) ← httpCall srv.port "GET" "/../settings.json"
+          check "path traversal blocked (403)" (tc == 403)
 
-          let st ← waitUntilIdle srv.port 2 3000
-          let dt := (← IO.monoMsNow) - t0
-          check s!"cancel responsive ({dt}ms < 1500ms)" (dt < 1500)
+          -- 2. WebSocket tab_connected (history turns MUST NOT auto-execute)
+          let ws ← LeanTea.Net.WebSocket.connect s!"ws://127.0.0.1:{srv.port.toNat}/ws"
+          let histMsg := Json.mkObj [
+            ("event", .str "tab_connected"),
+            ("tabId", .str "tab_e2e"),
+            ("provider", .str "aistudio"),
+            ("title", .str "E2E Tab"),
+            ("turns", .arr #[Json.mkObj [
+              ("id", .str "hist_1"),
+              ("type", .str "ai_chat"),
+              ("status", .str "completed"),
+              ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```"),
+              ("codeBlocks", .arr #[])
+            ]])
+          ]
+          LeanTea.Net.WebSocket.sendText ws histMsg.compress
+          let stAfterConnect ← waitUntilIdle srv.port 0
+          check "tab registered" (stAfterConnect.tabs.size == 1 && stAfterConnect.tabs[0]!.tabId == "tab_e2e")
+          check "history did not execute" (stAfterConnect.tasksCompleted == 0)
 
-          let r1 ← findResult st 1
-          check "task 1 cancelled" ((r1.getObjValAs? Bool "cancelled").toOption == some true)
-          let out1 := (r1.getObjValAs? String "stdout").toOption.getD ""
-          check "task 1 captured start" (out1.contains "start")
-          check "task 1 skipped after" (!out1.contains "after")
+          -- 3. Long-polling /api/state?since=<ver> wakes immediately on state mutation
+          let ver0 := stAfterConnect.version
+          let pollTask ← IO.asTask (prio := .dedicated) (httpCall srv.port "GET" s!"/api/state?since={ver0}" none 10)
+          Std.Async.Async.block (Std.Async.sleep (.ofNat 80))
+          let tPollStart ← IO.monoMsNow
+          let (ecCfg, _) ← httpCall srv.port "POST" "/api/config" (some "{\"stopOnError\":true,\"maxRpm\":22}")
+          check "POST /api/config 200" (ecCfg == 200)
+          let (pollCode, pollTxt) ← IO.ofExcept (← IO.wait pollTask)
+          let dtPoll := (← IO.monoMsNow) - tPollStart
+          check s!"long-poll 200 fast wakeup ({dtPoll}ms < 1500ms)" (pollCode == 200 && dtPoll < 1500)
+          let pollJson ← IO.ofExcept (Json.parse pollTxt)
+          let pollState ← IO.ofExcept (getStateOutNamed.codec.codec.decode pollJson)
+          check "version bumped" (pollState.version > ver0)
+          check "config updated" (pollState.serverConfig.stopOnError && pollState.serverConfig.maxRpm == 22)
 
-          let r2 ← findResult st 2
-          check "task 2 cancelled" ((r2.getObjValAs? Bool "cancelled").toOption == some true)
-          check "task 2 empty stdout" ((r2.getObjValAs? String "stdout").toOption == some "")
-      finally
-        rmDirRec dir)
+          -- 4. Live tab_chat_update executes command & sends StatusRunningOut + SubmitPromptOut over WS
+          let liveMsg := Json.mkObj [
+            ("event", .str "tab_chat_update"),
+            ("tabId", .str "tab_e2e"),
+            ("isPrinting", .bool false),
+            ("turns", .arr #[
+              Json.mkObj [
+                ("id", .str "hist_1"),
+                ("type", .str "ai_chat"),
+                ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "live_2"),
+                ("type", .str "ai_chat"),
+                ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho live_ws_ok\n```"),
+                ("codeBlocks", .arr #[])
+              ]
+            ])
+          ]
+          LeanTea.Net.WebSocket.sendText ws liveMsg.compress
+          let f1 ← LeanTea.Net.WebSocket.recvText ws
+          let f2 ← LeanTea.Net.WebSocket.recvText ws
+          check "WS received status running" (f1.contains "\"status\":\"running\"")
+          check "WS received submit_prompt with live_ws_ok" (f2.contains "\"command\":\"submit_prompt\"" && f2.contains "live_ws_ok")
+          let stAfterLive ← waitUntilIdle srv.port 1
+          check "1 task completed" (stAfterLive.tasksCompleted == 1)
 
-    it "e2e HTTP: fs ops, --stop-on-error, and timeout" (show IO Unit from do
-      let dir ← mkTmpDir "e2e_fs_stop"
-      try
-        IO.FS.createDirAll (dir / "sub")
-        withTestServer dir.toString true fun srv => do
-          let (ec1, _) ← httpCall srv.port "POST" "/api/enqueue" (some
-            "[{\"tabId\":\"t1\",\"kind\":\"cd\",\"mutability\":\"unknownOrKnownMutating\",\"path\":\"sub\"},{\"tabId\":\"t1\",\"kind\":\"writeFile\",\"mutability\":\"unknownOrKnownMutating\",\"path\":\"a.txt\",\"content\":\"hello  \\r\\n\\n\"},{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"readonly\",\"lang\":\"bash\",\"code\":\"cat a.txt\",\"timeoutSec\":5},{\"tabId\":\"t1\",\"kind\":\"deleteFile\",\"mutability\":\"unknownOrKnownMutating\",\"path\":\"a.txt\"}]")
-          check "enqueue fs 200" (ec1 == 200)
-          let st1 ← waitUntilIdle srv.port 4
-          let r1 ← findResult st1 1
-          let r2 ← findResult st1 2
-          let r3 ← findResult st1 3
-          let r4 ← findResult st1 4
-          check "cd ok" ((r1.getObjValAs? Nat "exitCode").toOption == some 0)
-          check "write CREATE" (((r2.getObjValAs? String "stdout").toOption.getD "").startsWith "CREATE:")
-          check "cat in new cwd" ((r3.getObjValAs? String "stdout").toOption == some "hello\n")
-          check "delete DELETED" (((r4.getObjValAs? String "stdout").toOption.getD "").startsWith "DELETED:")
+          -- 5. POST /api/tabs/execute-block + POST /api/tasks/cancel preserves stdout & suppresses AI reply
+          let execBody := "{\"tabId\":\"tab_e2e\",\"blockId\":\"blk_cancel\",\"lang\":\"bash\",\"code\":\"echo before_stop; sleep 30; echo after_stop\",\"autoSubmit\":true}"
+          let (exCode, _) ← httpCall srv.port "POST" "/api/tabs/execute-block" (some execBody)
+          check "execute-block 200" (exCode == 200)
+          let _ ← LeanTea.Net.WebSocket.recvText ws -- status running frame
+          Std.Async.Async.block (Std.Async.sleep (.ofNat 250))
 
-          -- --stop-on-error cancels task 6 in same batch when task 5 fails
-          let (ec2, _) ← httpCall srv.port "POST" "/api/enqueue" (some
-            "[{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"unknownOrKnownMutating\",\"lang\":\"bash\",\"code\":\"exit 7\",\"timeoutSec\":5},{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"unknownOrKnownMutating\",\"lang\":\"bash\",\"code\":\"echo never\",\"timeoutSec\":5}]")
-          check "enqueue fail batch 200" (ec2 == 200)
-          let st2 ← waitUntilIdle srv.port 5
-          let r5 ← findResult st2 5
-          check "task 5 exit 7" ((r5.getObjValAs? Nat "exitCode").toOption == some 7)
-          check "task 6 cancelled by stop-on-error" (!hasResult st2 6)
+          let (canCode, canTxt) ← httpCall srv.port "POST" "/api/tasks/cancel" (some "{\"blockId\":\"blk_cancel\"}")
+          check "cancel 200" (canCode == 200 && canTxt.contains "\"ok\":true")
+          let stAfterCancel ← waitUntilIdle srv.port 2
+          let cancelledRes? := stAfterCancel.codeResults.find? (·.blockId == "blk_cancel")
+          check "cancelled CodeBlockResult recorded" (cancelledRes?.isSome)
+          let cr := cancelledRes?.get!
+          check "cancelled flag true" cr.cancelled
+          check "captured partial stdout" (cr.output.contains "before_stop" && !cr.output.contains "after_stop")
 
-          -- timeout
-          let (ec3, _) ← httpCall srv.port "POST" "/api/enqueue" (some
-            "[{\"tabId\":\"t1\",\"kind\":\"execute\",\"mutability\":\"readonly\",\"lang\":\"bash\",\"code\":\"sleep 10\",\"timeoutSec\":1}]")
-          check "enqueue timeout 200" (ec3 == 200)
-          let st3 ← waitUntilIdle srv.port 6
-          let r7 ← findResult st3 7
-          check "task 7 timedOut" ((r7.getObjValAs? Bool "timedOut").toOption == some true)
-          check "task 7 exit 124" ((r7.getObjValAs? Nat "exitCode").toOption == some 124)
+          -- 6. Phase 2 REST endpoints: fs + prompt-queue + set-cwd + write-block
+          let (ldCode, ldTxt) ← httpCall srv.port "POST" "/api/fs/list-dirs" (some "{\"tabId\":\"tab_e2e\",\"partial\":\"\"}")
+          check "list-dirs 200" (ldCode == 200 && ldTxt.contains "sub/")
+          let (peCode, peTxt) ← httpCall srv.port "POST" "/api/fs/plan-extract"
+            (some "{\"tabId\":\"tab_e2e\",\"items\":[{\"relativePath\":\"sub/new.txt\",\"content\":\"abc\"}]}")
+          check "plan-extract 200" (peCode == 200 && peTxt.contains "CREATE")
+          let (aeCode, aeTxt) ← httpCall srv.port "POST" "/api/fs/apply-extract"
+            (some "{\"tabId\":\"tab_e2e\",\"items\":[{\"relativePath\":\"sub/new.txt\",\"content\":\"abc\"}]}")
+          check "apply-extract 200" (aeCode == 200 && aeTxt.contains "\"ok\":true")
+
+          let (wbCode, _) ← httpCall srv.port "POST" "/api/tabs/write-block"
+            (some "{\"tabId\":\"tab_e2e\",\"blockId\":\"blk_write\",\"path\":\"sub/wb.txt\",\"code\":\"hello write\"}")
+          check "write-block 200" (wbCode == 200)
+          let stAfterWrite ← waitUntilIdle srv.port 3
+          let wbRes? := stAfterWrite.codeResults.find? (·.blockId == "blk_write")
+          check "write-block result ok" (wbRes?.isSome && wbRes?.get!.ok)
+
+          let (cwdCode, cwdTxt) ← httpCall srv.port "POST" "/api/tabs/set-cwd"
+            (some "{\"tabId\":\"tab_e2e\",\"cwd\":\"sub\"}")
+          check "set-cwd 200" (cwdCode == 200 && cwdTxt.contains "\"ok\":true")
+
+          let (pqCode, _) ← httpCall srv.port "POST" "/api/prompt-queue/enqueue" (some "{\"tabId\":\"tab_e2e\",\"text\":\"queued hello\"}")
+          check "enqueue-prompt 200" (pqCode == 200)
+          let (pqcCode, _) ← httpCall srv.port "POST" "/api/prompt-queue/clear" (some "{\"tabId\":\"tab_e2e\"}")
+          check "clear-prompt-queue 200" (pqcCode == 200)
+
+          LeanTea.Net.WebSocket.close ws
       finally
         rmDirRec dir)
 

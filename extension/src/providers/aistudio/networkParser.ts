@@ -1,5 +1,5 @@
 import { type Option, Option_isSome, Option_none, Option_some } from "@core/types";
-import { matchBracket, parseJsonSafe } from "../../../../shared/toolCalls/jsonScan";
+import { matchBracket, parseJsonSafe } from "../../shared/toolCalls/jsonScan";
 import type { ExtractedTurn } from "../../types";
 
 interface DecodedToolCall {

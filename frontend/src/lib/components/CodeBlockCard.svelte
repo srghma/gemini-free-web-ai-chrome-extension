@@ -9,16 +9,17 @@
 		Loader2,
 		Play,
 		Send,
+		Square,
 		Terminal
 	} from '@lucide/svelte';
-	import { Option_isSome } from '../../../../core/types';
+	import { Option_isSome } from '@core/types';
 	import {
 		DEFAULT_EMPTY_LANG_EXECUTE,
 		normalizeSupportedLanguage
-	} from '../../../../shared/commandParser';
-	import { toolCallsToCommands } from '../../../../shared/toolCallMapper';
-	import { parseToolCalls } from '../../../../shared/toolCalls';
-	import type { CodeBlockResultDto } from '../../../../shared/types';
+	} from '../shared/commandParser';
+	import { toolCallsToCommands } from '../shared/toolCallMapper';
+	import { parseToolCalls } from '../shared/toolCalls';
+	import type { CodeBlockResultDto } from '../shared/types';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 
 	interface Props {
@@ -33,6 +34,7 @@
 		result: CodeBlockResultDto | undefined;
 		onExecute: (blockId: string, lang: string, code: string) => void;
 		onWrite: (blockId: string, path: string, code: string) => void;
+		onCancel?: (blockId: string) => void;
 		onSendResult?: (result: CodeBlockResultDto) => void;
 	}
 
@@ -48,6 +50,7 @@
 		result,
 		onExecute,
 		onWrite,
+		onCancel,
 		onSendResult
 	}: Props = $props();
 
@@ -169,6 +172,17 @@
 		</div>
 
 		<div class="flex items-center gap-1">
+			{#if running && onCancel}
+				<button
+					type="button"
+					onclick={() => onCancel(blockId)}
+					class="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-200 transition hover:bg-rose-500/25"
+					title="Stop running command without sending reply to AI"
+				>
+					<Square class="h-3 w-3 fill-current" /> Stop
+				</button>
+			{/if}
+
 			{#if execLang}
 				<button
 					type="button"
@@ -300,9 +314,11 @@
 						? result.ok
 							? `Written ${result.path}`
 							: `Write failed`
-						: result.timedOut
-							? `Timed out (${result.lang})`
-							: `Exit ${result.exitCode} (${result.lang})`}
+						: result.cancelled
+							? `Cancelled (${result.lang})`
+							: result.timedOut
+								? `Timed out (${result.lang})`
+								: `Exit ${result.exitCode} (${result.lang})`}
 				</span>
 				<div class="ml-auto flex items-center gap-1.5">
 					{#if result.formattedReply || result.output}

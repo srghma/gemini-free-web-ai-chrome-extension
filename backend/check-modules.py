@@ -13,10 +13,11 @@ DIRS = [
     "AiResponseParser",
     "AiResponseParserSpec",
     "Common",
-    "GenerateGoogleAiFunctions",
+    "GenerateTs",
     "RawExecute",
     "Server",
     "ServerSpec",
+    "TsJsonCodecExtra",
 ]
 
 IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z0-9_.]+)", re.MULTILINE)
@@ -45,6 +46,7 @@ def desired_barrel_content(dir_name: str) -> str:
     mods = sorted(
         path_to_module(p)
         for p in root_dir.rglob("*.lean")
+        if not any(part.startswith(".") for part in p.relative_to(BACKEND_DIR).parts)
     )
     return "".join(f"import {m}\n" for m in mods)
 
@@ -75,7 +77,11 @@ def main() -> int:
                     )
 
     # 2. Check dead / unreachable .lean files from lakefile.toml targets
-    lakefile = (BACKEND_DIR / "lakefile.toml").read_text(encoding="utf-8")
+    lakefile_raw = (BACKEND_DIR / "lakefile.toml").read_text(encoding="utf-8")
+    lakefile = "\n".join(
+        line for line in lakefile_raw.splitlines()
+        if not line.lstrip().startswith("#")
+    )
     entry_mods = set(LIB_NAME_RE.findall(lakefile)) | set(EXE_ROOT_RE.findall(lakefile))
 
     visited: set[Path] = set()

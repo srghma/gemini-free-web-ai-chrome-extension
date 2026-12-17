@@ -1,4 +1,4 @@
-import { CANONICAL_TOOL_DECLARATIONS } from "../../shared/toolCallSchemas";
+import { CANONICAL_TOOL_DECLARATIONS } from "../src/shared/toolCallSchemas";
 
 interface ExtensionSettings {
   systemInstructionIndex: number | null;

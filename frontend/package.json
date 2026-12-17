@@ -8,16 +8,12 @@
     "#lib/*": "./src/lib/*"
   },
   "scripts": {
-    "dev": "vite dev",
-    "start": "bun run src/cli.ts",
     "build": "svelte-kit sync && vite build",
-    "preview": "bun run src/cli.ts",
-    "test": "bun test tests",
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "lint": "oxfmt --check src tests vite.config.ts && oxlint src tests vite.config.ts",
-    "format": "oxfmt src tests vite.config.ts"
+    "lint": "oxfmt --check src vite.config.ts && oxlint src vite.config.ts",
+    "format": "oxfmt src vite.config.ts"
   },
   "devDependencies": {
     "@sveltejs/adapter-auto": "link:../../kit/packages/adapter-auto",

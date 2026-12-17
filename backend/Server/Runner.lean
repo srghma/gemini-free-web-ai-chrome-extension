@@ -1,5 +1,5 @@
 import Server.Task
-import Common.Exec
+import Common.CommandExec
 
 namespace Server
 
@@ -17,30 +17,16 @@ private def toTaskResult (taskId : Nat) (r : Common.ExecResult) : TaskResult :=
 /-- Run one process via `Common.runProcess`. -/
 def runProcess (exe : String) (args : Array String) (cwd : String)
     (timeoutMs : Nat) (cancelToken : CancelToken)
-    (onOut : Option (String → IO Unit) := none) : IO TaskResult := do
-  let r ← Common.runProcess exe args cwd timeoutMs (some cancelToken) onOut none
+    (onOut : Option (String → IO Unit) := none)
+    (onErr : Option (String → IO Unit) := none) : IO TaskResult := do
+  let r ← Common.runProcess exe args cwd timeoutMs (some cancelToken) onOut onErr
   return toTaskResult 0 r
 
-/-- Execute a task in `cwd`, honoring its timeout and cancellation token. -/
+/-- Execute a `Task` in `cwd`, returning `(TaskResult, newCwd?)`. -/
 def runTask (task : Task) (cwd : String) (cancelToken : CancelToken)
-    (onOut : Option (String → IO Unit) := none) : IO TaskResult := do
-  match task.kind with
-  | .execute lang code timeoutSec =>
-    let r ← Common.runCode lang code cwd (timeoutSec * 1000) (some cancelToken) onOut none
-    return toTaskResult task.id r
-  | .writeFile path content =>
-    let r ← Common.execWriteFile cwd path content
-    return toTaskResult task.id r
-  | .deleteFile path =>
-    let r ← Common.execDeleteFile cwd path
-    return toTaskResult task.id r
-  | .cd path =>
-    match ← Common.execCd cwd path with
-    | .ok resolved =>
-      return { taskId := task.id, exitCode := 0, timedOut := false, cancelled := false,
-               stdout := resolved.toString, stderr := "" }
-    | .error msg =>
-      return { taskId := task.id, exitCode := 1, timedOut := false, cancelled := false,
-               stdout := "", stderr := msg }
+    (onOut : Option (String → IO Unit) := none)
+    (onErr : Option (String → IO Unit) := none) : IO (TaskResult × Option String) := do
+  let (r, newCwd?) ← Common.runToolCommand task.cmd ⟨cwd⟩ (some cancelToken) false onOut onErr
+  return (toTaskResult task.id r, newCwd?.map (·.toString))
 
 end Server

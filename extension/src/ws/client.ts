@@ -1,6 +1,17 @@
+import type { ExtensionWsIn } from "../../../shared/extension/envelope/in";
+import type { SelectVariantOut } from "../../../shared/extension/select_variant/out";
+import type { StatusRunningOut } from "../../../shared/extension/status_running/out";
+import type { SubmitPromptOut } from "../../../shared/extension/submit_prompt/out";
+import type { TriggerExportOut } from "../../../shared/extension/trigger_export/out";
 import { CONFIG } from "../config";
 import type { ExtractedTurn, PreferenceVoteData, PromptBoxStatus, ProviderId } from "../types";
 import type { StatusBadgeManager } from "../ui/statusBadge";
+
+export type ExtensionWsOut =
+  | StatusRunningOut
+  | SubmitPromptOut
+  | SelectVariantOut
+  | TriggerExportOut;
 
 export interface InitialDataPayload {
   title: string;
@@ -87,17 +98,16 @@ export class BridgeWebSocket {
 
     this.socket.onmessage = async (event: MessageEvent) => {
       try {
-        const data = JSON.parse(event.data);
-        const command = data.command;
+        const data = JSON.parse(event.data) as ExtensionWsOut;
 
-        if (data.status === "running") {
-          this.statusBadge.setRunning(data.type, data.timeout);
+        if ("status" in data && data.status === "running") {
+          this.statusBadge.setRunning(data.type, String(data.timeout));
           return;
         }
 
-        if (command && this.commandHandlers.has(command)) {
-          const handler = this.commandHandlers.get(command);
-          await handler?.(data);
+        if ("command" in data && this.commandHandlers.has(data.command)) {
+          const handler = this.commandHandlers.get(data.command);
+          await handler?.(data as unknown as Record<string, unknown>);
         }
       } catch (err) {
         console.error("[Bridge] Failed parsing daemon message:", err);
@@ -126,7 +136,7 @@ export class BridgeWebSocket {
     this.retryDelayMs = Math.min(this.retryDelayMs * 2, 15000);
   }
 
-  public send(payload: Record<string, unknown>): boolean {
+  public send(payload: ExtensionWsIn): boolean {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(payload));
       return true;

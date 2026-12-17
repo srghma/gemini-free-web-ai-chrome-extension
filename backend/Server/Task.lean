@@ -1,27 +1,39 @@
+import AiResponseParser
+import ApiTypes.Frontend.GetState.Out
+import Common.CommandExec
+
 namespace Server
 
-/-- Mutability classification of a task; drives scheduling policy. -/
-inductive Mutability where
-  | readonly
-  | unknownOrKnownMutating
-  deriving Repr, BEq, DecidableEq, Inhabited
+open AiResponseParser
+open ApiTypes.Frontend.GetState
 
-/-- What a task should do. -/
-inductive TaskKind where
-  | execute (lang : String) (code : String) (timeoutSec : Nat)
-  | writeFile (path : String) (content : String)
-  | deleteFile (path : String)
-  | cd (path : String)
-  deriving Repr, BEq, Inhabited
-
-/-- A unit of work in the queue. -/
+/-- A single unit of work in the global sequential queue. -/
 structure Task where
   id : Nat
   tabId : String
-  kind : TaskKind
-  mutability : Mutability
+  cmd : ToolCommand
   batchId : Nat
-  deriving Repr, Inhabited
+  blockId? : Option String := none
+  action : CodeBlockAction := .execute
+  autoSubmit : Bool := true
+  displayPath : String := ""
+  langLabel : String := ""
+  timeoutSec : Nat := 60
+
+/-- Construct a `Task` deriving display metadata from `ToolCommand`. -/
+def Task.ofToolCommand (id : Nat) (tabId : String) (cmd : ToolCommand) (batchId : Nat)
+    (blockId? : Option String := none) (action : CodeBlockAction := .execute)
+    (autoSubmit : Bool := true) : Task :=
+  { id := id
+    tabId := tabId
+    cmd := cmd
+    batchId := batchId
+    blockId? := blockId?
+    action := action
+    autoSubmit := autoSubmit
+    displayPath := Common.toolCommandPath cmd
+    langLabel := Common.toolCommandLabel cmd
+    timeoutSec := Common.toolCommandTimeoutSec cmd }
 
 /-- Result of running a task. -/
 structure TaskResult where

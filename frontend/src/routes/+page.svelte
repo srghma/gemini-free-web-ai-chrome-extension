@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowDown } from '@lucide/svelte';
+	import { ArrowDown, Loader2, Square } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import ExtractModal from '../lib/components/ExtractModal.svelte';
 	import LogsDrawer from '../lib/components/LogsDrawer.svelte';
@@ -113,6 +113,7 @@
 								onExtractMessage={(tId, raw) => bridge.openExtractModal(tId, raw)}
 								onRunTurnCommands={(tId, turnId, selectedBlocks) =>
 									bridge.runTurnCommands(tId, turnId, selectedBlocks)}
+								onCancelBlock={(bId) => bridge.cancelTask(undefined, bId)}
 								onSendResult={(tId, res) => bridge.sendExecutionResults(tId, [res])}
 								onSendBatchResults={(tId, results) => bridge.sendExecutionResults(tId, results)}
 								onEditTurn={(tId, turnId, chatContent) => bridge.editTurn(tId, turnId, chatContent)}
@@ -140,6 +141,33 @@
 				</button>
 			{/if}
 
+			{#if bridge.currentTask}
+				<div class="border-t border-amber-800/60 bg-amber-950/25 px-4 py-2">
+					<div class="mx-auto flex max-w-5xl items-start justify-between gap-3">
+						<div class="min-w-0 flex-1">
+							<div class="flex items-center gap-2 text-xs font-semibold text-amber-300">
+								<Loader2 class="h-3.5 w-3.5 animate-spin" />
+								<span>
+									Running {bridge.currentTask.lang.toUpperCase()} ({bridge.currentTask.idx}/{bridge.currentTask.total})
+								</span>
+							</div>
+							{#if bridge.currentTask.tail.length > 0}
+								<pre
+									class="mt-1 max-h-24 overflow-auto font-mono text-[11px] whitespace-pre-wrap text-zinc-300">{bridge.currentTask.tail.join('\n')}</pre>
+							{/if}
+						</div>
+						<button
+							type="button"
+							onclick={() => bridge.cancelTask(bridge.currentTask?.taskId)}
+							class="inline-flex shrink-0 items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25"
+							title="Stop running command without sending reply to AI"
+						>
+							<Square class="h-3 w-3 fill-current" /> Stop
+						</button>
+					</div>
+				</div>
+			{/if}
+
 			{#if bridge.selectedTab}
 				<PromptComposer
 					tabId={bridge.selectedTab.tabId}
@@ -162,7 +190,6 @@
 		{#if logsOpen}
 			<LogsDrawer
 				logs={bridge.logs}
-				currentTask={bridge.currentTask}
 				onClose={() => (logsOpen = false)}
 			/>
 		{/if}

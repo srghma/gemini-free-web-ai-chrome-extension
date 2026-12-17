@@ -1,0 +1,174 @@
+import Lean.Data.Json
+import ApiTypes.Frontend.GetState.Out
+import ApiTypes.Frontend.SetServerConfig.In
+import Server.Config
+
+namespace Server
+
+open Lean
+open ApiTypes.Frontend.GetState
+open ApiTypes.Frontend.SetServerConfig
+
+structure PersistedSettings where
+  autoExecute : Bool := true
+  cwd : String
+  stopOnError : Bool := false
+  maxRpm : Nat := 15
+  promptQueue : PromptQueueConfig := {}
+  logRotation : LogRotationConfig := {}
+  deriving Repr, BEq, Inhabited
+
+structure PersistedSettingsPatch where
+  autoExecute : Option Bool := none
+  cwd : Option String := none
+  stopOnError : Option Bool := none
+  maxRpm : Option Nat := none
+  promptQueue : Option PromptQueueConfigPatch := none
+  logRotation : Option LogRotationConfigPatch := none
+  deriving Repr, BEq, Inhabited
+
+def defaultSettings (fallbackCwd : String) (stopOnError : Bool := false) (maxRpm : Nat := 15) :
+    PersistedSettings :=
+  { autoExecute := true
+    cwd := fallbackCwd
+    stopOnError := stopOnError
+    maxRpm := maxRpm
+    promptQueue := {}
+    logRotation := {} }
+
+def PersistedSettings.toServerConfigDto (s : PersistedSettings) : ServerConfigDto :=
+  { stopOnError := s.stopOnError
+    maxRpm := s.maxRpm
+    promptQueue := s.promptQueue
+    logRotation := s.logRotation }
+
+private def normalizePromptQueuePatch (patch? : Option PromptQueueConfigPatch)
+    (fallback : PromptQueueConfig) : PromptQueueConfig :=
+  match patch? with
+  | none => fallback
+  | some p =>
+    { autoSend := p.autoSend.getD fallback.autoSend
+      onlyIfNoCommands := p.onlyIfNoCommands.getD fallback.onlyIfNoCommands
+      combineAll := p.combineAll.getD fallback.combineAll
+      delayMs := p.delayMs.getD fallback.delayMs
+      pauseOnError := p.pauseOnError.getD fallback.pauseOnError }
+
+private def normalizeLogRotationPatch (patch? : Option LogRotationConfigPatch)
+    (fallback : LogRotationConfig) : LogRotationConfig :=
+  match patch? with
+  | none => fallback
+  | some p =>
+    { maxLines := (p.maxLines.map (max 1)).getD fallback.maxLines
+      maxChars := (p.maxChars.map (max 1)).getD fallback.maxChars
+      maxBackups := p.maxBackups.getD fallback.maxBackups }
+
+def applySettingsPatch (current : PersistedSettings) (patch : PersistedSettingsPatch)
+    (dirExists : String → IO Bool) : IO PersistedSettings := do
+  let nextCwd ← match patch.cwd with
+    | some c =>
+      let t := c.trimAscii.copy
+      if !t.isEmpty && (← dirExists t) then pure t else pure current.cwd
+    | none => pure current.cwd
+  return {
+    autoExecute := patch.autoExecute.getD current.autoExecute
+    cwd := nextCwd
+    stopOnError := patch.stopOnError.getD current.stopOnError
+    maxRpm := patch.maxRpm.getD current.maxRpm
+    promptQueue := normalizePromptQueuePatch patch.promptQueue current.promptQueue
+    logRotation := normalizeLogRotationPatch patch.logRotation current.logRotation
+  }
+
+private def getOptBool (j : Json) (k : String) : Option Bool :=
+  (j.getObjValAs? Bool k).toOption
+
+private def getOptNat (j : Json) (k : String) : Option Nat :=
+  (j.getObjValAs? Nat k).toOption
+
+private def getOptString (j : Json) (k : String) : Option String :=
+  (j.getObjValAs? String k).toOption
+
+def decodeSettings (j : Json) (fallbackCwd : String) (dirExists : String → IO Bool)
+    (defaultStopOnError : Bool := false) (defaultMaxRpm : Nat := 15) : IO PersistedSettings := do
+  let defaults := defaultSettings fallbackCwd defaultStopOnError defaultMaxRpm
+  let pqPatch? : Option PromptQueueConfigPatch :=
+    match j.getObjVal? "promptQueue" with
+    | .ok pqJson => some {
+        autoSend := getOptBool pqJson "autoSend"
+        onlyIfNoCommands := getOptBool pqJson "onlyIfNoCommands"
+        combineAll := getOptBool pqJson "combineAll"
+        delayMs := getOptNat pqJson "delayMs"
+        pauseOnError := getOptBool pqJson "pauseOnError"
+      }
+    | .error _ => none
+  let lrPatch? : Option LogRotationConfigPatch :=
+    match j.getObjVal? "logRotation" with
+    | .ok lrJson => some {
+        maxLines := getOptNat lrJson "maxLines"
+        maxChars := getOptNat lrJson "maxChars"
+        maxBackups := getOptNat lrJson "maxBackups"
+      }
+    | .error _ => none
+  applySettingsPatch defaults {
+    autoExecute := getOptBool j "autoExecute"
+    cwd := getOptString j "cwd"
+    stopOnError := getOptBool j "stopOnError"
+    maxRpm := getOptNat j "maxRpm"
+    promptQueue := pqPatch?
+    logRotation := lrPatch?
+  } dirExists
+
+def encodeSettings (s : PersistedSettings) : Json :=
+  Json.mkObj [
+    ("autoExecute", Json.bool s.autoExecute),
+    ("cwd", Json.str s.cwd),
+    ("stopOnError", Json.bool s.stopOnError),
+    ("maxRpm", Json.num (s.maxRpm : Int)),
+    ("promptQueue", Codec.encodeRaw promptQueueConfigNamed.codec.codec s.promptQueue),
+    ("logRotation", Codec.encodeRaw logRotationConfigNamed.codec.codec s.logRotation)
+  ]
+
+def resolveSettingsPath (cfg : ServerConfig) : IO System.FilePath := do
+  if let some p := cfg.settingsPath then
+    return ⟨p⟩
+  if let some envPath ← IO.getEnv "GEMINI_BRIDGE_SETTINGS_PATH" then
+    if !envPath.trimAscii.isEmpty then
+      return ⟨envPath⟩
+  let configHome ← match ← IO.getEnv "XDG_CONFIG_HOME" with
+    | some v => if !v.trimAscii.isEmpty then pure v else pure ((← IO.getEnv "HOME").getD "/tmp" ++ "/.config")
+    | none => pure ((← IO.getEnv "HOME").getD "/tmp" ++ "/.config")
+  return ⟨s!"{configHome}/gemini-bridge/settings.json"⟩
+
+private def checkDirExists (p : String) : IO Bool := do
+  let fp : System.FilePath := ⟨p⟩
+  if !(← fp.pathExists) then return false
+  fp.isDir
+
+def loadSettings (cfg : ServerConfig) : IO PersistedSettings := do
+  let defaults := defaultSettings cfg.workspaceRoot cfg.stopOnError cfg.maxRpm
+  let filePath ← resolveSettingsPath cfg
+  try
+    if !(← filePath.pathExists) then
+      return defaults
+    let content ← IO.FS.readFile filePath
+    match Json.parse content with
+    | .ok j => decodeSettings j cfg.workspaceRoot checkDirExists cfg.stopOnError cfg.maxRpm
+    | .error _ => return defaults
+  catch _ =>
+    return defaults
+
+def saveSettingsFile (cfg : ServerConfig) (settings : PersistedSettings) : IO Unit := do
+  let filePath ← resolveSettingsPath cfg
+  try
+    if let some parent := filePath.parent then
+      IO.FS.createDirAll parent
+    IO.FS.writeFile filePath (encodeSettings settings |>.pretty)
+  catch _ =>
+    pure ()
+
+def patchAndSaveSettings (cfg : ServerConfig) (current : PersistedSettings)
+    (patch : PersistedSettingsPatch) : IO PersistedSettings := do
+  let next ← applySettingsPatch current patch checkDirExists
+  saveSettingsFile cfg next
+  return next
+
+end Server

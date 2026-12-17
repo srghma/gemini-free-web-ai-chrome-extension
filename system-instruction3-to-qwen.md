@@ -2,62 +2,30 @@ You are in /home/srghma/projects/gemini-free-web-ai
 
  gemini-free-web-ai  lez . --only-files --recurse --color=never --icons=never --json --git-ignore --include-glob '*.lean' --include-glob '*.ts' -I 'golden' | lez-compact
 ./: Main.lean
-  backend/: AiResponseParser.lean, AiResponseParserSpec.lean, ApiTypes.lean, Codec.lean, Common.lean, JsonCodec.lean, JsonCodecExtra.lean, LenientJsonParser.lean, NonEmptyExtra.lean, RawExecute.lean, Server.lean, ServerSpec.lean, TsJsonCodecExtra.lean
+  backend/: AiResponseParser.lean, AiResponseParserSpec.lean, ApiTypes.lean, Codec.lean, Common.lean, GenerateGoogleAiFunctions.lean, JsonCodec.lean, JsonCodecExtra.lean, LenientJsonParser.lean, NonEmptyExtra.lean, RawExecute.lean, Server.lean, ServerSpec.lean, TsJsonCodecExtra.lean
     AiResponseParser/: AilibCommand.lean, CommandParser.lean, JsonToolProviders.lean, LangDetect.lean, Lexer.lean, MdExtractor.lean, MultilineCodeBlocks.lean, ParseItExtra.lean, StringUtils.lean, ToolCallMapper.lean, Types.lean, ValidFilePath.lean, ValidMinutesDuration.lean
-      AilibCommand/: JsonCodec.lean
+      {AilibCommand,ValidFilePath,ValidMinutesDuration}/: JsonCodec.lean
       KnownCodeLanguages/: FromFence.lean, JsonCodec.lean, LexSpec.lean, ToFence.lean, Types.lean
       Lexer/: Attrs.lean, Directives.lean, Fences.lean, ToolCalls.lean, Types.lean, XmlBlocks.lean
       MdExtractor/: Extract.lean, MatchDirectives.lean, PathHeuristics.lean
       StringUtils/: Case.lean, CharIs.lean, Search.lean, TrimSplit.lean
       Types/: FromString.lean, JsonCodec.lean, ToFromStringCommon.lean, ToString.lean, ToStringDoc.lean
-      ValidFilePath/: JsonCodec.lean
-      ValidMinutesDuration/: JsonCodec.lean
     AiResponseParserSpec/: Main.lean
-      Golden/: Spec.lean, Utils.lean
-      MdLangMd/: Spec.lean, Utils.lean
+      {Golden,MdLangMd}/: Spec.lean, Utils.lean
     ApiTypes/
       Common/
-        PreferenceVote/: Types.lean
-        Turn/: Types.lean
+        {PreferenceVote,Turn}/: Types.lean
       Extension/
-        Envelope/: In.lean
-        ExportChatJson/: In.lean
-        SelectVariant/: Out.lean
-        StatusRunning/: Out.lean
-        SubmitPrompt/: Out.lean
-        TabChatUpdate/: In.lean
-        TabConnected/: In.lean
-        TabDisconnected/: In.lean
-        TriggerExport/: Out.lean
+        {Envelope,ExportChatJson,TabChatUpdate,TabConnected,TabDisconnected}/: In.lean
+        {SelectVariant,StatusRunning,SubmitPrompt,TriggerExport}/: Out.lean
       Frontend/
-        ApplyExtract/: In.lean, Out.lean
-        CancelTask/: In.lean, Out.lean
-        ClearPromptQueue/: In.lean, Out.lean
-        EditTurn/: In.lean, Out.lean
-        EnqueuePrompt/: In.lean, Out.lean
-        ExecuteBlock/: In.lean, Out.lean
-        ExportTab/: In.lean, Out.lean
-        GetState/: In.lean, Out.lean
-        ListDirs/: In.lean, Out.lean
-        MoveQueuedPrompt/: In.lean, Out.lean
-        PlanExtract/: In.lean, Out.lean
-        RemoveQueuedPrompt/: In.lean, Out.lean
-        RunTurnCommands/: In.lean, Out.lean
-        SelectVariant/: In.lean, Out.lean
-        SendQueuedPromptNow/: In.lean, Out.lean
-        SetAutoExecute/: In.lean, Out.lean
-        SetCwd/: In.lean, Out.lean
-        SetServerConfig/: In.lean, Out.lean
-        SubmitPrompt/: In.lean, Out.lean
-        UpdateQueuedPrompt/: In.lean, Out.lean
-        WriteBlock/: In.lean, Out.lean
+        {ApplyExtract,CancelTask,ClearPromptQueue,EditTurn,EnqueuePrompt,ExecuteBlock,ExportTab,GetState,ListDirs,MoveQueuedPrompt,PlanExtract,RemoveQueuedPrompt,RunTurnCommands,SelectVariant,SendQueuedPromptNow,SetAutoExecute,SetCwd,SetServerConfig,SubmitPrompt,UpdateQueuedPrompt,WriteBlock}/: In.lean, Out.lean
     Common/: CommandExec.lean, Exec.lean, Formatter.lean
-    GenerateTs/: Main.lean
+    {GenerateTs,RawExecute}/: Main.lean
     JsonCodec/: Basic.lean, Common.lean, Compat.lean, Constructors.lean, Error.lean, Migration.lean, Sum.lean
     JsonCodecExtra/: PathCodec.lean
     LenientJsonParser/: Core.lean, Spans.lean, Tests.lean
     NonEmptyExtra/: JsonCodec.lean
-    RawExecute/: Main.lean
     Server/: Config.lean, Http.lean, Main.lean, PidLock.lean, Queue.lean, Runner.lean, State.lean, Task.lean, Worker.lean
     ServerSpec/: Spec.lean
       Runner/: Spec.lean, Utils.lean
@@ -72,27 +40,30 @@ You are in /home/srghma/projects/gemini-free-web-ai
     src/: config.ts, content.ts, injected.ts, types.ts, vite-env.d.ts
       providers/: registry.ts, types.ts
         aistudio/: angular.ts, index.ts, jsonExporter.ts, networkParser.ts, promptBox.ts, variantDetector.ts
-        chatgpt/: index.ts, networkParser.ts, promptBox.ts
-        deepseek/: index.ts, networkParser.ts, promptBox.ts
+        {chatgpt,deepseek,qwen}/: index.ts, networkParser.ts, promptBox.ts
         kimi/
-        qwen/: index.ts, networkParser.ts, promptBox.ts
         shared/: composer.ts, markdown.ts, openaiSseTools.ts, sse.ts
       ui/: autoScroll.ts, statusBadge.ts
       utils/: dom.ts
       ws/: client.ts
     tests/: chatgptParser.test.ts, deepseekParser.test.ts, networkParser.test.ts, qwenParser.test.ts, variantDetector.test.ts
   frontend/: vite.config.ts
-    server/
+    {server,static}/
     src/: app.d.ts, cli.ts
       lib/: index.ts
-        assets/
-        components/
+        {assets,components}/
         server/: env.ts, formatter.ts, fsOps.ts, httpStatic.ts, logger.ts, oomGuard.ts, orchestrator.ts, orchestratorDispatch.ts, orchestratorQueue.ts, orchestratorQueueState.ts, orchestratorTransport.ts, orchestratorVotes.ts, promptQueue.ts, runner.ts, settings.ts, state.ts, types.ts, wsHandlers.ts
         ui/: bridge.svelte.ts, markdown.ts, uiConfig.svelte.ts
       routes/
-    static/
     tests/: fsOps.test.ts, logger.test.ts, promptQueue.test.ts, runner.test.ts, settings.test.ts, state.test.ts
   shared/: commandParser.ts, langDetect.ts, mdExtractor.ts, responseBlocks.ts, toolCallMapper.ts, toolCalls.ts, toolCallSchemas.ts, types.ts, xmlProtocol.ts
+    common/
+      {preference_vote,turn}/: types.ts
+    extension/
+      {envelope,export_chat_json,tab_chat_update,tab_connected,tab_disconnected}/: in.ts
+      {select_variant,status_running,submit_prompt,trigger_export}/: out.ts
+    frontend/
+      {apply_extract,cancel_task,clear_prompt_queue,edit_turn,enqueue_prompt,execute_block,export_tab,get_state,list_dirs,move_queued_prompt,plan_extract,remove_queued_prompt,run_turn_commands,select_variant,send_queued_prompt_now,set_auto_execute,set_cwd,set_server_config,submit_prompt,update_queued_prompt,write_block}/: in.ts, out.ts
     toolCalls/: instructions.ts, jsonProviders.ts, jsonScan.ts, markup.ts, types.ts
 
 use this protocol to interact with project

@@ -1,15 +1,49 @@
+import type { ApplyExtractIn } from "../../../../shared/frontend/apply_extract/in";
+import type {
+  ApplyExtractOut,
+  ExtractApplyResultItem,
+} from "../../../../shared/frontend/apply_extract/out";
+import type { CancelTaskIn } from "../../../../shared/frontend/cancel_task/in";
+import type { CancelTaskOut } from "../../../../shared/frontend/cancel_task/out";
+import type { ClearPromptQueueIn } from "../../../../shared/frontend/clear_prompt_queue/in";
+import type { EditTurnIn } from "../../../../shared/frontend/edit_turn/in";
+import type { EnqueuePromptIn } from "../../../../shared/frontend/enqueue_prompt/in";
+import type { ExecuteBlockIn } from "../../../../shared/frontend/execute_block/in";
+import type { ExportTabIn } from "../../../../shared/frontend/export_tab/in";
 import type {
   ActiveTaskDto,
   CodeBlockResultDto,
+  GetStateOut,
   LogEntryDto,
-  LogRotationConfig,
-  PlannedWriteItem,
-  PromptQueueConfig,
   ServerConfigDto,
   TabSessionDto,
-  UiStateSnapshot,
-} from "../../../../shared/types";
-import { parseMarkdownFiles } from "../../../../shared/mdExtractor";
+} from "../../../../shared/frontend/get_state/out";
+import type { ListDirsIn } from "../../../../shared/frontend/list_dirs/in";
+import type { ListDirsOut } from "../../../../shared/frontend/list_dirs/out";
+import type {
+  MoveDirection,
+  MoveQueuedPromptIn,
+} from "../../../../shared/frontend/move_queued_prompt/in";
+import type { PlanExtractIn } from "../../../../shared/frontend/plan_extract/in";
+import type {
+  PlanExtractOut,
+  PlannedWriteItem,
+} from "../../../../shared/frontend/plan_extract/out";
+import type { RemoveQueuedPromptIn } from "../../../../shared/frontend/remove_queued_prompt/in";
+import type {
+  RunTurnCommandsIn,
+  SelectedBlockInput,
+} from "../../../../shared/frontend/run_turn_commands/in";
+import type { SelectVariantIn } from "../../../../shared/frontend/select_variant/in";
+import type { SendQueuedPromptNowIn } from "../../../../shared/frontend/send_queued_prompt_now/in";
+import type { SetAutoExecuteIn } from "../../../../shared/frontend/set_auto_execute/in";
+import type { SetCwdIn } from "../../../../shared/frontend/set_cwd/in";
+import type { SetCwdOut } from "../../../../shared/frontend/set_cwd/out";
+import type { SetServerConfigIn } from "../../../../shared/frontend/set_server_config/in";
+import type { SubmitPromptIn } from "../../../../shared/frontend/submit_prompt/in";
+import type { UpdateQueuedPromptIn } from "../../../../shared/frontend/update_queued_prompt/in";
+import type { WriteBlockIn } from "../../../../shared/frontend/write_block/in";
+import { parseMarkdownFiles } from "../shared/mdExtractor";
 
 const SELECTED_TAB_STORAGE_KEY = "gemini_bridge_selected_tab_v1";
 
@@ -43,7 +77,7 @@ export interface ExtractModalState {
   applying: boolean;
   planned: PlannedWriteItem[];
   selected: Record<string, boolean>;
-  results: Array<{ relativePath: string; ok: boolean; output: string }> | null;
+  results: ExtractApplyResultItem[] | null;
 }
 
 class BridgeUiStore {
@@ -54,6 +88,8 @@ class BridgeUiStore {
   currentTask = $state<ActiveTaskDto | null>(null);
   homeDir = $state("");
   serverConfig = $state<ServerConfigDto>({
+    stopOnError: true,
+    maxRpm: 15,
     promptQueue: {
       autoSend: true,
       onlyIfNoCommands: true,
@@ -87,9 +123,10 @@ class BridgeUiStore {
     results: null,
   });
 
-  private socket: WebSocket | null = null;
+  private stateVersion = 0;
+  private polling = false;
+  private pollAbort: AbortController | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private reqCounter = 0;
 
   get selectedTab(): TabSessionDto | null {
     if (this.tabs.length === 0) return null;
@@ -97,135 +134,98 @@ class BridgeUiStore {
   }
 
   connect(): void {
-    if (typeof window === "undefined" || this.socket) return;
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${proto}//${window.location.host}/ui`;
-
-    const ws = new WebSocket(wsUrl);
-    this.socket = ws;
-
-    ws.onopen = () => {
-      this.connected = true;
-      this.send("ui_get_state", {});
-    };
-
-    ws.onmessage = (ev: MessageEvent<string>) => {
-      try {
-        const data = JSON.parse(ev.data) as Record<string, unknown>;
-        this.handleMessage(data);
-      } catch {
-        // Ignore malformed frames
-      }
-    };
-
-    ws.onclose = () => {
-      this.connected = false;
-      this.socket = null;
-      if (!this.reconnectTimer) {
-        this.reconnectTimer = setTimeout(() => {
-          this.reconnectTimer = null;
-          this.connect();
-        }, 1500);
-      }
-    };
-
-    ws.onerror = () => {
-      ws.close();
-    };
+    if (typeof window === "undefined" || this.polling) return;
+    this.polling = true;
+    this.stateVersion = 0;
+    void this.pollLoop();
   }
 
   disconnect(): void {
+    this.polling = false;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    this.socket?.close();
-    this.socket = null;
+    this.pollAbort?.abort();
+    this.pollAbort = null;
+    this.connected = false;
   }
 
-  private handleMessage(data: Record<string, unknown>): void {
-    const event = data.event;
-
-    if (event === "ui_state") {
-      const snap = data as unknown as UiStateSnapshot;
-      this.tasksCompleted = snap.tasksCompleted;
-      this.tasksFailed = snap.tasksFailed;
-      this.queueDepth = snap.queueDepth;
-      this.currentTask = snap.currentTask;
-      this.homeDir = snap.homeDir ?? "";
-      if (snap.serverConfig) {
-        this.serverConfig = snap.serverConfig;
+  private async pollLoop(): Promise<void> {
+    while (this.polling) {
+      const ac = new AbortController();
+      this.pollAbort = ac;
+      try {
+        const res = await fetch(`/api/state?since=${this.stateVersion}`, {
+          signal: ac.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const snap = (await res.json()) as GetStateOut;
+        this.connected = true;
+        this.applyState(snap);
+      } catch {
+        if (ac.signal.aborted && !this.polling) break;
+        this.connected = false;
+        await new Promise<void>((resolve) => {
+          this.reconnectTimer = setTimeout(() => {
+            this.reconnectTimer = null;
+            resolve();
+          }, 1500);
+        });
+      } finally {
+        if (this.pollAbort === ac) {
+          this.pollAbort = null;
+        }
       }
-
-      this.tabs = snap.tabs;
-      this.logs = snap.logs;
-      if (this.preferredTabId && snap.tabs.some((t) => t.tabId === this.preferredTabId)) {
-        this.selectedTabId = this.preferredTabId;
-      } else if (!this.selectedTabId || !snap.tabs.some((t) => t.tabId === this.selectedTabId)) {
-        this.selectedTabId = snap.tabs[0]?.tabId ?? "";
-      }
-      return;
-    }
-
-    if (event === "ui_dirs_result") {
-      this.dirSuggestions = Array.isArray(data.dirs) ? (data.dirs as string[]) : [];
-      return;
-    }
-
-    if (event === "ui_cwd_result") {
-      this.cwdError = data.ok
-        ? ""
-        : typeof data.error === "string" && data.error
-          ? data.error
-          : "Failed changing directory";
-      return;
-    }
-
-    if (event === "ui_code_block_result") {
-      const res = data as unknown as CodeBlockResultDto;
-      const nextRunning = { ...this.runningBlocks };
-      delete nextRunning[res.blockId];
-      this.runningBlocks = nextRunning;
-      this.codeResults = { ...this.codeResults, [res.blockId]: res };
-      return;
-    }
-
-    if (event === "ui_extract_plan") {
-      const planned = Array.isArray(data.planned) ? (data.planned as PlannedWriteItem[]) : [];
-      const selected: Record<string, boolean> = {};
-      for (const item of planned) {
-        selected[item.relativePath] = item.action === "CREATE" || item.action === "UPDATE";
-      }
-      this.extractModal = {
-        ...this.extractModal,
-        cwd: typeof data.cwd === "string" ? data.cwd : "",
-        loading: false,
-        planned,
-        selected,
-      };
-      return;
-    }
-
-    if (event === "ui_extract_applied") {
-      const results = Array.isArray(data.results)
-        ? (data.results as Array<{
-            relativePath: string;
-            ok: boolean;
-            output: string;
-          }>)
-        : [];
-      this.extractModal = {
-        ...this.extractModal,
-        applying: false,
-        results,
-      };
     }
   }
 
-  private send(event: string, payload: Record<string, unknown>): void {
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
-    this.reqCounter += 1;
-    this.socket.send(JSON.stringify({ event, reqId: `r_${this.reqCounter}`, ...payload }));
+  private applyState(snap: GetStateOut): void {
+    this.stateVersion = snap.version;
+    this.tasksCompleted = snap.tasksCompleted;
+    this.tasksFailed = snap.tasksFailed;
+    this.queueDepth = snap.queueDepth;
+    this.currentTask = snap.currentTask;
+    this.homeDir = snap.homeDir ?? "";
+    this.serverConfig = snap.serverConfig;
+
+    this.tabs = snap.tabs;
+    this.logs = snap.logs;
+
+    const nextResults: Record<string, CodeBlockResultDto> = {};
+    for (const r of snap.codeResults) {
+      nextResults[r.blockId] = r;
+    }
+    this.codeResults = nextResults;
+
+    const nextRunning: Record<string, boolean> = {};
+    for (const blockId of snap.runningBlockIds) {
+      nextRunning[blockId] = true;
+    }
+    this.runningBlocks = nextRunning;
+
+    if (this.preferredTabId && snap.tabs.some((t) => t.tabId === this.preferredTabId)) {
+      this.selectedTabId = this.preferredTabId;
+    } else if (!this.selectedTabId || !snap.tabs.some((t) => t.tabId === this.selectedTabId)) {
+      this.selectedTabId = snap.tabs[0]?.tabId ?? "";
+    }
+  }
+
+  private async postJson<TIn, TOut = unknown>(path: string, body: TIn): Promise<TOut | null> {
+    try {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as TOut;
+    } catch {
+      return null;
+    }
   }
 
   selectTab(tabId: string): void {
@@ -236,18 +236,27 @@ class BridgeUiStore {
     this.dirSuggestions = [];
   }
 
-  listDirs(tabId: string, partial: string): void {
-    this.send("ui_list_dirs", { tabId, partial });
+  async listDirs(tabId: string, partial: string): Promise<void> {
+    const out = await this.postJson<ListDirsIn, ListDirsOut>("/api/fs/list-dirs", {
+      tabId,
+      partial,
+    });
+    if (out && out.tabId === tabId) {
+      this.dirSuggestions = out.dirs;
+    }
   }
 
-  setCwd(tabId: string, cwd: string): void {
+  async setCwd(tabId: string, cwd: string): Promise<void> {
     this.cwdError = "";
     this.dirSuggestions = [];
-    this.send("ui_set_cwd", { tabId, cwd });
+    const out = await this.postJson<SetCwdIn, SetCwdOut>("/api/tabs/set-cwd", { tabId, cwd });
+    if (out && !out.ok) {
+      this.cwdError = out.error || "Failed changing directory";
+    }
   }
 
   setAutoExecute(tabId: string, autoExecute: boolean): void {
-    this.send("ui_set_auto_execute", { tabId, autoExecute });
+    void this.postJson<SetAutoExecuteIn>("/api/tabs/set-auto-execute", { tabId, autoExecute });
   }
 
   executeBlock(
@@ -258,31 +267,41 @@ class BridgeUiStore {
     autoSubmit = false,
   ): void {
     this.runningBlocks = { ...this.runningBlocks, [blockId]: true };
-    this.send("ui_execute_block", { tabId, blockId, lang, code, autoSubmit });
+    void this.postJson<ExecuteBlockIn>("/api/tabs/execute-block", {
+      tabId,
+      blockId,
+      lang,
+      code,
+      autoSubmit,
+    });
   }
 
   writeBlock(tabId: string, blockId: string, path: string, code: string): void {
     this.runningBlocks = { ...this.runningBlocks, [blockId]: true };
-    this.send("ui_write_block", { tabId, blockId, path, code });
+    void this.postJson<WriteBlockIn>("/api/tabs/write-block", { tabId, blockId, path, code });
+  }
+
+  cancelTask(taskId?: number, blockId?: string): void {
+    const body: CancelTaskIn = {
+      ...(taskId !== undefined ? { taskId } : {}),
+      ...(blockId !== undefined ? { blockId } : {}),
+    };
+    void this.postJson<CancelTaskIn, CancelTaskOut>("/api/tasks/cancel", body);
   }
 
   editTurn(tabId: string, turnId: string, chatContent: string): void {
-    this.send("ui_edit_turn", { tabId, turnId, chatContent });
+    void this.postJson<EditTurnIn>("/api/tabs/edit-turn", { tabId, turnId, chatContent });
   }
 
-  runTurnCommands(
-    tabId: string,
-    turnId: string,
-    selectedBlocks?: Array<{ blockId: string; lang: string; code: string }>,
-  ): void {
-    this.send("ui_run_turn_commands", {
+  runTurnCommands(tabId: string, turnId: string, selectedBlocks?: SelectedBlockInput[]): void {
+    void this.postJson<RunTurnCommandsIn>("/api/tabs/run-turn-commands", {
       tabId,
       turnId,
       ...(selectedBlocks && selectedBlocks.length > 0 ? { selectedBlocks } : {}),
     });
   }
 
-  openExtractModal(tabId: string, rawMarkdown: string): void {
+  async openExtractModal(tabId: string, rawMarkdown: string): Promise<void> {
     const blocks = parseMarkdownFiles(rawMarkdown);
     this.extractModal = {
       open: true,
@@ -295,13 +314,27 @@ class BridgeUiStore {
       results: null,
     };
     if (blocks.length > 0) {
-      this.send("ui_plan_extract", {
+      const out = await this.postJson<PlanExtractIn, PlanExtractOut>("/api/fs/plan-extract", {
         tabId,
         items: blocks.map((b) => ({
           relativePath: b.relativePath,
           content: b.content,
         })),
       });
+      if (out) {
+        const selected: Record<string, boolean> = {};
+        for (const item of out.items) {
+          selected[item.relativePath] = item.action === "CREATE" || item.action === "UPDATE";
+        }
+        this.extractModal = {
+          ...this.extractModal,
+          loading: false,
+          planned: out.items,
+          selected,
+        };
+      } else {
+        this.extractModal = { ...this.extractModal, loading: false };
+      }
     }
   }
 
@@ -323,7 +356,7 @@ class BridgeUiStore {
     this.extractModal = { ...this.extractModal, selected: next };
   }
 
-  applySelectedExtract(): void {
+  async applySelectedExtract(): Promise<void> {
     const chosen = this.extractModal.planned
       .filter((item) => this.extractModal.selected[item.relativePath])
       .map((item) => ({
@@ -333,10 +366,15 @@ class BridgeUiStore {
     if (chosen.length === 0) return;
 
     this.extractModal = { ...this.extractModal, applying: true };
-    this.send("ui_apply_extract", {
+    const out = await this.postJson<ApplyExtractIn, ApplyExtractOut>("/api/fs/apply-extract", {
       tabId: this.extractModal.tabId,
       items: chosen,
     });
+    this.extractModal = {
+      ...this.extractModal,
+      applying: false,
+      results: out?.results ?? [],
+    };
   }
 
   closeExtractModal(): void {
@@ -344,7 +382,7 @@ class BridgeUiStore {
   }
 
   selectVariant(tabId: string, variantIndex: number): void {
-    this.send("ui_select_variant", { tabId, variantIndex });
+    void this.postJson<SelectVariantIn>("/api/tabs/select-variant", { tabId, variantIndex });
   }
 
   sendExecutionResults(tabId: string, results: CodeBlockResultDto[]): void {
@@ -357,7 +395,7 @@ class BridgeUiStore {
   }
 
   submitPrompt(tabId: string, text: string): void {
-    this.send("ui_submit_prompt", { tabId, text });
+    void this.postJson<SubmitPromptIn>("/api/tabs/submit-prompt", { tabId, text });
   }
 
   hasActiveTask(tabId: string): boolean {
@@ -368,38 +406,38 @@ class BridgeUiStore {
   }
 
   enqueuePrompt(tabId: string, text: string): void {
-    this.send("ui_enqueue_prompt", { tabId, text });
+    void this.postJson<EnqueuePromptIn>("/api/prompt-queue/enqueue", { tabId, text });
   }
 
   removeQueuedPrompt(tabId: string, id: string): void {
-    this.send("ui_remove_queued_prompt", { tabId, id });
+    void this.postJson<RemoveQueuedPromptIn>("/api/prompt-queue/remove", { tabId, id });
   }
 
   updateQueuedPrompt(tabId: string, id: string, text: string): void {
-    this.send("ui_update_queued_prompt", { tabId, id, text });
+    void this.postJson<UpdateQueuedPromptIn>("/api/prompt-queue/update", { tabId, id, text });
   }
 
   clearPromptQueue(tabId: string): void {
-    this.send("ui_clear_prompt_queue", { tabId });
+    void this.postJson<ClearPromptQueueIn>("/api/prompt-queue/clear", { tabId });
   }
 
-  moveQueuedPrompt(tabId: string, id: string, direction: "up" | "down"): void {
-    this.send("ui_move_queued_prompt", { tabId, id, direction });
+  moveQueuedPrompt(tabId: string, id: string, direction: MoveDirection): void {
+    void this.postJson<MoveQueuedPromptIn>("/api/prompt-queue/move", { tabId, id, direction });
   }
 
   sendQueuedPromptNow(tabId: string, id?: string): void {
-    this.send("ui_send_queued_prompt_now", id ? { tabId, id } : { tabId });
+    void this.postJson<SendQueuedPromptNowIn>("/api/prompt-queue/send-now", {
+      tabId,
+      id: id ?? "",
+    });
   }
 
-  setServerConfig(patch: {
-    promptQueue?: Partial<PromptQueueConfig>;
-    logRotation?: Partial<LogRotationConfig>;
-  }): void {
-    this.send("ui_set_server_config", patch);
+  setServerConfig(patch: SetServerConfigIn): void {
+    void this.postJson<SetServerConfigIn>("/api/config", patch);
   }
 
   exportTab(tabId: string): void {
-    this.send("ui_export_tab", { tabId });
+    void this.postJson<ExportTabIn>("/api/tabs/export", { tabId });
   }
 }
 

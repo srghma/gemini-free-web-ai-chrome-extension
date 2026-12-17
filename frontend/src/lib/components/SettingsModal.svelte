@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { RotateCcw, Settings, X } from '@lucide/svelte';
+	import type { SetServerConfigIn } from '../../../../shared/frontend/set_server_config/in';
 	import type {
-		LogRotationConfig,
-		PromptQueueConfig,
 		ServerConfigDto,
 		TabSessionDto
-	} from '../../../../shared/types';
+	} from '../shared/types';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 
 	interface Props {
@@ -14,10 +13,7 @@
 		serverConfig: ServerConfigDto;
 		onClose: () => void;
 		onToggleAutoExec: (tabId: string, enabled: boolean) => void;
-		onUpdateServerConfig: (patch: {
-			promptQueue?: Partial<PromptQueueConfig>;
-			logRotation?: Partial<LogRotationConfig>;
-		}) => void;
+		onUpdateServerConfig: (patch: SetServerConfigIn) => void;
 	}
 
 	let {
@@ -146,6 +142,42 @@
 							/>
 						</label>
 					{/if}
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<div>
+							<div class="text-zinc-200">Stop batch on error</div>
+							<div class="text-[10px] text-zinc-500">Cancel remaining commands in a turn if one fails</div>
+						</div>
+						<input
+							type="checkbox"
+							checked={serverConfig.stopOnError}
+							onchange={(e) =>
+								onUpdateServerConfig({
+									stopOnError: (e.currentTarget as HTMLInputElement).checked
+								})}
+							class="h-4 w-4 accent-indigo-500"
+						/>
+					</label>
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<div>
+							<div class="text-zinc-200">Max AI requests / min</div>
+							<div class="text-[10px] text-zinc-500">Per-tab sliding-window rate limit (default 15)</div>
+						</div>
+						<input
+							type="number"
+							min={1}
+							max={120}
+							value={serverConfig.maxRpm}
+							onchange={(e) => {
+								const val = Number((e.currentTarget as HTMLInputElement).value);
+								if (Number.isFinite(val) && val >= 1) {
+									onUpdateServerConfig({ maxRpm: Math.floor(val) });
+								}
+							}}
+							class="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100 focus:border-indigo-500 focus:outline-none"
+						/>
+					</label>
 				</section>
 
 				<section class="space-y-2">

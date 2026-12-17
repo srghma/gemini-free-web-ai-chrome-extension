@@ -1,53 +1,272 @@
+import Std.Async
+import Common.Formatter
+import ApiTypes.Frontend.GetState.Out
 import Server.State
 import Server.Queue
 import Server.Runner
+import Server.Logger
+import Server.PromptQueue
+import Server.TabDispatch
 
 namespace Server
 
-/-- A failed mutating task: cancel remaining tasks in the same batch if stopOnError. -/
-private def onFailure (rt : RuntimeState) (_taskId batchId : Nat) : IO Unit := do
-  if rt.stopOnError then
-    rt.queue.atomically do
-      set (cancelBatchPending (← get) batchId)
+open Std.Async
+open ApiTypes.Frontend.GetState
 
-/-- Called when a launched task finishes: record result, free slot, wake scheduler. -/
-private def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) : IO Unit := do
-  rt.cancels.atomically do
-    set ((← get).filter (fun (tid, _) => tid != task.id))
-  if let .cd _ := task.kind then
-    if r.exitCode == 0 && !r.stdout.isEmpty then
-      rt.cwd.atomically (set r.stdout)
-  rt.queue.atomically do
-    set (complete (← get) r)
-  rt.results.atomically do
-    set ((r.taskId, r) :: (← get))
-  if r.exitCode != 0 && !r.cancelled then
-    onFailure rt r.taskId task.batchId
+private def appendTailLines (tail : Array String) (prefixTag chunk : String) : Array String := Id.run do
+  let mut acc := tail
+  for rawLine in chunk.splitOn "\n" do
+    let line := rawLine.trimAsciiEnd.copy
+    if !line.trimAscii.isEmpty then
+      acc := acc.push (prefixTag ++ line)
+      if acc.size > 15 then
+        acc := acc.extract (acc.size - 15) acc.size
+  return acc
+
+private def updateBatchTracker (rt : RuntimeState) (batchId : Nat)
+    (f : BatchTracker → BatchTracker) : IO (Option BatchTracker) :=
+  rt.batchTrackers.atomically do
+    let list ← get
+    let mut found : Option BatchTracker := none
+    let mut next : List (Nat × BatchTracker) := []
+    for (bid, tr) in list do
+      if bid == batchId then
+        let tr' := f tr
+        found := some tr'
+        next := next ++ [(bid, tr')]
+      else
+        next := next ++ [(bid, tr)]
+    set next
+    return found
+
+private def removeBatchTracker (rt : RuntimeState) (batchId : Nat) : IO Unit :=
+  rt.batchTrackers.atomically (modify (·.filter (·.1 != batchId)))
+
+private def sendAutoReplyWithRateLimit (rt : RuntimeState) (tabId composite : String) : IO Bool := do
+  while true do
+    if ← rt.shutdown.get then return false
+    match ← tryConsumeRateLimit rt tabId with
+    | .ok () =>
+      return ← rt.sendSubmitPrompt tabId composite
+    | .error waitMs =>
+      let maxRpm ← rt.maxRpm.get
+      rt.addLog s!"[{tabId}] Rate limited ({maxRpm} RPM); waiting {waitMs}ms before submitting output" .warn
+      Async.block (Std.Async.sleep (.ofNat (waitMs + 50)))
+  return false
+
+private def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
+  removeBatchTracker rt tr.batchId
+  rt.removeRunningBlock tr.blockId?
+  let composite := Common.groupReplies tr.replies.toList
+  if tr.cancelled then
+    -- Preserve captured output in codeResults (with cancelled = true) and never submit to AI.
+    if let some bid := tr.blockId? then
+      let multi := tr.total > 1
+      let combinedOut := if multi then String.intercalate "\n\n" tr.batchOutputs.toList else tr.lastOutput
+      rt.upsertCodeResult {
+        tabId := tr.tabId
+        blockId := bid
+        action := tr.action
+        ok := false
+        exitCode := tr.lastExitCode.toNat
+        timedOut := tr.lastTimedOut
+        cancelled := true
+        output := combinedOut
+        lang := if multi then "tool_calls" else tr.lastLang
+        path := tr.lastPath
+        formattedReply := if composite.isEmpty then none else some composite
+      }
+    rt.addLog s!"Cancelled batch for [{tr.tabId}] (suppressed AI reply)" .warn
+    rt.bumpVersion
+    return
+
+  if !tr.autoSubmit then
+    if let some bid := tr.blockId? then
+      let multi := tr.total > 1
+      let combinedOut := if multi then String.intercalate "\n\n" tr.batchOutputs.toList else tr.lastOutput
+      rt.upsertCodeResult {
+        tabId := tr.tabId
+        blockId := bid
+        action := tr.action
+        ok := if multi then tr.allOk else (!tr.lastTimedOut && tr.lastExitCode == 0)
+        exitCode := if multi then (if tr.allOk then 0 else (if tr.lastFailCode != 0 then tr.lastFailCode.toNat else 1)) else tr.lastExitCode.toNat
+        timedOut := if multi then tr.anyTimedOut else tr.lastTimedOut
+        cancelled := false
+        output := combinedOut
+        lang := if multi then "tool_calls" else tr.lastLang
+        path := tr.lastPath
+        formattedReply := if composite.isEmpty then none else some composite
+      }
+  else
+    let mut replySubmitted := false
+    if !composite.isEmpty then
+      if ← sendAutoReplyWithRateLimit rt tr.tabId composite then
+        replySubmitted := true
+        rt.addLog s!"Dispatched grouped replies ({tr.total} cmds) to prompt box [{tr.tabId}]" .success
+      else
+        rt.addLog s!"Failed to dispatch replies to [{tr.tabId}] (extension offline)" .warn
+    else
+      rt.addLog s!"Batch completed with no reply output for [{tr.tabId}]" .info
+    if !replySubmitted then
+      if !(← hasActiveOrQueuedCommandBatch rt tr.tabId) then
+        schedulePromptQueueDrain rt tr.tabId
+  rt.bumpVersion
+
+private def formatTaskOutputReply (task : Task) (r : TaskResult) (rawCombined : String) : IO String := do
+  let truncatedForPrompt ← saveAndTruncateOutput task.langLabel rawCombined task.tabId
+  return Common.formatExecutionReply task.langLabel r.exitCode r.timedOut truncatedForPrompt
+
+private def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Option String)
+    (elapsedMs : Nat) : IO Unit := do
+  rt.cancels.atomically (modify (·.filter (fun (tid, _) => tid != task.id)))
+  let wasMarkedCancelled ← rt.cancelledTaskIds.atomically do
+    let list ← get
+    set (list.filter (· != task.id))
+    return list.contains task.id
+  let isCancelled := r.cancelled || wasMarkedCancelled
+  let r' : TaskResult := { r with cancelled := isCancelled }
+
+  if let some nextCwd := newCwd? then
+    if r'.exitCode == 0 && !isCancelled then
+      discard <| rt.modifyTab task.tabId fun cur => { cur with cwd := nextCwd }
+      let curSettings ← rt.settings.atomically get
+      let nextSettings ← patchAndSaveSettings rt.config curSettings { cwd := some nextCwd }
+      rt.settings.atomically (set nextSettings)
+
+  rt.currentTask.atomically (set (none : Option ActiveTaskDto))
+  rt.queue.atomically (modify (complete · r'))
+
+  let isOk := !isCancelled && !r'.timedOut && r'.exitCode == 0
+  if isCancelled then
+    rt.tasksFailed.modify (· + 1)
+    discard <| rt.modifyTab task.tabId fun cur =>
+      { cur with tasksFailed := cur.tasksFailed + 1, lastCommandFailed := true }
+    rt.addLog s!"CANCELLED {task.langLabel.toUpper} after {elapsedMs}ms" .warn
+  else if isOk then
+    rt.tasksCompleted.modify (· + 1)
+    discard <| rt.modifyTab task.tabId fun cur =>
+      { cur with tasksCompleted := cur.tasksCompleted + 1, lastCommandFailed := false }
+    rt.addLog s!"SUCCESS {task.langLabel.toUpper} in {elapsedMs}ms" .success
+  else if r'.timedOut then
+    rt.tasksFailed.modify (· + 1)
+    discard <| rt.modifyTab task.tabId fun cur =>
+      { cur with tasksFailed := cur.tasksFailed + 1, lastCommandFailed := true }
+    rt.addLog s!"TIMEOUT {task.langLabel.toUpper} after {elapsedMs}ms" .warn
+  else
+    rt.tasksFailed.modify (· + 1)
+    discard <| rt.modifyTab task.tabId fun cur =>
+      { cur with tasksFailed := cur.tasksFailed + 1, lastCommandFailed := true }
+    rt.addLog s!"EXIT {r'.exitCode} {task.langLabel.toUpper} in {elapsedMs}ms" .error
+
+  let combinedOut := Common.combineStdoutStderr r'.stdout r'.stderr
+  let rot ← rt.getLogRotation
+  rt.logger.logExecution
+    s!"RESULT [{task.tabId}] Exit {r'.exitCode} cancelled={isCancelled} in {elapsedMs}ms\n--- OUTPUT ---\n{combinedOut}\n--- END OUTPUT ---\n"
+    rot
+  rt.logger.logRawWs "EVENT" task.tabId s!"TASK_END: Exit {r'.exitCode} in {elapsedMs}ms" rot
+
+  let reply ← formatTaskOutputReply task r' combinedOut
+
+  let stopErr ← rt.stopOnError.get
+  let shouldAbortBatch := isCancelled || (!isOk && (stopErr || !task.autoSubmit || (task.autoSubmit && !isOk)))
+  -- If stopOnError or cancellation or multi-step batch failure, drop remaining pending tasks in this batch.
+  let droppedTasks ←
+    if isCancelled || (!isOk && stopErr) then
+      rt.queue.atomically do
+        let (q', dropped) := cancelBatchPendingWithTasks (← get) task.batchId
+        set q'
+        return dropped
+    else
+      pure #[]
+  let _ := shouldAbortBatch
+  for dt in droppedTasks do
+    rt.removeRunningBlock dt.blockId?
+
+  let tr? ← updateBatchTracker rt task.batchId fun tr =>
+    let nextCompleted := tr.completedCount + 1 + droppedTasks.size
+    let nextReplies := if reply.isEmpty then tr.replies else tr.replies.push reply
+    let nextOutputs :=
+      if tr.total > 1 then
+        tr.batchOutputs.push (s!"[{tr.completedCount + 1}/{tr.total}] {task.langLabel.toUpper} (exit {r'.exitCode})\n{combinedOut}".trimAscii.copy)
+      else tr.batchOutputs
+    { tr with
+      completedCount := nextCompleted
+      replies := nextReplies
+      batchOutputs := nextOutputs
+      allOk := tr.allOk && isOk
+      anyTimedOut := tr.anyTimedOut || r'.timedOut
+      lastFailCode := if !isOk then r'.exitCode else tr.lastFailCode
+      cancelled := tr.cancelled || isCancelled
+      lastLang := task.langLabel
+      lastPath := task.displayPath
+      lastOutput := combinedOut
+      lastExitCode := r'.exitCode
+      lastTimedOut := r'.timedOut }
+
+  if let some tr := tr? then
+    if tr.completedCount >= tr.total then
+      finishBatch rt tr
+    else
+      rt.bumpVersion
+  else
+    rt.bumpVersion
   rt.notifyWorker
 
-/-- Spawn the actual execution of one scheduled task on a dedicated OS thread. -/
-private def launch (rt : RuntimeState) (task : Task) : IO Unit := do
+/-- Run one scheduled task to completion (sequential global execution: one task at a time). -/
+private def executeScheduledTask (rt : RuntimeState) (task : Task) : IO Unit := do
   let cancel ← Std.CancellationToken.new
-  rt.cancels.atomically do
-    set ((task.id, cancel) :: (← get))
-  let cwd ← rt.cwd.atomically (return (← get))
-  let _ ← IO.asTask (prio := .dedicated) (show IO Unit from do
-    let r ← runTask task cwd cancel
-    finishTask rt task r)
-  pure ()
+  rt.cancels.atomically (modify ((task.id, cancel) :: ·))
 
-/-- Background worker: schedules and runs tasks, blocking on `rt.wake` when idle. -/
+  let tr? ← rt.batchTrackers.atomically do
+    return ((← get).find? (·.1 == task.batchId)).map (·.2)
+  let idx := (tr?.map (·.completedCount)).getD 0 + 1
+  let total := (tr?.map (·.total)).getD 1
+  let startMs ← IO.monoMsNow
+
+  rt.currentTask.atomically <| set (some ({
+    taskId := task.id
+    tabId := task.tabId
+    lang := task.langLabel
+    timeout := task.timeoutSec
+    start := startMs / 1000
+    idx := idx
+    total := total
+    tail := #[]
+  } : ActiveTaskDto))
+  rt.addLog s!"[{idx}/{total}] Executing {task.langLabel.toUpper}" .info
+  let rot ← rt.getLogRotation
+  rt.logger.logExecution s!"EXECUTE [{task.tabId}] ({idx}/{total}) {task.langLabel.toUpper}" rot
+  rt.logger.logRawWs "EVENT" task.tabId s!"TASK_START ({idx}/{total}): {task.langLabel.toUpper}" rot
+  rt.sendStatusRunning task.tabId task.langLabel task.timeoutSec
+
+  let cwd := match ← rt.getTab? task.tabId with
+    | some t => t.cwd
+    | none => rt.config.workspaceRoot
+
+  let pushChunk (prefixTag chunk : String) : IO Unit := do
+    rt.currentTask.atomically do
+      if let some ct ← get then
+        set (some { ct with tail := appendTailLines ct.tail prefixTag chunk })
+    rt.bumpVersion
+
+  let (r, newCwd?) ← runTask task cwd cancel
+    (some (pushChunk ""))
+    (some (pushChunk "[e]"))
+  let elapsedMs := (← IO.monoMsNow) - startMs
+  finishTask rt task r newCwd? elapsedMs
+
+/-- Background worker: schedules and runs tasks sequentially, blocking on `rt.wake` when idle. -/
 partial def workerLoop (rt : RuntimeState) : IO Unit := do
   while true do
     if ← rt.shutdown.get then return
-    let launched ← rt.queue.atomically do
-      let (q, launched) := schedule (← get)
+    let scheduled? ← rt.queue.atomically do
+      let (q, task?) := schedule (← get)
       set q
-      return launched
-    if launched.isEmpty then
+      return task?
+    match scheduled? with
+    | none =>
       discard <| rt.wake.recv
-    else
-      for t in launched do
-        launch rt t
+    | some task =>
+      executeScheduledTask rt task
 
 end Server
