@@ -12,14 +12,7 @@
 		Square,
 		Terminal
 	} from '@lucide/svelte';
-	import { Option_isSome } from '@core/types';
-	import {
-		DEFAULT_EMPTY_LANG_EXECUTE,
-		normalizeSupportedLanguage
-	} from '../shared/commandParser';
-	import { toolCallsToCommands } from '../shared/toolCallMapper';
-	import { parseToolCalls } from '../shared/toolCalls';
-	import type { CodeBlockResultDto } from '../shared/types';
+	import type { CodeBlockResultDto } from '../../../../shared/frontend/get_state/out';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 
 	interface Props {
@@ -27,7 +20,8 @@
 		language: string;
 		code: string;
 		detectedPath: string | null;
-		allowEmptyLangExecute?: boolean;
+		execLang?: string | null;
+		toolCommandCount?: number;
 		selected?: boolean;
 		onToggleSelect?: (blockId: string) => void;
 		running: boolean;
@@ -43,7 +37,8 @@
 		language,
 		code,
 		detectedPath,
-		allowEmptyLangExecute = false,
+		execLang = null,
+		toolCommandCount = 0,
 		selected = false,
 		onToggleSelect,
 		running,
@@ -61,24 +56,7 @@
 	let pathInput = $state('');
 	let expandedOverride = $state<boolean | null>(null);
 
-	const execLang = $derived(
-		normalizeSupportedLanguage(language) ??
-			(language === 'ts' || language === 'bun'
-				? 'bun'
-				: !language.trim() && allowEmptyLangExecute
-					? DEFAULT_EMPTY_LANG_EXECUTE
-					: null)
-	);
-
-	const toolCallCommands = $derived.by(() => {
-		const norm = language.trim().toLowerCase();
-		if (norm !== 'tool_calls' && norm !== 'tool_call' && norm !== 'toolcalls' && norm !== 'json' && norm !== '') return [];
-		const parsed = parseToolCalls(code);
-		if (!Option_isSome(parsed.toolCalls)) return [];
-		return toolCallsToCommands(parsed.toolCalls.v);
-	});
-
-	const isSelectable = $derived(Boolean(onToggleSelect) && (Boolean(execLang) || toolCallCommands.length > 0));
+	const isSelectable = $derived(Boolean(onToggleSelect) && (Boolean(execLang) || toolCommandCount > 0));
 
 	const codeLines = $derived(code.split('\n'));
 	const isFoldable = $derived(codeLines.length > uiConfig.value.maxCodeLines);
@@ -198,20 +176,20 @@
 					{/if}
 					Run {execLang}
 				</button>
-			{:else if toolCallCommands.length > 0}
+			{:else if toolCommandCount > 0}
 				<button
 					type="button"
 					disabled={running}
 					onclick={() => onExecute(blockId, 'tool_calls', code)}
 					class="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
-					title="Execute {toolCallCommands.length} tool call(s) in current pwd"
+					title="Execute {toolCommandCount} tool call(s) in current pwd"
 				>
 					{#if running}
 						<Loader2 class="h-3 w-3 animate-spin" />
 					{:else}
 						<Play class="h-3 w-3" />
 					{/if}
-					Execute{toolCallCommands.length > 1 ? ` (${toolCallCommands.length})` : ''}
+					Execute{toolCommandCount > 1 ? ` (${toolCommandCount})` : ''}
 				</button>
 			{/if}
 

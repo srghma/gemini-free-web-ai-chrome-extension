@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Terminal, X } from '@lucide/svelte';
-	import type { LogEntryDto } from '../shared/types';
+	import type { LogEntryDto } from '../../../../shared/frontend/get_state/out';
 
 	interface Props {
 		logs: LogEntryDto[];

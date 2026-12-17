@@ -9,7 +9,7 @@ open Lean
 open ApiTypes.Frontend.GetState
 open ApiTypes.Frontend.SetServerConfig
 
-structure PersistedSettings where
+structure PersistedDefaultSettings where
   autoExecute : Bool := true
   cwd : String
   stopOnError : Bool := false
@@ -18,7 +18,7 @@ structure PersistedSettings where
   logRotation : LogRotationConfig := {}
   deriving Repr, BEq, Inhabited
 
-structure PersistedSettingsPatch where
+structure PersistedDefaultSettingsPatch where
   autoExecute : Option Bool := none
   cwd : Option String := none
   stopOnError : Option Bool := none
@@ -28,7 +28,7 @@ structure PersistedSettingsPatch where
   deriving Repr, BEq, Inhabited
 
 def defaultSettings (fallbackCwd : String) (stopOnError : Bool := false) (maxRpm : Nat := 15) :
-    PersistedSettings :=
+    PersistedDefaultSettings :=
   { autoExecute := true
     cwd := fallbackCwd
     stopOnError := stopOnError
@@ -36,7 +36,7 @@ def defaultSettings (fallbackCwd : String) (stopOnError : Bool := false) (maxRpm
     promptQueue := {}
     logRotation := {} }
 
-def PersistedSettings.toServerConfigDto (s : PersistedSettings) : ServerConfigDto :=
+def PersistedDefaultSettings.toServerConfigDto (s : PersistedDefaultSettings) : ServerConfigDto :=
   { stopOnError := s.stopOnError
     maxRpm := s.maxRpm
     promptQueue := s.promptQueue
@@ -62,8 +62,8 @@ private def normalizeLogRotationPatch (patch? : Option LogRotationConfigPatch)
       maxChars := (p.maxChars.map (max 1)).getD fallback.maxChars
       maxBackups := p.maxBackups.getD fallback.maxBackups }
 
-def applySettingsPatch (current : PersistedSettings) (patch : PersistedSettingsPatch)
-    (dirExists : String → IO Bool) : IO PersistedSettings := do
+def applySettingsPatch (current : PersistedDefaultSettings) (patch : PersistedDefaultSettingsPatch)
+    (dirExists : String → IO Bool) : IO PersistedDefaultSettings := do
   let nextCwd ← match patch.cwd with
     | some c =>
       let t := c.trimAscii.copy
@@ -88,7 +88,7 @@ private def getOptString (j : Json) (k : String) : Option String :=
   (j.getObjValAs? String k).toOption
 
 def decodeSettings (j : Json) (fallbackCwd : String) (dirExists : String → IO Bool)
-    (defaultStopOnError : Bool := false) (defaultMaxRpm : Nat := 15) : IO PersistedSettings := do
+    (defaultStopOnError : Bool := false) (defaultMaxRpm : Nat := 15) : IO PersistedDefaultSettings := do
   let defaults := defaultSettings fallbackCwd defaultStopOnError defaultMaxRpm
   let pqPatch? : Option PromptQueueConfigPatch :=
     match j.getObjVal? "promptQueue" with
@@ -117,7 +117,7 @@ def decodeSettings (j : Json) (fallbackCwd : String) (dirExists : String → IO 
     logRotation := lrPatch?
   } dirExists
 
-def encodeSettings (s : PersistedSettings) : Json :=
+def encodeSettings (s : PersistedDefaultSettings) : Json :=
   Json.mkObj [
     ("autoExecute", Json.bool s.autoExecute),
     ("cwd", Json.str s.cwd),
@@ -143,20 +143,20 @@ private def checkDirExists (p : String) : IO Bool := do
   if !(← fp.pathExists) then return false
   fp.isDir
 
-def loadSettings (cfg : ServerConfig) : IO PersistedSettings := do
-  let defaults := defaultSettings cfg.workspaceRoot cfg.stopOnError cfg.maxRpm
+def loadSettings (cfg : ServerConfig) : IO PersistedDefaultSettings := do
+  let defaults := defaultSettings cfg.workspaceRoot
   let filePath ← resolveSettingsPath cfg
   try
     if !(← filePath.pathExists) then
       return defaults
     let content ← IO.FS.readFile filePath
     match Json.parse content with
-    | .ok j => decodeSettings j cfg.workspaceRoot checkDirExists cfg.stopOnError cfg.maxRpm
+    | .ok j => decodeSettings j cfg.workspaceRoot checkDirExists
     | .error _ => return defaults
   catch _ =>
     return defaults
 
-def saveSettingsFile (cfg : ServerConfig) (settings : PersistedSettings) : IO Unit := do
+def saveSettingsFile (cfg : ServerConfig) (settings : PersistedDefaultSettings) : IO Unit := do
   let filePath ← resolveSettingsPath cfg
   try
     if let some parent := filePath.parent then
@@ -165,8 +165,8 @@ def saveSettingsFile (cfg : ServerConfig) (settings : PersistedSettings) : IO Un
   catch _ =>
     pure ()
 
-def patchAndSaveSettings (cfg : ServerConfig) (current : PersistedSettings)
-    (patch : PersistedSettingsPatch) : IO PersistedSettings := do
+def patchAndSaveSettings (cfg : ServerConfig) (current : PersistedDefaultSettings)
+    (patch : PersistedDefaultSettingsPatch) : IO PersistedDefaultSettings := do
   let next ← applySettingsPatch current patch checkDirExists
   saveSettingsFile cfg next
   return next

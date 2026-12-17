@@ -10,6 +10,8 @@ import TsJsonCodecExtra
 import ApiTypes.Extension.Envelope.In
 import ApiTypes.Extension.TabChatUpdate.In
 import ApiTypes.Extension.TabConnected.In
+import ApiTypes.Frontend.Envelope.In
+import ApiTypes.Frontend.Envelope.Out
 import ApiTypes.Frontend.GetState.Out
 import ApiTypes.Frontend.SetServerConfig.In
 import Server.Runner
@@ -38,6 +40,7 @@ open ApiTypes.Common.PreferenceVote
 open ApiTypes.Extension.Envelope
 open ApiTypes.Extension.TabConnected
 open ApiTypes.Extension.TabChatUpdate
+open ApiTypes.Frontend.Envelope
 open ApiTypes.Frontend.GetState
 open ApiTypes.Frontend.SetServerConfig
 
@@ -115,21 +118,18 @@ private def findServerExe : IO String := do
   throw <| IO.userError "server binary not found (build it: lake build server)"
 
 private def withTestServer (workspace : String) (staticDir : String := workspace)
-    (stopOnError : Bool := false) (body : TestServer → IO Unit) : IO Unit := do
+    (body : TestServer → IO Unit) : IO Unit := do
   let exe ← findServerExe
   let port : UInt16 := 18769
-  let mut args := #[
+  let args := #[
     "--host", "127.0.0.1",
     "--port", toString port.toNat,
     "--state-dir", workspace,
     "--workspace", workspace,
     "--static-dir", staticDir,
     "--exports-dir", s!"{workspace}/exports",
-    "--settings-path", s!"{workspace}/settings.json",
-    "--max-rpm", "15"
+    "--settings-path", s!"{workspace}/settings.json"
   ]
-  if stopOnError then
-    args := args.push "--stop-on-error"
   let child ← IO.Process.spawn {
     cmd := exe
     args := args
@@ -156,25 +156,26 @@ private def withTestServer (workspace : String) (staticDir : String := workspace
     try child.kill (force := true) catch _ => pure ()
     try discard <| child.wait catch _ => pure ()
 
-private def fetchState (port : UInt16) : IO GetStateOut := do
-  let (code, txt) ← httpCall port "GET" "/api/state"
-  check "GET /api/state 200" (code == 200)
-  let j ← IO.ofExcept (Json.parse txt)
-  match getStateOutNamed.codec.codec.decode j with
-  | .ok st => return st
-  | .error e => throw <| IO.userError s!"Failed decoding GetStateOut: {e}\n{txt}"
+private def sendUi (uiWs : LeanTea.Net.WebSocket.Conn) (msg : FrontendWsIn) : IO Unit := do
+  let txt := (Codec.encodeRaw frontendWsInNamed.codec.codec msg).compress
+  LeanTea.Net.WebSocket.sendText uiWs txt
 
-private def waitUntilIdle (port : UInt16) (minCompletedPlusFailed : Nat) (timeoutMs : Nat := 10000) :
-    IO GetStateOut := do
-  let startMs ← IO.monoMsNow
-  while true do
-    let st ← fetchState port
-    if st.queueDepth == 0 && (st.tasksCompleted + st.tasksFailed) >= minCompletedPlusFailed then
-      return st
-    if (← IO.monoMsNow) - startMs >= timeoutMs then
-      throw <| IO.userError s!"Timed out waiting for idle (min={minCompletedPlusFailed})"
-    Std.Async.Async.block (Std.Async.sleep (.ofNat 30))
-  fetchState port
+private def recvUiMsg (uiWs : LeanTea.Net.WebSocket.Conn) : IO FrontendWsOut := do
+  let txt ← LeanTea.Net.WebSocket.recvText uiWs
+  let j ← IO.ofExcept (Json.parse txt)
+  match frontendWsOutNamed.codec.codec.decode j with
+  | .ok m => return m
+  | .error e => throw <| IO.userError s!"Failed decoding FrontendWsOut: {e}\n{txt}"
+
+private partial def recvUiUntil (uiWs : LeanTea.Net.WebSocket.Conn)
+    (pred : FrontendWsOut → Option α) (maxMsgs : Nat := 30) : IO α := do
+  match maxMsgs with
+  | 0 => throw <| IO.userError "Timed out waiting for matching FrontendWsOut event"
+  | n + 1 =>
+    let msg ← recvUiMsg uiWs
+    match pred msg with
+    | some a => return a
+    | none => recvUiUntil uiWs pred n
 
 def codecAndApiTypesSpec : Spec :=
   describe "api-types-codecs" do
@@ -239,14 +240,27 @@ def commonExecSpec : Spec :=
 
 def phase2ModulesSpec : Spec :=
   describe "server-phase2-modules" do
+    it "rejects settings-file flags in parseCli and parses turns on server" do
+      check "rejects --stop-on-error" (match parseCli ["--stop-on-error"] with | .error _ => true | .ok _ => false)
+      check "rejects --max-rpm" (match parseCli ["--max-rpm", "10"] with | .error _ => true | .ok _ => false)
+      let parsed := parseTurnToDto {
+        id := "t_parse"
+        type := .aiChat
+        status := .completed
+        chatContent := some "Hello\n\nWRITE a.txt\n```txt\nhi\n```\n\nEXECUTE\n```bash\necho 1\n```"
+        codeBlocks := #[]
+      }
+      check "parsed 2 batch commands" (parsed.batchCommandCount == 2)
+      check "parsed 1 extractable file" (parsed.extractableFileCount == 1)
+      check "parsed 3 segments" (parsed.segments.size == 3)
+
     it "persists and patches Settings with default maxRpm = 15" do
       let dir ← mkTmpDir "settings"
       try
         let cfg : ServerConfig := {
           host := "127.0.0.1", port := 0, stateDir := dir.toString,
           workspaceRoot := dir.toString, staticDir := dir.toString,
-          exportsDir := dir.toString, settingsPath := some s!"{dir}/settings.json",
-          stopOnError := false, maxRpm := 15
+          exportsDir := dir.toString, settingsPath := some s!"{dir}/settings.json"
         }
         let s0 ← loadSettings cfg
         check "default maxRpm 15" (s0.maxRpm == 15)
@@ -392,7 +406,7 @@ def runnerSpec : Spec :=
 
 def e2eServerSpec : Spec :=
   describe "lean-tea-e2e-server" do
-    it "serves static SPA, long-polls /api/state, handles /ws, Phase 1/2 REST, and Stop/Cancel" (show IO Unit from do
+    it "serves static SPA, /ws extension, /ui WS subscriptions, and Stop/Cancel" (show IO Unit from do
       let dir ← mkTmpDir "e2e_leantea"
       let staticDir := dir / "static"
       try
@@ -401,7 +415,7 @@ def e2eServerSpec : Spec :=
         IO.FS.writeFile (staticDir / "index.html") "<!doctype html><html><body>SPA</body></html>"
         IO.FS.writeFile (staticDir / "app.js") "console.log('ok');"
 
-        withTestServer dir.toString staticDir.toString true fun srv => do
+        withTestServer dir.toString staticDir.toString fun srv => do
           -- 1. Health & Static SPA + SafePath traversal block
           let (hc, hbody) ← httpCall srv.port "GET" "/health"
           check "health 200" (hc == 200 && hbody.contains "true")
@@ -418,7 +432,14 @@ def e2eServerSpec : Spec :=
           let (tc, _) ← httpCall srv.port "GET" "/../settings.json"
           check "path traversal blocked (403)" (tc == 403)
 
-          -- 2. WebSocket tab_connected (history turns MUST NOT auto-execute)
+          -- 2. Connect /ui WebSocket and receive initial chatsStateSnapshot
+          let uiWs ← LeanTea.Net.WebSocket.connect s!"ws://127.0.0.1:{srv.port.toNat}/ui"
+          let snap ← recvUiUntil uiWs fun
+            | .chatsStateSnapshot s => some s
+            | _ => none
+          check "initial snapshot empty tabs" (snap.tabs.isEmpty)
+
+          -- 3. WebSocket /ws tab_connected pushes chatCreated with server-parsed turns
           let ws ← LeanTea.Net.WebSocket.connect s!"ws://127.0.0.1:{srv.port.toNat}/ws"
           let histMsg := Json.mkObj [
             ("event", .str "tab_connected"),
@@ -429,31 +450,25 @@ def e2eServerSpec : Spec :=
               ("id", .str "hist_1"),
               ("type", .str "ai_chat"),
               ("status", .str "completed"),
-              ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```"),
+              ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```\n\nWRITE sub/new.txt\n```txt\nabc\n```"),
               ("codeBlocks", .arr #[])
             ]])
           ]
           LeanTea.Net.WebSocket.sendText ws histMsg.compress
-          let stAfterConnect ← waitUntilIdle srv.port 0
-          check "tab registered" (stAfterConnect.tabs.size == 1 && stAfterConnect.tabs[0]!.tabId == "tab_e2e")
-          check "history did not execute" (stAfterConnect.tasksCompleted == 0)
+          let createdChat ← recvUiUntil uiWs fun
+            | .chatCreated c => if c.tabId == "tab_e2e" then some c else none
+            | _ => none
+          check "ui received chatCreated" (createdChat.tabId == "tab_e2e")
+          check "server parsed turns included" (createdChat.parsedTurns.size == 1 && createdChat.parsedTurns[0]!.extractableFileCount == 1)
 
-          -- 3. Long-polling /api/state?since=<ver> wakes immediately on state mutation
-          let ver0 := stAfterConnect.version
-          let pollTask ← IO.asTask (prio := .dedicated) (httpCall srv.port "GET" s!"/api/state?since={ver0}" none 10)
-          Std.Async.Async.block (Std.Async.sleep (.ofNat 80))
-          let tPollStart ← IO.monoMsNow
-          let (ecCfg, _) ← httpCall srv.port "POST" "/api/config" (some "{\"stopOnError\":true,\"maxRpm\":22}")
-          check "POST /api/config 200" (ecCfg == 200)
-          let (pollCode, pollTxt) ← IO.ofExcept (← IO.wait pollTask)
-          let dtPoll := (← IO.monoMsNow) - tPollStart
-          check s!"long-poll 200 fast wakeup ({dtPoll}ms < 1500ms)" (pollCode == 200 && dtPoll < 1500)
-          let pollJson ← IO.ofExcept (Json.parse pollTxt)
-          let pollState ← IO.ofExcept (getStateOutNamed.codec.codec.decode pollJson)
-          check "version bumped" (pollState.version > ver0)
-          check "config updated" (pollState.serverConfig.stopOnError && pollState.serverConfig.maxRpm == 22)
+          -- 4. /ui setServerConfig pushes settingsUpdated
+          sendUi uiWs (.setServerConfig { stopOnError := some true, maxRpm := some 22 })
+          let cfgUpdated ← recvUiUntil uiWs fun
+            | .settingsUpdated c => some c
+            | _ => none
+          check "config updated via /ui WS" (cfgUpdated.stopOnError && cfgUpdated.maxRpm == 22)
 
-          -- 4. Live tab_chat_update executes command & sends StatusRunningOut + SubmitPromptOut over WS
+          -- 5. Live tab_chat_update executes command & sends StatusRunningOut + SubmitPromptOut over /ws
           let liveMsg := Json.mkObj [
             ("event", .str "tab_chat_update"),
             ("tabId", .str "tab_e2e"),
@@ -463,7 +478,7 @@ def e2eServerSpec : Spec :=
                 ("id", .str "hist_1"),
                 ("type", .str "ai_chat"),
                 ("status", .str "completed"),
-                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```"),
+                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```\n\nWRITE sub/new.txt\n```txt\nabc\n```"),
                 ("codeBlocks", .arr #[])
               ],
               Json.mkObj [
@@ -480,51 +495,75 @@ def e2eServerSpec : Spec :=
           let f2 ← LeanTea.Net.WebSocket.recvText ws
           check "WS received status running" (f1.contains "\"status\":\"running\"")
           check "WS received submit_prompt with live_ws_ok" (f2.contains "\"command\":\"submit_prompt\"" && f2.contains "live_ws_ok")
-          let stAfterLive ← waitUntilIdle srv.port 1
-          check "1 task completed" (stAfterLive.tasksCompleted == 1)
+          let tu1 ← recvUiUntil uiWs fun
+            | .taskUpdated t => if t.queueDepth == 0 && t.tasksCompleted >= 1 then some t else none
+            | _ => none
+          check "1 task completed via /ui subscription" (tu1.tasksCompleted == 1)
 
-          -- 5. POST /api/tabs/execute-block + POST /api/tasks/cancel preserves stdout & suppresses AI reply
-          let execBody := "{\"tabId\":\"tab_e2e\",\"blockId\":\"blk_cancel\",\"lang\":\"bash\",\"code\":\"echo before_stop; sleep 30; echo after_stop\",\"autoSubmit\":true}"
-          let (exCode, _) ← httpCall srv.port "POST" "/api/tabs/execute-block" (some execBody)
-          check "execute-block 200" (exCode == 200)
+          -- 6. /ui executeBlock + cancelTask preserves stdout & suppresses AI reply
+          sendUi uiWs (.executeBlock {
+            tabId := "tab_e2e", blockId := "blk_cancel", lang := "bash",
+            code := "echo before_stop; sleep 30; echo after_stop", autoSubmit := true
+          })
           let _ ← LeanTea.Net.WebSocket.recvText ws -- status running frame
           Std.Async.Async.block (Std.Async.sleep (.ofNat 250))
 
-          let (canCode, canTxt) ← httpCall srv.port "POST" "/api/tasks/cancel" (some "{\"blockId\":\"blk_cancel\"}")
-          check "cancel 200" (canCode == 200 && canTxt.contains "\"ok\":true")
-          let stAfterCancel ← waitUntilIdle srv.port 2
-          let cancelledRes? := stAfterCancel.codeResults.find? (·.blockId == "blk_cancel")
-          check "cancelled CodeBlockResult recorded" (cancelledRes?.isSome)
-          let cr := cancelledRes?.get!
+          sendUi uiWs (.cancelTask { blockId := some "blk_cancel" })
+          let cr ← recvUiUntil uiWs fun
+            | .codeResultUpdated r => if r.blockId == "blk_cancel" then some r else none
+            | _ => none
           check "cancelled flag true" cr.cancelled
           check "captured partial stdout" (cr.output.contains "before_stop" && !cr.output.contains "after_stop")
 
-          -- 6. Phase 2 REST endpoints: fs + prompt-queue + set-cwd + write-block
-          let (ldCode, ldTxt) ← httpCall srv.port "POST" "/api/fs/list-dirs" (some "{\"tabId\":\"tab_e2e\",\"partial\":\"\"}")
-          check "list-dirs 200" (ldCode == 200 && ldTxt.contains "sub/")
-          let (peCode, peTxt) ← httpCall srv.port "POST" "/api/fs/plan-extract"
-            (some "{\"tabId\":\"tab_e2e\",\"items\":[{\"relativePath\":\"sub/new.txt\",\"content\":\"abc\"}]}")
-          check "plan-extract 200" (peCode == 200 && peTxt.contains "CREATE")
-          let (aeCode, aeTxt) ← httpCall srv.port "POST" "/api/fs/apply-extract"
-            (some "{\"tabId\":\"tab_e2e\",\"items\":[{\"relativePath\":\"sub/new.txt\",\"content\":\"abc\"}]}")
-          check "apply-extract 200" (aeCode == 200 && aeTxt.contains "\"ok\":true")
+          -- 7. /ui Phase 2 commands: listDirs, planExtract (turnId), applyExtract, writeBlock, setCwd, enqueue/clear
+          sendUi uiWs (.listDirs { tabId := "tab_e2e", partialPath := "" })
+          let dirsRes ← recvUiUntil uiWs fun
+            | .dirsResult d => some d
+            | _ => none
+          check "list-dirs contains sub/" (dirsRes.dirs.any (· == "sub/"))
 
-          let (wbCode, _) ← httpCall srv.port "POST" "/api/tabs/write-block"
-            (some "{\"tabId\":\"tab_e2e\",\"blockId\":\"blk_write\",\"path\":\"sub/wb.txt\",\"code\":\"hello write\"}")
-          check "write-block 200" (wbCode == 200)
-          let stAfterWrite ← waitUntilIdle srv.port 3
-          let wbRes? := stAfterWrite.codeResults.find? (·.blockId == "blk_write")
-          check "write-block result ok" (wbRes?.isSome && wbRes?.get!.ok)
+          sendUi uiWs (.planExtract { tabId := "tab_e2e", turnId := "hist_1" })
+          let planRes ← recvUiUntil uiWs fun
+            | .extractPlan p => some p
+            | _ => none
+          check "plan-extract extracted sub/new.txt" (planRes.items.size == 1 && planRes.items[0]!.relativePath == "sub/new.txt")
 
-          let (cwdCode, cwdTxt) ← httpCall srv.port "POST" "/api/tabs/set-cwd"
-            (some "{\"tabId\":\"tab_e2e\",\"cwd\":\"sub\"}")
-          check "set-cwd 200" (cwdCode == 200 && cwdTxt.contains "\"ok\":true")
+          sendUi uiWs (.applyExtract {
+            tabId := "tab_e2e",
+            items := #[{ relativePath := "sub/new.txt", content := "abc" }]
+          })
+          let applyRes ← recvUiUntil uiWs fun
+            | .extractApplied a => some a
+            | _ => none
+          check "apply-extract ok" (applyRes.results.size == 1 && applyRes.results[0]!.ok)
 
-          let (pqCode, _) ← httpCall srv.port "POST" "/api/prompt-queue/enqueue" (some "{\"tabId\":\"tab_e2e\",\"text\":\"queued hello\"}")
-          check "enqueue-prompt 200" (pqCode == 200)
-          let (pqcCode, _) ← httpCall srv.port "POST" "/api/prompt-queue/clear" (some "{\"tabId\":\"tab_e2e\"}")
-          check "clear-prompt-queue 200" (pqcCode == 200)
+          sendUi uiWs (.writeBlock {
+            tabId := "tab_e2e", blockId := "blk_write", path := "sub/wb.txt", code := "hello write"
+          })
+          let wbRes ← recvUiUntil uiWs fun
+            | .codeResultUpdated r => if r.blockId == "blk_write" then some r else none
+            | _ => none
+          check "write-block result ok" wbRes.ok
 
+          sendUi uiWs (.setCwd { tabId := "tab_e2e", cwd := "sub" })
+          let cwdRes ← recvUiUntil uiWs fun
+            | .cwdResult c => some c
+            | _ => none
+          check "set-cwd ok" cwdRes.ok
+
+          sendUi uiWs (.enqueuePrompt { tabId := "tab_e2e", text := "queued hello" })
+          let qEnq ← recvUiUntil uiWs fun
+            | .chatUpdated c => if c.promptQueue.size == 1 then some c else none
+            | _ => none
+          check "enqueue-prompt updated chat" (qEnq.promptQueue.size == 1)
+
+          sendUi uiWs (.clearPromptQueue { tabId := "tab_e2e" })
+          let qClr ← recvUiUntil uiWs fun
+            | .chatUpdated c => if c.promptQueue.isEmpty then some c else none
+            | _ => none
+          check "clear-prompt-queue updated chat" (qClr.promptQueue.isEmpty)
+
+          LeanTea.Net.WebSocket.close uiWs
           LeanTea.Net.WebSocket.close ws
       finally
         rmDirRec dir)

@@ -31,6 +31,32 @@ structure ExtractedTurn where
   codeBlocks : Array ExtractedCodeBlock := #[]
   deriving Repr, BEq, Inhabited
 
+inductive ParsedSegmentKind where
+  | prose
+  | code
+  | command
+  | toolCalls
+  | ignorePrev
+  deriving Repr, BEq, Inhabited
+
+structure ParsedTurnSegmentDto where
+  id : String
+  kind : ParsedSegmentKind
+  text : String
+  language : String := ""
+  detectedPath : Option String := none
+  execLang : Option String := none
+  toolCommandCount : Nat := 0
+  isBatchExecutable : Bool := false
+  deriving Repr, BEq, Inhabited
+
+structure ParsedTurnDto where
+  turnId : String
+  segments : Array ParsedTurnSegmentDto := #[]
+  batchCommandCount : Nat := 0
+  extractableFileCount : Nat := 0
+  deriving Repr, BEq, Inhabited
+
 private def relFile := "common/turn/types.ts"
 
 def turnTypeNamed : TsNamedCodec TurnType :=
@@ -66,11 +92,45 @@ def extractedTurnNamed : TsNamedCodec ExtractedTurn :=
         <*> (·.chatContent) ~: propOptional "chatContent" string
         <*> (·.codeBlocks) ~: propDefaultReq "codeBlocks" #[] (array extractedCodeBlockNamed.codec)
 
+def parsedSegmentKindNamed : TsNamedCodec ParsedSegmentKind :=
+  named relFile "ParsedSegmentKind" <|
+    tsEnumCodec ParsedSegmentKind
+      | .prose => "prose"
+      | .code => "code"
+      | .command => "command"
+      | .toolCalls => "tool_calls"
+      | .ignorePrev => "ignore_prev"
+
+def parsedTurnSegmentDtoNamed : TsNamedCodec ParsedTurnSegmentDto :=
+  named relFile "ParsedTurnSegmentDto" <|
+    object "ParsedTurnSegmentDto" <|
+      ParsedTurnSegmentDto.mk
+        <$> (·.id) ~: prop "id" string
+        <*> (·.kind) ~: prop "kind" parsedSegmentKindNamed.codec
+        <*> (·.text) ~: prop "text" string
+        <*> (·.language) ~: propDefaultReq "language" "" string
+        <*> (·.detectedPath) ~: propOptional "detectedPath" string
+        <*> (·.execLang) ~: propOptional "execLang" string
+        <*> (·.toolCommandCount) ~: propDefaultReq "toolCommandCount" 0 nat
+        <*> (·.isBatchExecutable) ~: propDefaultReq "isBatchExecutable" false boolean
+
+def parsedTurnDtoNamed : TsNamedCodec ParsedTurnDto :=
+  named relFile "ParsedTurnDto" <|
+    object "ParsedTurnDto" <|
+      ParsedTurnDto.mk
+        <$> (·.turnId) ~: prop "turnId" string
+        <*> (·.segments) ~: propDefaultReq "segments" #[] (array parsedTurnSegmentDtoNamed.codec)
+        <*> (·.batchCommandCount) ~: propDefaultReq "batchCommandCount" 0 nat
+        <*> (·.extractableFileCount) ~: propDefaultReq "extractableFileCount" 0 nat
+
 def decls : List TsDecl := [
   turnTypeNamed.decl,
   turnStatusNamed.decl,
   extractedCodeBlockNamed.decl,
-  extractedTurnNamed.decl
+  extractedTurnNamed.decl,
+  parsedSegmentKindNamed.decl,
+  parsedTurnSegmentDtoNamed.decl,
+  parsedTurnDtoNamed.decl
 ]
 
 end ApiTypes.Common.Turn

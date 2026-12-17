@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Scale } from '@lucide/svelte';
-	import type { PreferenceVoteData } from '../shared/types';
+	import type { PreferenceVoteData } from '../../../../shared/common/preference_vote/types';
 
 	interface Props {
 		tabId: string;

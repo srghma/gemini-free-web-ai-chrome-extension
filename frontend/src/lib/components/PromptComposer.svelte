@@ -9,7 +9,7 @@
 		Trash2,
 		X
 	} from '@lucide/svelte';
-	import type { PromptQueueConfig, QueuedPromptItem } from '../shared/types';
+	import type { PromptQueueConfig, QueuedPromptItem } from '../../../../shared/frontend/get_state/out';
 
 	interface Props {
 		tabId: string;

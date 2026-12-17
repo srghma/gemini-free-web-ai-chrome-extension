@@ -103,6 +103,7 @@
 								tabId={bridge.selectedTab.tabId}
 								provider={bridge.selectedTab.provider}
 								{turn}
+								parsedTurn={bridge.selectedTab.parsedTurns.find((p) => p.turnId === turn.id)}
 								autoExecute={bridge.selectedTab.autoExecute}
 								runningBlocks={bridge.runningBlocks}
 								codeResults={bridge.codeResults}
@@ -110,7 +111,7 @@
 									bridge.executeBlock(bridge.selectedTab!.tabId, bId, lang, code)}
 								onWriteBlock={(bId, path, code) =>
 									bridge.writeBlock(bridge.selectedTab!.tabId, bId, path, code)}
-								onExtractMessage={(tId, raw) => bridge.openExtractModal(tId, raw)}
+								onExtractMessage={(tId, turnId) => bridge.openExtractModal(tId, turnId)}
 								onRunTurnCommands={(tId, turnId, selectedBlocks) =>
 									bridge.runTurnCommands(tId, turnId, selectedBlocks)}
 								onCancelBlock={(bId) => bridge.cancelTask(undefined, bId)}

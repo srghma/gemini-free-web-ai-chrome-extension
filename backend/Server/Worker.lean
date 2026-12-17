@@ -77,6 +77,8 @@ private def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
         formattedReply := if composite.isEmpty then none else some composite
       }
     rt.addLog s!"Cancelled batch for [{tr.tabId}] (suppressed AI reply)" .warn
+    rt.broadcastTaskUpdated
+    rt.broadcastChatUpdated tr.tabId
     rt.bumpVersion
     return
 
@@ -110,6 +112,8 @@ private def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
     if !replySubmitted then
       if !(← hasActiveOrQueuedCommandBatch rt tr.tabId) then
         schedulePromptQueueDrain rt tr.tabId
+  rt.broadcastTaskUpdated
+  rt.broadcastChatUpdated tr.tabId
   rt.bumpVersion
 
 private def formatTaskOutputReply (task : Task) (r : TaskResult) (rawCombined : String) : IO String := do
@@ -207,8 +211,12 @@ private def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCw
     if tr.completedCount >= tr.total then
       finishBatch rt tr
     else
+      rt.broadcastTaskUpdated
+      rt.broadcastChatUpdated task.tabId
       rt.bumpVersion
   else
+    rt.broadcastTaskUpdated
+    rt.broadcastChatUpdated task.tabId
     rt.bumpVersion
   rt.notifyWorker
 
@@ -233,6 +241,7 @@ private def executeScheduledTask (rt : RuntimeState) (task : Task) : IO Unit := 
     total := total
     tail := #[]
   } : ActiveTaskDto))
+  rt.broadcastTaskUpdated
   rt.addLog s!"[{idx}/{total}] Executing {task.langLabel.toUpper}" .info
   let rot ← rt.getLogRotation
   rt.logger.logExecution s!"EXECUTE [{task.tabId}] ({idx}/{total}) {task.langLabel.toUpper}" rot
@@ -247,6 +256,7 @@ private def executeScheduledTask (rt : RuntimeState) (task : Task) : IO Unit := 
     rt.currentTask.atomically do
       if let some ct ← get then
         set (some { ct with tail := appendTailLines ct.tail prefixTag chunk })
+    rt.broadcastTaskUpdated
     rt.bumpVersion
 
   let (r, newCwd?) ← runTask task cwd cancel

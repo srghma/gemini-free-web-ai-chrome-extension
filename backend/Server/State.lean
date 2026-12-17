@@ -6,6 +6,7 @@ import LeanTea.Net.WebSocketServer
 import ApiTypes.Common.Turn.Types
 import ApiTypes.Common.PreferenceVote.Types
 import ApiTypes.Frontend.GetState.Out
+import ApiTypes.Frontend.Envelope.Out
 import ApiTypes.Extension.SubmitPrompt.Out
 import ApiTypes.Extension.StatusRunning.Out
 import ApiTypes.Extension.SelectVariant.Out
@@ -18,6 +19,7 @@ import Server.Runner
 import Server.Settings
 import Server.Logger
 import Server.RateLimiter
+import Server.TurnParser
 
 namespace Server
 
@@ -25,6 +27,7 @@ open Std.Async
 open ApiTypes.Common.Turn
 open ApiTypes.Common.PreferenceVote
 open ApiTypes.Frontend.GetState
+open ApiTypes.Frontend.Envelope
 open ApiTypes.Extension.SubmitPrompt
 open ApiTypes.Extension.StatusRunning
 open ApiTypes.Extension.SelectVariant
@@ -36,6 +39,7 @@ private def maxCodeResults : Nat := 500
 
 structure TabState where
   tabId : String
+  createdAt : Nat := 0
   provider : Option String := none
   title : String := "Chat Tab"
   isPrinting : Bool := false
@@ -82,7 +86,10 @@ structure RuntimeState where
   cancels : Std.Mutex (List (Nat × CancelToken))
   cancelledTaskIds : Std.Mutex (List Nat)
   tabs : Std.Mutex (List (String × TabState))
+  nextCreatedAt : IO.Ref Nat
   extSockets : Std.Mutex (List (String × LeanTea.Net.WebSocketServer.Conn))
+  uiSockets : Std.Mutex (List (Nat × LeanTea.Net.WebSocketServer.Conn))
+  nextUiConnId : Std.Mutex Nat
   logs : Std.Mutex (Array LogEntryDto)
   codeResults : Std.Mutex (Array CodeBlockResultDto)
   runningBlockIds : Std.Mutex (Array String)
@@ -91,7 +98,7 @@ structure RuntimeState where
   tasksCompleted : IO.Ref Nat
   tasksFailed : IO.Ref Nat
   nextBatch : Std.Mutex Nat
-  settings : Std.Mutex PersistedSettings
+  settings : Std.Mutex PersistedDefaultSettings
   stopOnError : IO.Ref Bool
   maxRpm : IO.Ref Nat
   rateLimiter : Std.Mutex RateLimiterState
@@ -109,7 +116,10 @@ def RuntimeState.new (cfg : ServerConfig) : IO RuntimeState := do
   let cancels ← Std.Mutex.new []
   let cancelledTaskIds ← Std.Mutex.new []
   let tabs ← Std.Mutex.new []
+  let nextCreatedAt ← IO.mkRef 1
   let extSockets ← Std.Mutex.new []
+  let uiSockets ← Std.Mutex.new []
+  let nextUiConnId ← Std.Mutex.new 1
   let logs ← Std.Mutex.new #[]
   let codeResults ← Std.Mutex.new #[]
   let runningBlockIds ← Std.Mutex.new #[]
@@ -135,7 +145,10 @@ def RuntimeState.new (cfg : ServerConfig) : IO RuntimeState := do
     cancels := cancels
     cancelledTaskIds := cancelledTaskIds
     tabs := tabs
+    nextCreatedAt := nextCreatedAt
     extSockets := extSockets
+    uiSockets := uiSockets
+    nextUiConnId := nextUiConnId
     logs := logs
     codeResults := codeResults
     runningBlockIds := runningBlockIds
@@ -168,6 +181,28 @@ def RuntimeState.bumpVersion (rt : RuntimeState) : IO Unit := do
   for p in ps do
     p.resolve ()
 
+def RuntimeState.sendUiConn (conn : LeanTea.Net.WebSocketServer.Conn) (ev : FrontendWsOut) : IO Bool := do
+  let txt := (Codec.encodeRaw frontendWsOutNamed.codec.codec ev).compress
+  try
+    conn.sendText txt
+    return true
+  catch _ =>
+    return false
+
+def RuntimeState.broadcastUi (rt : RuntimeState) (ev : FrontendWsOut) : IO Unit := do
+  let conns ← rt.uiSockets.atomically get
+  if conns.isEmpty then return
+  let txt := (Codec.encodeRaw frontendWsOutNamed.codec.codec ev).compress
+  let mut deadIds : List Nat := []
+  for (cid, conn) in conns do
+    try
+      conn.sendText txt
+    catch _ =>
+      deadIds := cid :: deadIds
+  if !deadIds.isEmpty then
+    rt.uiSockets.atomically do
+      set ((← get).filter (fun (cid, _) => !deadIds.contains cid))
+
 def RuntimeState.addLog (rt : RuntimeState) (message : String) (level : LogLevel := .info) : IO Unit := do
   let ts ← nowIsoSec
   let entry : LogEntryDto := { ts, level, message }
@@ -178,6 +213,7 @@ def RuntimeState.addLog (rt : RuntimeState) (message : String) (level : LogLevel
       set (next.extract (next.size - maxUiLogs) next.size)
     else
       set next
+  rt.broadcastUi (.logAppended entry)
   rt.bumpVersion
 
 def RuntimeState.getLogRotation (rt : RuntimeState) : IO LogRotationConfig := do
@@ -190,22 +226,28 @@ def RuntimeState.allocBatch (rt : RuntimeState) : IO Nat :=
     set (n + 1)
     return n
 
-def RuntimeState.getOrCreateTab (rt : RuntimeState) (tabId : String) : IO TabState := do
+def RuntimeState.getOrCreateTabWithFlag (rt : RuntimeState) (tabId : String) : IO (TabState × Bool) := do
   let st ← rt.settings.atomically get
   let ts ← nowIsoSec
+  let createdSeq ← rt.nextCreatedAt.modifyGet fun n => (n, n + 1)
   rt.tabs.atomically do
     let list ← get
     match list.find? (fun p => p.1 == tabId) with
-    | some (_, existing) => return existing
+    | some (_, existing) => return (existing, false)
     | none =>
       let tab : TabState := {
         tabId := tabId
+        createdAt := createdSeq
         cwd := st.cwd
         autoExecute := st.autoExecute
         lastSeen := ts
       }
       set (list ++ [(tabId, tab)])
-      return tab
+      return (tab, true)
+
+def RuntimeState.getOrCreateTab (rt : RuntimeState) (tabId : String) : IO TabState := do
+  let (tab, _) ← rt.getOrCreateTabWithFlag tabId
+  return tab
 
 def RuntimeState.getTab? (rt : RuntimeState) (tabId : String) : IO (Option TabState) :=
   rt.tabs.atomically do
@@ -237,6 +279,7 @@ def RuntimeState.upsertCodeResult (rt : RuntimeState) (res : CodeBlockResultDto)
       set (next.extract (next.size - maxCodeResults) next.size)
     else
       set next
+  rt.broadcastUi (.codeResultUpdated res)
 
 def RuntimeState.addRunningBlock (rt : RuntimeState) (blockId? : Option String) : IO Unit := do
   if let some bid := blockId? then
@@ -285,6 +328,75 @@ def RuntimeState.sendSelectVariant (rt : RuntimeState) (tabId : String) (variant
 def RuntimeState.sendTriggerExport (rt : RuntimeState) (tabId : String) : IO Bool :=
   rt.sendWsCodec tabId triggerExportOutNamed { tabId := tabId }
 
+private def buildTabDto (q : QueueState) (curTask : Option ActiveTaskDto) (t : TabState) :
+    TabSessionDto :=
+  let tabPending := q.pending.foldl (fun acc task =>
+    if task.tabId == t.tabId then acc + 1 else acc) 0
+  let tabRunning := match curTask with
+    | some ct => if ct.tabId == t.tabId then 1 else 0
+    | none => 0
+  { tabId := t.tabId
+    createdAt := t.createdAt
+    provider := t.provider
+    title := t.title
+    isPrinting := t.isPrinting
+    buttonLabel := t.buttonLabel
+    promptText := t.promptText
+    cwd := t.cwd
+    autoExecute := t.autoExecute
+    lastSeen := t.lastSeen
+    turns := t.turns
+    parsedTurns := t.turns.map parseTurnToDto
+    pendingVariantChoice := t.pendingVariantChoice
+    tasksCompleted := t.tasksCompleted
+    tasksFailed := t.tasksFailed
+    queueDepth := tabPending + tabRunning
+    promptQueue := t.promptQueue }
+
+def RuntimeState.broadcastChatCreated (rt : RuntimeState) (tabId : String) : IO Unit := do
+  let some t ← rt.getTab? tabId | return
+  let q ← rt.queue.atomically get
+  let curTask ← rt.currentTask.atomically get
+  rt.broadcastUi (.chatCreated (buildTabDto q curTask t))
+
+def RuntimeState.broadcastChatUpdated (rt : RuntimeState) (tabId : String) : IO Unit := do
+  let some t ← rt.getTab? tabId | return
+  let q ← rt.queue.atomically get
+  let curTask ← rt.currentTask.atomically get
+  rt.broadcastUi (.chatUpdated (buildTabDto q curTask t))
+
+def RuntimeState.broadcastChatRemoved (rt : RuntimeState) (tabId : String) : IO Unit :=
+  rt.broadcastUi (.chatRemoved { tabId })
+
+def RuntimeState.broadcastTaskUpdated (rt : RuntimeState) : IO Unit := do
+  let q ← rt.queue.atomically get
+  let curTask ← rt.currentTask.atomically get
+  let completed ← rt.tasksCompleted.get
+  let failed ← rt.tasksFailed.get
+  let runningBlockIds ← rt.runningBlockIds.atomically get
+  let globalDepth := q.pending.size + (if curTask.isSome then 1 else 0)
+  rt.broadcastUi (.taskUpdated {
+    currentTask := curTask
+    queueDepth := globalDepth
+    tasksCompleted := completed
+    tasksFailed := failed
+    runningBlockIds := runningBlockIds
+  })
+
+def RuntimeState.broadcastSettingsUpdated (rt : RuntimeState) : IO Unit := do
+  let s ← rt.settings.atomically get
+  let stopErr ← rt.stopOnError.get
+  let rpm ← rt.maxRpm.get
+  rt.broadcastUi (.settingsUpdated {
+    stopOnError := stopErr
+    maxRpm := rpm
+    promptQueue := s.promptQueue
+    logRotation := s.logRotation
+  })
+
+def RuntimeState.broadcastCodeResult (rt : RuntimeState) (res : CodeBlockResultDto) : IO Unit :=
+  rt.broadcastUi (.codeResultUpdated res)
+
 def RuntimeState.toGetStateOut (rt : RuntimeState) : IO GetStateOut := do
   let ver ← rt.version.get
   let completed ← rt.tasksCompleted.get
@@ -301,27 +413,7 @@ def RuntimeState.toGetStateOut (rt : RuntimeState) : IO GetStateOut := do
     logRotation := s.logRotation
   }
   let tabsList ← rt.tabs.atomically get
-  let tabDtos : Array TabSessionDto := tabsList.toArray.map fun (_, t) =>
-    let tabPending := q.pending.foldl (fun acc task =>
-      if task.tabId == t.tabId then acc + 1 else acc) 0
-    let tabRunning := match curTask with
-      | some ct => if ct.tabId == t.tabId then 1 else 0
-      | none => 0
-    { tabId := t.tabId
-      provider := t.provider
-      title := t.title
-      isPrinting := t.isPrinting
-      buttonLabel := t.buttonLabel
-      promptText := t.promptText
-      cwd := t.cwd
-      autoExecute := t.autoExecute
-      lastSeen := t.lastSeen
-      turns := t.turns
-      pendingVariantChoice := t.pendingVariantChoice
-      tasksCompleted := t.tasksCompleted
-      tasksFailed := t.tasksFailed
-      queueDepth := tabPending + tabRunning
-      promptQueue := t.promptQueue }
+  let tabDtos : Array TabSessionDto := tabsList.toArray.map (fun (_, t) => buildTabDto q curTask t)
   let logs ← rt.logs.atomically get
   let codeResults ← rt.codeResults.atomically get
   let runningBlockIds ← rt.runningBlockIds.atomically get

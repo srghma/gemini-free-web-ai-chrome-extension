@@ -12,7 +12,7 @@
 		XCircle,
 		Zap
 	} from '@lucide/svelte';
-	import type { ActiveTaskDto, TabSessionDto } from '../shared/types';
+	import type { ActiveTaskDto, TabSessionDto } from '../../../../shared/frontend/get_state/out';
 
 	interface Props {
 		connected: boolean;

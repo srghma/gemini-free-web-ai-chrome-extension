@@ -61,6 +61,7 @@ backend-gen-roots:
     python3 backend/check-modules.py --write
 
 backend-generate-ts:
+    rm -rdf ./shared
     cd backend && lake build generate-ts && lake exe generate-ts ../shared
 
 backend-exe-server:

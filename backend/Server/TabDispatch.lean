@@ -4,6 +4,8 @@ import ApiTypes.Common.Turn.Types
 import ApiTypes.Common.PreferenceVote.Types
 import ApiTypes.Frontend.GetState.Out
 import ApiTypes.Frontend.RunTurnCommands.In
+import ApiTypes.Frontend.CancelTask.In
+import ApiTypes.Frontend.CancelTask.Out
 import Server.State
 import Server.Queue
 import Server.PromptQueue
@@ -17,6 +19,7 @@ open ApiTypes.Common.Turn
 open ApiTypes.Common.PreferenceVote
 open ApiTypes.Frontend.GetState
 open ApiTypes.Frontend.RunTurnCommands
+open ApiTypes.Frontend.CancelTask
 
 private def suffix6 (s : String) : String :=
   if s.length <= 6 then s else (s.toSlice.takeEnd 6).copy
@@ -40,6 +43,7 @@ def editTabTurn (rt : RuntimeState) (tabId turnId chatContent : String) : IO Boo
       if turn.id == turnId then { turn with chatContent := some chatContent } else turn
     { cur with turns := nextTurns, editedTurnIds := edited }
   rt.addLog s!"[{tabId}] Edited turn {turnId}" .info
+  rt.broadcastChatUpdated tabId
   return true
 
 def handlePreferenceVote (rt : RuntimeState) (tabId : String) (vote? : Option PreferenceVoteData) :
@@ -49,10 +53,12 @@ def handlePreferenceVote (rt : RuntimeState) (tabId : String) (vote? : Option Pr
   | none =>
     if t.pendingVariantChoice.isSome then
       discard <| rt.modifyTab tabId fun cur => { cur with pendingVariantChoice := none }
+      rt.broadcastChatUpdated tabId
   | some v =>
     if t.pendingVariantChoice != some v then
       discard <| rt.modifyTab tabId fun cur => { cur with pendingVariantChoice := some v }
       rt.addLog s!"Preference vote detected ({v.options.size} variants) on [{tabId}]" .warn
+      rt.broadcastChatUpdated tabId
 
 private def extractCommandsFromParseResult (res : ParseResult) : Array ToolCommand :=
   (Common.extractExecutableItems res).foldl (fun acc item =>
@@ -131,6 +137,8 @@ def enqueueCommandBatch (rt : RuntimeState) (tabId : String) (cmds : Array ToolC
       q := q'
     set q
   rt.notifyWorker
+  rt.broadcastTaskUpdated
+  rt.broadcastChatUpdated tabId
   rt.bumpVersion
   return some batchId
 
@@ -224,7 +232,73 @@ def applyUserVariantChoice (rt : RuntimeState) (tabId : String) (variantIndex : 
   let sideStr := match opt.side with | .left => "left" | .right => "right"
   rt.addLog s!"User selected variant #{variantIndex + 1} ({sideStr}) on [{tabId}]" .info
   checkAndDispatchSettledTurns rt tabId
+  rt.broadcastChatUpdated tabId
   rt.bumpVersion
   return true
+
+def cancelTask (rt : RuntimeState) (inp : CancelTaskIn) : IO CancelTaskOut := do
+  let droppedPending ← rt.queue.atomically do
+    let (q', dropped) := cancelPendingMatching (← get) inp.taskId inp.blockId
+    set q'
+    return dropped
+  let mut cancelledId? : Option Nat := none
+  for dt in droppedPending do
+    cancelledId? := some dt.id
+    rt.removeRunningBlock dt.blockId?
+    if let some bid := dt.blockId? then
+      rt.upsertCodeResult {
+        tabId := dt.tabId
+        blockId := bid
+        action := dt.action
+        ok := false
+        exitCode := 130
+        timedOut := false
+        cancelled := true
+        output := ""
+        lang := dt.langLabel
+        path := dt.displayPath
+        formattedReply := none
+      }
+    let _ ← rt.batchTrackers.atomically do
+      let list ← get
+      set (list.map fun (bId, tr) =>
+        if bId == dt.batchId then (bId, { tr with completedCount := tr.completedCount + 1, cancelled := true })
+        else (bId, tr))
+
+  let curTask? ← rt.currentTask.atomically get
+  let cancels ← rt.cancels.atomically get
+  let targetRunning? : Option (Nat × CancelToken) :=
+    match inp.taskId with
+    | some tid => cancels.find? (fun p => p.1 == tid)
+    | none =>
+      match inp.blockId with
+      | some _ =>
+        match curTask? with
+        | some ct => cancels.find? (fun p => p.1 == ct.taskId)
+        | none => none
+      | none =>
+        match curTask? with
+        | some ct => cancels.find? (fun p => p.1 == ct.taskId)
+        | none => cancels.head?
+
+  let matchesBlock : Bool ← match inp.blockId, curTask? with
+    | some bid, some ct =>
+      let trs ← rt.batchTrackers.atomically get
+      pure <| trs.any fun (_, tr) => tr.tabId == ct.tabId && tr.blockId? == some bid
+    | none, _ => pure true
+    | some _, none => pure false
+
+  if matchesBlock then
+    if let some (tid, tok) := targetRunning? then
+      cancelledId? := some tid
+      rt.cancelledTaskIds.atomically (modify (tid :: ·))
+      tok.cancel
+
+  if cancelledId?.isSome then
+    rt.broadcastTaskUpdated
+    rt.bumpVersion
+    return { ok := true, cancelledTaskId := cancelledId? }
+  else
+    return { ok := false, cancelledTaskId := none }
 
 end Server

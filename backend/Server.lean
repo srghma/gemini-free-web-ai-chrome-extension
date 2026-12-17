@@ -12,5 +12,6 @@ import Server.Settings
 import Server.State
 import Server.TabDispatch
 import Server.Task
+import Server.TurnParser
 import Server.Worker
 import Server.WsRouter

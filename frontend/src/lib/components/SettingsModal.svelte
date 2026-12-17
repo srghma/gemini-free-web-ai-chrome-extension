@@ -4,7 +4,7 @@
 	import type {
 		ServerConfigDto,
 		TabSessionDto
-	} from '../shared/types';
+	} from '../../../../shared/frontend/get_state/out';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 
 	interface Props {
@@ -108,24 +108,8 @@
 
 				<section class="space-y-2">
 					<h3 class="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
-						Execution & Parsing
+						Execution &amp; Settings
 					</h3>
-
-					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
-						<div>
-<div class="text-zinc-200">Run untagged EXECUTE fences as Python</div>
-							<div class="text-[10px] text-zinc-500">When ``` has no language specified (all providers)</div>
-						</div>
-						<input
-							type="checkbox"
-							checked={uiConfig.value.allowEmptyLangExecute}
-							onchange={(e) =>
-								uiConfig.update({
-									allowEmptyLangExecute: (e.currentTarget as HTMLInputElement).checked
-								})}
-							class="h-4 w-4 accent-indigo-500"
-						/>
-					</label>
 
 					{#if selectedTab}
 						<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">

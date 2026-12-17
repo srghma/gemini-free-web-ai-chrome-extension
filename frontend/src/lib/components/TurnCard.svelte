@@ -12,18 +12,8 @@
 		Send,
 		User
 	} from '@lucide/svelte';
-	import { Except_getD } from '@core/types';
-	import {
-		extractBlockCommands,
-		getCommandParseOptions,
-		summarizeTurnCommandsFromTokens
-	} from '../shared/commandParser';
-	import { parseMarkdownFilesFromTokens } from '../shared/mdExtractor';
-	import {
-		scanResponseTokens,
-		tokensToResponseSegments
-	} from '../shared/responseBlocks';
-	import type { CodeBlockResultDto, ExtractedTurn } from '../shared/types';
+	import type { ExtractedTurn, ParsedTurnDto } from '../../../../shared/common/turn/types';
+	import type { CodeBlockResultDto } from '../../../../shared/frontend/get_state/out';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 	import CodeBlockCard from './CodeBlockCard.svelte';
 	import ProseMarkdown from './ProseMarkdown.svelte';
@@ -32,12 +22,13 @@
 		tabId: string;
 		provider?: string;
 		turn: ExtractedTurn;
+		parsedTurn?: ParsedTurnDto;
 		autoExecute: boolean;
 		runningBlocks: Record<string, boolean>;
 		codeResults: Record<string, CodeBlockResultDto>;
 		onExecuteBlock: (blockId: string, lang: string, code: string) => void;
 		onWriteBlock: (blockId: string, path: string, code: string) => void;
-		onExtractMessage: (tabId: string, rawMarkdown: string) => void;
+		onExtractMessage: (tabId: string, turnId: string) => void;
 		onRunTurnCommands: (
 			tabId: string,
 			turnId: string,
@@ -53,7 +44,8 @@
 		tabId,
 		provider = 'aistudio',
 		turn,
-		autoExecute,
+		parsedTurn,
+		autoExecute: _autoExecute,
 		runningBlocks,
 		codeResults,
 		onExecuteBlock,
@@ -102,47 +94,34 @@
 		return base;
 	});
 
-	const commandParseOptions = $derived({
-		...getCommandParseOptions(provider),
-		allowEmptyLangExecute: uiConfig.value.allowEmptyLangExecute
-	});
-
-	const allowEmptyLangExecute = $derived(Boolean(commandParseOptions.allowEmptyLangExecute));
-	const tokens = $derived(scanResponseTokens(fullAiMarkdown, turn.id));
-	const segments = $derived(tokensToResponseSegments(tokens));
-	const fileCount = $derived(parseMarkdownFilesFromTokens(tokens).length);
-	const turnSummary = $derived(
-		turn.type === 'user'
-			? null
-			: summarizeTurnCommandsFromTokens(turn, tokens, commandParseOptions)
-	);
-	const autoExecCommands = $derived(
-		turnSummary ? Except_getD(turnSummary.autoExecResult, []) : []
-	);
+	const segments = $derived(parsedTurn?.segments ?? []);
+	const fileCount = $derived(parsedTurn?.extractableFileCount ?? 0);
+	const batchCommandCount = $derived(parsedTurn?.batchCommandCount ?? 0);
 	const runnableSegments = $derived(
-		segments
-			.filter((seg): seg is Extract<typeof seg, { kind: 'code' }> => seg.kind === 'code')
-			.map((seg) => ({
-				seg,
-				commands: extractBlockCommands(seg.language, seg.code, commandParseOptions)
-			}))
-			.filter((item) => item.commands.length > 0)
+		segments.filter(
+			(seg) =>
+				seg.kind !== 'prose' &&
+				seg.kind !== 'ignore_prev' &&
+				(Boolean(seg.execLang) || seg.toolCommandCount > 0)
+		)
 	);
 	const selectedSegments = $derived(
-		runnableSegments.filter((item) => Boolean(selectedBlockIds[item.seg.id]))
+		runnableSegments.filter((seg) => Boolean(selectedBlockIds[seg.id]))
 	);
 	const hasSelection = $derived(selectedSegments.length > 0);
-	const detectedCommands = $derived(turnSummary ? turnSummary.manualCommands : []);
 	const runButtonCount = $derived(
 		hasSelection
-			? selectedSegments.reduce((sum, item) => sum + item.commands.length, 0)
-			: detectedCommands.length
+			? selectedSegments.reduce(
+					(sum, seg) => sum + (seg.toolCommandCount > 0 ? seg.toolCommandCount : 1),
+					0
+				)
+			: batchCommandCount
 	);
 
 	const executedBlockResults = $derived.by(() => {
 		const list: CodeBlockResultDto[] = [];
 		for (const seg of segments) {
-			if (seg.kind !== 'code') continue;
+			if (seg.kind === 'prose' || seg.kind === 'ignore_prev') continue;
 			const res = codeResults[seg.id];
 			if (res && res.action === 'execute' && res.formattedReply) {
 				list.push(res);
@@ -242,11 +221,11 @@
 				<span class="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
 					{turn.status}
 				</span>
-				{#if detectedCommands.length > 0}
+				{#if batchCommandCount > 0}
 					<span
 						class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
 					>
-						{detectedCommands.length} cmd{detectedCommands.length === 1 ? '' : 's'}
+						{batchCommandCount} cmd{batchCommandCount === 1 ? '' : 's'}
 					</span>
 				{/if}
 			</div>
@@ -279,7 +258,7 @@
 					</button>
 				{/if}
 
-				{#if runButtonCount > 0 && (!autoExecute || autoExecCommands.length === 0 || hasSelection)}
+				{#if runButtonCount > 0}
 					<button
 						type="button"
 						onclick={() =>
@@ -287,10 +266,10 @@
 								tabId,
 								turn.id,
 								hasSelection
-									? selectedSegments.map((item) => ({
-											blockId: item.seg.id,
-											lang: item.seg.language,
-											code: item.seg.code
+									? selectedSegments.map((seg) => ({
+											blockId: seg.id,
+											lang: seg.execLang ?? seg.language,
+											code: seg.text
 										}))
 									: undefined
 							)}
@@ -308,7 +287,7 @@
 				{#if fileCount > 0}
 					<button
 						type="button"
-						onclick={() => onExtractMessage(tabId, fullAiMarkdown)}
+						onclick={() => onExtractMessage(tabId, turn.id)}
 						class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
 						title="Run ai-md-extract-and-create-files on this message"
 					>
@@ -414,13 +393,20 @@
 				{#each segments as seg (seg.id)}
 					{#if seg.kind === 'prose'}
 						<ProseMarkdown text={seg.text} />
+					{:else if seg.kind === 'ignore_prev'}
+						<div
+							class="my-1 border-t border-dashed border-zinc-700 pt-1 font-mono text-[10px] text-zinc-500"
+						>
+							ignore_prev
+						</div>
 					{:else}
 						<CodeBlockCard
 							blockId={seg.id}
 							language={seg.language}
-							code={seg.code}
-							detectedPath={seg.detectedPath}
-							{allowEmptyLangExecute}
+							code={seg.text}
+							detectedPath={seg.detectedPath ?? null}
+							execLang={seg.execLang ?? null}
+							toolCommandCount={seg.toolCommandCount}
 							selected={Boolean(selectedBlockIds[seg.id])}
 							onToggleSelect={(bId) => {
 								selectedBlockIds = { ...selectedBlockIds, [bId]: !selectedBlockIds[bId] };

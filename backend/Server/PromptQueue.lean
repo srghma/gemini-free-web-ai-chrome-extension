@@ -22,19 +22,6 @@ inductive DrainDecision where
   | sendCombined (items : Array QueuedPromptItem) (combinedText : String)
   deriving Repr, BEq
 
-def turnFullMarkdown (turn : ExtractedTurn) : String :=
-  let base := turn.chatContent.getD ""
-  if !base.isEmpty && (base.splitOn "```").length <= 1 && !turn.codeBlocks.isEmpty then
-    let missing := turn.codeBlocks.filter fun cb =>
-      let trimmed := cb.code.trimAscii.copy
-      !trimmed.isEmpty && (base.splitOn trimmed).length <= 1
-    if missing.isEmpty then base
-    else
-      let extra := missing.toList.map fun cb => s!"\n\n```{cb.language}\n{cb.code}\n```"
-      base ++ String.join extra
-  else
-    base
-
 def latestTurnHasCommands (t : TabState) : Bool :=
   match t.turns.back? with
   | none => false
@@ -152,6 +139,7 @@ mutual
             { cur with
               lastCommandFailed := false
               promptQueue := cur.promptQueue.extract dropCount cur.promptQueue.size }
+          rt.broadcastChatUpdated tabId
           rt.addLog s!"Auto-sent {dropCount} combined queued prompt(s) to [{tabId}]" .success
         else
           rt.addLog s!"Failed to auto-send queued prompt(s) to [{tabId}]" .warn
@@ -169,6 +157,7 @@ mutual
             { cur with
               lastCommandFailed := false
               promptQueue := cur.promptQueue.extract 1 cur.promptQueue.size }
+          rt.broadcastChatUpdated tabId
           rt.addLog s!"Auto-sent queued prompt to [{tabId}]" .success
         else
           rt.addLog s!"Failed to auto-send queued prompt to [{tabId}]" .warn
@@ -250,6 +239,7 @@ def moveQueuedPrompt (rt : RuntimeState) (tabId itemId : String) (dir : MoveDire
             else cur
           else cur
         else cur
+      rt.broadcastChatUpdated tabId
       rt.bumpVersion
       return true
 

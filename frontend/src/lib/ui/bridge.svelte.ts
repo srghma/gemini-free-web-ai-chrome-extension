@@ -1,15 +1,6 @@
-import type { ApplyExtractIn } from "../../../../shared/frontend/apply_extract/in";
-import type {
-  ApplyExtractOut,
-  ExtractApplyResultItem,
-} from "../../../../shared/frontend/apply_extract/out";
-import type { CancelTaskIn } from "../../../../shared/frontend/cancel_task/in";
-import type { CancelTaskOut } from "../../../../shared/frontend/cancel_task/out";
-import type { ClearPromptQueueIn } from "../../../../shared/frontend/clear_prompt_queue/in";
-import type { EditTurnIn } from "../../../../shared/frontend/edit_turn/in";
-import type { EnqueuePromptIn } from "../../../../shared/frontend/enqueue_prompt/in";
-import type { ExecuteBlockIn } from "../../../../shared/frontend/execute_block/in";
-import type { ExportTabIn } from "../../../../shared/frontend/export_tab/in";
+import type { ExtractApplyResultItem } from "../../../../shared/frontend/apply_extract/out";
+import type { FrontendWsIn } from "../../../../shared/frontend/envelope/in";
+import type { FrontendWsOut } from "../../../../shared/frontend/envelope/out";
 import type {
   ActiveTaskDto,
   CodeBlockResultDto,
@@ -18,34 +9,13 @@ import type {
   ServerConfigDto,
   TabSessionDto,
 } from "../../../../shared/frontend/get_state/out";
-import type { ListDirsIn } from "../../../../shared/frontend/list_dirs/in";
-import type { ListDirsOut } from "../../../../shared/frontend/list_dirs/out";
-import type {
-  MoveDirection,
-  MoveQueuedPromptIn,
-} from "../../../../shared/frontend/move_queued_prompt/in";
-import type { PlanExtractIn } from "../../../../shared/frontend/plan_extract/in";
-import type {
-  PlanExtractOut,
-  PlannedWriteItem,
-} from "../../../../shared/frontend/plan_extract/out";
-import type { RemoveQueuedPromptIn } from "../../../../shared/frontend/remove_queued_prompt/in";
-import type {
-  RunTurnCommandsIn,
-  SelectedBlockInput,
-} from "../../../../shared/frontend/run_turn_commands/in";
-import type { SelectVariantIn } from "../../../../shared/frontend/select_variant/in";
-import type { SendQueuedPromptNowIn } from "../../../../shared/frontend/send_queued_prompt_now/in";
-import type { SetAutoExecuteIn } from "../../../../shared/frontend/set_auto_execute/in";
-import type { SetCwdIn } from "../../../../shared/frontend/set_cwd/in";
-import type { SetCwdOut } from "../../../../shared/frontend/set_cwd/out";
+import type { MoveDirection } from "../../../../shared/frontend/move_queued_prompt/in";
+import type { PlannedWriteItem } from "../../../../shared/frontend/plan_extract/out";
+import type { SelectedBlockInput } from "../../../../shared/frontend/run_turn_commands/in";
 import type { SetServerConfigIn } from "../../../../shared/frontend/set_server_config/in";
-import type { SubmitPromptIn } from "../../../../shared/frontend/submit_prompt/in";
-import type { UpdateQueuedPromptIn } from "../../../../shared/frontend/update_queued_prompt/in";
-import type { WriteBlockIn } from "../../../../shared/frontend/write_block/in";
-import { parseMarkdownFiles } from "../shared/mdExtractor";
 
 const SELECTED_TAB_STORAGE_KEY = "gemini_bridge_selected_tab_v1";
+const MAX_CLIENT_LOGS = 300;
 
 function loadPreferredTabId(): string {
   if (typeof localStorage === "undefined") return "";
@@ -69,6 +39,10 @@ function savePreferredTabId(tabId: string): void {
   }
 }
 
+function sortTabsByCreatedAt(tabs: TabSessionDto[]): TabSessionDto[] {
+  return tabs.slice().sort((a, b) => a.createdAt - b.createdAt);
+}
+
 export interface ExtractModalState {
   open: boolean;
   tabId: string;
@@ -88,7 +62,7 @@ class BridgeUiStore {
   currentTask = $state<ActiveTaskDto | null>(null);
   homeDir = $state("");
   serverConfig = $state<ServerConfigDto>({
-    stopOnError: true,
+    stopOnError: false,
     maxRpm: 15,
     promptQueue: {
       autoSend: true,
@@ -123,10 +97,9 @@ class BridgeUiStore {
     results: null,
   });
 
-  private stateVersion = 0;
-  private polling = false;
-  private pollAbort: AbortController | null = null;
+  private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private manuallyDisconnected = false;
 
   get selectedTab(): TabSessionDto | null {
     if (this.tabs.length === 0) return null;
@@ -134,65 +107,69 @@ class BridgeUiStore {
   }
 
   connect(): void {
-    if (typeof window === "undefined" || this.polling) return;
-    this.polling = true;
-    this.stateVersion = 0;
-    void this.pollLoop();
+    if (typeof window === "undefined" || this.socket) return;
+    this.manuallyDisconnected = false;
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${proto}//${window.location.host}/ui`;
+    const ws = new WebSocket(wsUrl);
+    this.socket = ws;
+
+    ws.onopen = () => {
+      this.connected = true;
+    };
+
+    ws.onmessage = (ev: MessageEvent<string>) => {
+      try {
+        const msg = JSON.parse(ev.data) as FrontendWsOut;
+        this.applyEvent(msg);
+      } catch {
+        // Ignore malformed frames
+      }
+    };
+
+    ws.onclose = () => {
+      this.connected = false;
+      this.socket = null;
+      if (!this.manuallyDisconnected && !this.reconnectTimer) {
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = null;
+          this.connect();
+        }, 1500);
+      }
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
   }
 
   disconnect(): void {
-    this.polling = false;
+    this.manuallyDisconnected = true;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    this.pollAbort?.abort();
-    this.pollAbort = null;
+    this.socket?.close();
+    this.socket = null;
     this.connected = false;
   }
 
-  private async pollLoop(): Promise<void> {
-    while (this.polling) {
-      const ac = new AbortController();
-      this.pollAbort = ac;
-      try {
-        const res = await fetch(`/api/state?since=${this.stateVersion}`, {
-          signal: ac.signal,
-          cache: "no-store",
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const snap = (await res.json()) as GetStateOut;
-        this.connected = true;
-        this.applyState(snap);
-      } catch {
-        if (ac.signal.aborted && !this.polling) break;
-        this.connected = false;
-        await new Promise<void>((resolve) => {
-          this.reconnectTimer = setTimeout(() => {
-            this.reconnectTimer = null;
-            resolve();
-          }, 1500);
-        });
-      } finally {
-        if (this.pollAbort === ac) {
-          this.pollAbort = null;
-        }
-      }
+  private reconcileSelectedTab(): void {
+    if (this.preferredTabId && this.tabs.some((t) => t.tabId === this.preferredTabId)) {
+      this.selectedTabId = this.preferredTabId;
+    } else if (!this.selectedTabId || !this.tabs.some((t) => t.tabId === this.selectedTabId)) {
+      this.selectedTabId = this.tabs[0]?.tabId ?? "";
     }
   }
 
-  private applyState(snap: GetStateOut): void {
-    this.stateVersion = snap.version;
+  private applySnapshot(snap: GetStateOut): void {
     this.tasksCompleted = snap.tasksCompleted;
     this.tasksFailed = snap.tasksFailed;
     this.queueDepth = snap.queueDepth;
     this.currentTask = snap.currentTask;
     this.homeDir = snap.homeDir ?? "";
     this.serverConfig = snap.serverConfig;
-
-    this.tabs = snap.tabs;
+    this.tabs = sortTabsByCreatedAt(snap.tabs);
     this.logs = snap.logs;
 
     const nextResults: Record<string, CodeBlockResultDto> = {};
@@ -206,26 +183,106 @@ class BridgeUiStore {
       nextRunning[blockId] = true;
     }
     this.runningBlocks = nextRunning;
+    this.reconcileSelectedTab();
+  }
 
-    if (this.preferredTabId && snap.tabs.some((t) => t.tabId === this.preferredTabId)) {
-      this.selectedTabId = this.preferredTabId;
-    } else if (!this.selectedTabId || !snap.tabs.some((t) => t.tabId === this.selectedTabId)) {
-      this.selectedTabId = snap.tabs[0]?.tabId ?? "";
+  private applyEvent(msg: FrontendWsOut): void {
+    switch (msg.tag) {
+      case "chatsStateSnapshot":
+        this.applySnapshot(msg.value);
+        return;
+
+      case "chatCreated": {
+        const filtered = this.tabs.filter((t) => t.tabId !== msg.value.tabId);
+        this.tabs = sortTabsByCreatedAt([...filtered, msg.value]);
+        this.reconcileSelectedTab();
+        return;
+      }
+
+      case "chatUpdated": {
+        const exists = this.tabs.some((t) => t.tabId === msg.value.tabId);
+        const next = exists
+          ? this.tabs.map((t) => (t.tabId === msg.value.tabId ? msg.value : t))
+          : [...this.tabs, msg.value];
+        this.tabs = sortTabsByCreatedAt(next);
+        this.reconcileSelectedTab();
+        return;
+      }
+
+      case "chatRemoved":
+        this.tabs = this.tabs.filter((t) => t.tabId !== msg.value.tabId);
+        this.reconcileSelectedTab();
+        return;
+
+      case "settingsUpdated":
+        this.serverConfig = msg.value;
+        return;
+
+      case "taskUpdated": {
+        this.currentTask = msg.value.currentTask;
+        this.queueDepth = msg.value.queueDepth;
+        this.tasksCompleted = msg.value.tasksCompleted;
+        this.tasksFailed = msg.value.tasksFailed;
+        const nextRunning: Record<string, boolean> = {};
+        for (const bid of msg.value.runningBlockIds) {
+          nextRunning[bid] = true;
+        }
+        this.runningBlocks = nextRunning;
+        return;
+      }
+
+      case "logAppended": {
+        const next = [...this.logs, msg.value];
+        this.logs =
+          next.length > MAX_CLIENT_LOGS ? next.slice(next.length - MAX_CLIENT_LOGS) : next;
+        return;
+      }
+
+      case "codeResultUpdated": {
+        const nextRunning = { ...this.runningBlocks };
+        delete nextRunning[msg.value.blockId];
+        this.runningBlocks = nextRunning;
+        this.codeResults = { ...this.codeResults, [msg.value.blockId]: msg.value };
+        return;
+      }
+
+      case "dirsResult":
+        if (msg.value.tabId === this.selectedTabId) {
+          this.dirSuggestions = msg.value.dirs;
+        }
+        return;
+
+      case "cwdResult":
+        this.cwdError = msg.value.ok ? "" : msg.value.error || "Failed changing directory";
+        return;
+
+      case "extractPlan": {
+        const selected: Record<string, boolean> = {};
+        for (const item of msg.value.items) {
+          selected[item.relativePath] = item.action === "CREATE" || item.action === "UPDATE";
+        }
+        this.extractModal = {
+          ...this.extractModal,
+          loading: false,
+          planned: msg.value.items,
+          selected,
+        };
+        return;
+      }
+
+      case "extractApplied":
+        this.extractModal = {
+          ...this.extractModal,
+          applying: false,
+          results: msg.value.results,
+        };
+        return;
     }
   }
 
-  private async postJson<TIn, TOut = unknown>(path: string, body: TIn): Promise<TOut | null> {
-    try {
-      const res = await fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) return null;
-      return (await res.json()) as TOut;
-    } catch {
-      return null;
-    }
+  private send(msg: FrontendWsIn): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify(msg));
   }
 
   selectTab(tabId: string): void {
@@ -236,27 +293,18 @@ class BridgeUiStore {
     this.dirSuggestions = [];
   }
 
-  async listDirs(tabId: string, partial: string): Promise<void> {
-    const out = await this.postJson<ListDirsIn, ListDirsOut>("/api/fs/list-dirs", {
-      tabId,
-      partial,
-    });
-    if (out && out.tabId === tabId) {
-      this.dirSuggestions = out.dirs;
-    }
+  listDirs(tabId: string, partial: string): void {
+    this.send({ tag: "listDirs", value: { tabId, partial } });
   }
 
-  async setCwd(tabId: string, cwd: string): Promise<void> {
+  setCwd(tabId: string, cwd: string): void {
     this.cwdError = "";
     this.dirSuggestions = [];
-    const out = await this.postJson<SetCwdIn, SetCwdOut>("/api/tabs/set-cwd", { tabId, cwd });
-    if (out && !out.ok) {
-      this.cwdError = out.error || "Failed changing directory";
-    }
+    this.send({ tag: "setCwd", value: { tabId, cwd } });
   }
 
   setAutoExecute(tabId: string, autoExecute: boolean): void {
-    void this.postJson<SetAutoExecuteIn>("/api/tabs/set-auto-execute", { tabId, autoExecute });
+    this.send({ tag: "setAutoExecute", value: { tabId, autoExecute } });
   }
 
   executeBlock(
@@ -267,75 +315,54 @@ class BridgeUiStore {
     autoSubmit = false,
   ): void {
     this.runningBlocks = { ...this.runningBlocks, [blockId]: true };
-    void this.postJson<ExecuteBlockIn>("/api/tabs/execute-block", {
-      tabId,
-      blockId,
-      lang,
-      code,
-      autoSubmit,
+    this.send({
+      tag: "executeBlock",
+      value: { tabId, blockId, lang, code, autoSubmit },
     });
   }
 
   writeBlock(tabId: string, blockId: string, path: string, code: string): void {
     this.runningBlocks = { ...this.runningBlocks, [blockId]: true };
-    void this.postJson<WriteBlockIn>("/api/tabs/write-block", { tabId, blockId, path, code });
+    this.send({ tag: "writeBlock", value: { tabId, blockId, path, code } });
   }
 
   cancelTask(taskId?: number, blockId?: string): void {
-    const body: CancelTaskIn = {
-      ...(taskId !== undefined ? { taskId } : {}),
-      ...(blockId !== undefined ? { blockId } : {}),
-    };
-    void this.postJson<CancelTaskIn, CancelTaskOut>("/api/tasks/cancel", body);
-  }
-
-  editTurn(tabId: string, turnId: string, chatContent: string): void {
-    void this.postJson<EditTurnIn>("/api/tabs/edit-turn", { tabId, turnId, chatContent });
-  }
-
-  runTurnCommands(tabId: string, turnId: string, selectedBlocks?: SelectedBlockInput[]): void {
-    void this.postJson<RunTurnCommandsIn>("/api/tabs/run-turn-commands", {
-      tabId,
-      turnId,
-      ...(selectedBlocks && selectedBlocks.length > 0 ? { selectedBlocks } : {}),
+    this.send({
+      tag: "cancelTask",
+      value: {
+        ...(taskId !== undefined ? { taskId } : {}),
+        ...(blockId !== undefined ? { blockId } : {}),
+      },
     });
   }
 
-  async openExtractModal(tabId: string, rawMarkdown: string): Promise<void> {
-    const blocks = parseMarkdownFiles(rawMarkdown);
+  editTurn(tabId: string, turnId: string, chatContent: string): void {
+    this.send({ tag: "editTurn", value: { tabId, turnId, chatContent } });
+  }
+
+  runTurnCommands(tabId: string, turnId: string, selectedBlocks?: SelectedBlockInput[]): void {
+    this.send({
+      tag: "runTurnCommands",
+      value: {
+        tabId,
+        turnId,
+        ...(selectedBlocks && selectedBlocks.length > 0 ? { selectedBlocks } : {}),
+      },
+    });
+  }
+
+  openExtractModal(tabId: string, turnId: string): void {
     this.extractModal = {
       open: true,
       tabId,
       cwd: this.selectedTab?.cwd ?? "",
-      loading: blocks.length > 0,
+      loading: true,
       applying: false,
       planned: [],
       selected: {},
       results: null,
     };
-    if (blocks.length > 0) {
-      const out = await this.postJson<PlanExtractIn, PlanExtractOut>("/api/fs/plan-extract", {
-        tabId,
-        items: blocks.map((b) => ({
-          relativePath: b.relativePath,
-          content: b.content,
-        })),
-      });
-      if (out) {
-        const selected: Record<string, boolean> = {};
-        for (const item of out.items) {
-          selected[item.relativePath] = item.action === "CREATE" || item.action === "UPDATE";
-        }
-        this.extractModal = {
-          ...this.extractModal,
-          loading: false,
-          planned: out.items,
-          selected,
-        };
-      } else {
-        this.extractModal = { ...this.extractModal, loading: false };
-      }
-    }
+    this.send({ tag: "planExtract", value: { tabId, turnId } });
   }
 
   toggleExtractItem(relPath: string): void {
@@ -356,7 +383,7 @@ class BridgeUiStore {
     this.extractModal = { ...this.extractModal, selected: next };
   }
 
-  async applySelectedExtract(): Promise<void> {
+  applySelectedExtract(): void {
     const chosen = this.extractModal.planned
       .filter((item) => this.extractModal.selected[item.relativePath])
       .map((item) => ({
@@ -366,15 +393,10 @@ class BridgeUiStore {
     if (chosen.length === 0) return;
 
     this.extractModal = { ...this.extractModal, applying: true };
-    const out = await this.postJson<ApplyExtractIn, ApplyExtractOut>("/api/fs/apply-extract", {
-      tabId: this.extractModal.tabId,
-      items: chosen,
+    this.send({
+      tag: "applyExtract",
+      value: { tabId: this.extractModal.tabId, items: chosen },
     });
-    this.extractModal = {
-      ...this.extractModal,
-      applying: false,
-      results: out?.results ?? [],
-    };
   }
 
   closeExtractModal(): void {
@@ -382,7 +404,7 @@ class BridgeUiStore {
   }
 
   selectVariant(tabId: string, variantIndex: number): void {
-    void this.postJson<SelectVariantIn>("/api/tabs/select-variant", { tabId, variantIndex });
+    this.send({ tag: "selectVariant", value: { tabId, variantIndex } });
   }
 
   sendExecutionResults(tabId: string, results: CodeBlockResultDto[]): void {
@@ -395,7 +417,7 @@ class BridgeUiStore {
   }
 
   submitPrompt(tabId: string, text: string): void {
-    void this.postJson<SubmitPromptIn>("/api/tabs/submit-prompt", { tabId, text });
+    this.send({ tag: "submitPrompt", value: { tabId, text } });
   }
 
   hasActiveTask(tabId: string): boolean {
@@ -406,38 +428,35 @@ class BridgeUiStore {
   }
 
   enqueuePrompt(tabId: string, text: string): void {
-    void this.postJson<EnqueuePromptIn>("/api/prompt-queue/enqueue", { tabId, text });
+    this.send({ tag: "enqueuePrompt", value: { tabId, text } });
   }
 
   removeQueuedPrompt(tabId: string, id: string): void {
-    void this.postJson<RemoveQueuedPromptIn>("/api/prompt-queue/remove", { tabId, id });
+    this.send({ tag: "removeQueuedPrompt", value: { tabId, id } });
   }
 
   updateQueuedPrompt(tabId: string, id: string, text: string): void {
-    void this.postJson<UpdateQueuedPromptIn>("/api/prompt-queue/update", { tabId, id, text });
+    this.send({ tag: "updateQueuedPrompt", value: { tabId, id, text } });
   }
 
   clearPromptQueue(tabId: string): void {
-    void this.postJson<ClearPromptQueueIn>("/api/prompt-queue/clear", { tabId });
+    this.send({ tag: "clearPromptQueue", value: { tabId } });
   }
 
   moveQueuedPrompt(tabId: string, id: string, direction: MoveDirection): void {
-    void this.postJson<MoveQueuedPromptIn>("/api/prompt-queue/move", { tabId, id, direction });
+    this.send({ tag: "moveQueuedPrompt", value: { tabId, id, direction } });
   }
 
   sendQueuedPromptNow(tabId: string, id?: string): void {
-    void this.postJson<SendQueuedPromptNowIn>("/api/prompt-queue/send-now", {
-      tabId,
-      id: id ?? "",
-    });
+    this.send({ tag: "sendQueuedPromptNow", value: { tabId, id: id ?? "" } });
   }
 
   setServerConfig(patch: SetServerConfigIn): void {
-    void this.postJson<SetServerConfigIn>("/api/config", patch);
+    this.send({ tag: "setServerConfig", value: patch });
   }
 
   exportTab(tabId: string): void {
-    void this.postJson<ExportTabIn>("/api/tabs/export", { tabId });
+    this.send({ tag: "exportTab", value: { tabId } });
   }
 }
 

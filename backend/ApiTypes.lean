@@ -19,6 +19,8 @@ import ApiTypes.Frontend.EditTurn.In
 import ApiTypes.Frontend.EditTurn.Out
 import ApiTypes.Frontend.EnqueuePrompt.In
 import ApiTypes.Frontend.EnqueuePrompt.Out
+import ApiTypes.Frontend.Envelope.In
+import ApiTypes.Frontend.Envelope.Out
 import ApiTypes.Frontend.ExecuteBlock.In
 import ApiTypes.Frontend.ExecuteBlock.Out
 import ApiTypes.Frontend.ExportTab.In
@@ -108,5 +110,7 @@ def allTsDecls : List TsJsonCodecExtra.TsDecl :=
   ++ ApiTypes.Frontend.SendQueuedPromptNow.outDecls
   ++ ApiTypes.Frontend.SetServerConfig.inDecls
   ++ ApiTypes.Frontend.SetServerConfig.outDecls
+  ++ ApiTypes.Frontend.Envelope.inDecls
+  ++ ApiTypes.Frontend.Envelope.outDecls
 
 end ApiTypes

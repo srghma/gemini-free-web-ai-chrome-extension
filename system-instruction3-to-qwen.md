@@ -2,7 +2,7 @@ You are in /home/srghma/projects/gemini-free-web-ai
 
  gemini-free-web-ai  lez . --only-files --recurse --color=never --icons=never --json --git-ignore --include-glob '*.lean' --include-glob '*.ts' -I 'golden' | lez-compact
 ./: Main.lean
-  backend/: AiResponseParser.lean, AiResponseParserSpec.lean, ApiTypes.lean, Codec.lean, Common.lean, GenerateGoogleAiFunctions.lean, JsonCodec.lean, JsonCodecExtra.lean, LenientJsonParser.lean, NonEmptyExtra.lean, RawExecute.lean, Server.lean, ServerSpec.lean, TsJsonCodecExtra.lean
+  backend/: AiResponseParser.lean, AiResponseParserSpec.lean, ApiTypes.lean, Codec.lean, Common.lean, GenerateTs.lean, JsonCodec.lean, JsonCodecExtra.lean, LenientJsonParser.lean, NonEmptyExtra.lean, RawExecute.lean, Server.lean, ServerSpec.lean, TsJsonCodecExtra.lean
     AiResponseParser/: AilibCommand.lean, CommandParser.lean, JsonToolProviders.lean, LangDetect.lean, Lexer.lean, MdExtractor.lean, MultilineCodeBlocks.lean, ParseItExtra.lean, StringUtils.lean, ToolCallMapper.lean, Types.lean, ValidFilePath.lean, ValidMinutesDuration.lean
       {AilibCommand,ValidFilePath,ValidMinutesDuration}/: JsonCodec.lean
       KnownCodeLanguages/: FromFence.lean, JsonCodec.lean, LexSpec.lean, ToFence.lean, Types.lean
@@ -19,16 +19,16 @@ You are in /home/srghma/projects/gemini-free-web-ai
         {Envelope,ExportChatJson,TabChatUpdate,TabConnected,TabDisconnected}/: In.lean
         {SelectVariant,StatusRunning,SubmitPrompt,TriggerExport}/: Out.lean
       Frontend/
-        {ApplyExtract,CancelTask,ClearPromptQueue,EditTurn,EnqueuePrompt,ExecuteBlock,ExportTab,GetState,ListDirs,MoveQueuedPrompt,PlanExtract,RemoveQueuedPrompt,RunTurnCommands,SelectVariant,SendQueuedPromptNow,SetAutoExecute,SetCwd,SetServerConfig,SubmitPrompt,UpdateQueuedPrompt,WriteBlock}/: In.lean, Out.lean
+        {ApplyExtract,CancelTask,ClearPromptQueue,EditTurn,EnqueuePrompt,Envelope,ExecuteBlock,ExportTab,GetState,ListDirs,MoveQueuedPrompt,PlanExtract,RemoveQueuedPrompt,RunTurnCommands,SelectVariant,SendQueuedPromptNow,SetAutoExecute,SetCwd,SetServerConfig,SubmitPrompt,UpdateQueuedPrompt,WriteBlock}/: In.lean, Out.lean
     Common/: CommandExec.lean, Exec.lean, Formatter.lean
     {GenerateTs,RawExecute}/: Main.lean
     JsonCodec/: Basic.lean, Common.lean, Compat.lean, Constructors.lean, Error.lean, Migration.lean, Sum.lean
     JsonCodecExtra/: PathCodec.lean
     LenientJsonParser/: Core.lean, Spans.lean, Tests.lean
     NonEmptyExtra/: JsonCodec.lean
-    Server/: Config.lean, Http.lean, Main.lean, PidLock.lean, Queue.lean, Runner.lean, State.lean, Task.lean, Worker.lean
+    Server/: Config.lean, FsOps.lean, Http.lean, Logger.lean, Main.lean, PidLock.lean, PromptQueue.lean, Queue.lean, RateLimiter.lean, Runner.lean, Settings.lean, State.lean, TabDispatch.lean, Task.lean, TurnParser.lean, Worker.lean, WsRouter.lean
     ServerSpec/: Spec.lean
-      Runner/: Spec.lean, Utils.lean
+      Runner/: Spec.lean
     TsJsonCodecExtra/: Codec.lean, Constructors.lean, Schema.lean
   core/: array_match.ts, array.ts, assertEqArrays.ts, asserts.ts, char.ts, confirmStable.ts, deepEqual.ts, delay.ts, entries.ts, enum.ts, iterator.ts, lazy.ts, LoadingOrErrorOrSuccess.ts, map-get-set-using-normalizer.ts, map.ts, memoize-async.ts, memoize.ts, nil.ts, non-empty-array.ts, non-empty-map.ts, non-empty-record.ts, non-empty-set.ts, non-empty-string-trimmed.ts, non-empty-string.ts, pluralize.ts, pojo.ts, record.ts, retry.ts, selectOption.ts, sets-get-set-using-normalizer.ts, sets.ts, sort.ts, string.ts, stringToUid.ts, these-named.ts, these.ts, toBoolean.ts, toHex.ts, toValidDate.ts, types.ts, undefined.ts, uuid.ts, withError.ts, zipStrictObjects.ts
     number/: countDigitsBeforeAndAfterDot.ts, nOfDigitsAfterDot.ts, nOfDigitsBeforeDot.ts
@@ -43,28 +43,27 @@ You are in /home/srghma/projects/gemini-free-web-ai
         {chatgpt,deepseek,qwen}/: index.ts, networkParser.ts, promptBox.ts
         kimi/
         shared/: composer.ts, markdown.ts, openaiSseTools.ts, sse.ts
+      shared/: toolCallSchemas.ts
+        toolCalls/: jsonScan.ts
       ui/: autoScroll.ts, statusBadge.ts
       utils/: dom.ts
       ws/: client.ts
     tests/: chatgptParser.test.ts, deepseekParser.test.ts, networkParser.test.ts, qwenParser.test.ts, variantDetector.test.ts
   frontend/: vite.config.ts
-    {server,static}/
-    src/: app.d.ts, cli.ts
+    src/: app.d.ts
       lib/: index.ts
         {assets,components}/
-        server/: env.ts, formatter.ts, fsOps.ts, httpStatic.ts, logger.ts, oomGuard.ts, orchestrator.ts, orchestratorDispatch.ts, orchestratorQueue.ts, orchestratorQueueState.ts, orchestratorTransport.ts, orchestratorVotes.ts, promptQueue.ts, runner.ts, settings.ts, state.ts, types.ts, wsHandlers.ts
-        ui/: bridge.svelte.ts, markdown.ts, uiConfig.svelte.ts
+        ui/: bridge.svelte.ts, uiConfig.svelte.ts
       routes/
-    tests/: fsOps.test.ts, logger.test.ts, promptQueue.test.ts, runner.test.ts, settings.test.ts, state.test.ts
-  shared/: commandParser.ts, langDetect.ts, mdExtractor.ts, responseBlocks.ts, toolCallMapper.ts, toolCalls.ts, toolCallSchemas.ts, types.ts, xmlProtocol.ts
+    static/
+  shared/
     common/
       {preference_vote,turn}/: types.ts
     extension/
       {envelope,export_chat_json,tab_chat_update,tab_connected,tab_disconnected}/: in.ts
       {select_variant,status_running,submit_prompt,trigger_export}/: out.ts
     frontend/
-      {apply_extract,cancel_task,clear_prompt_queue,edit_turn,enqueue_prompt,execute_block,export_tab,get_state,list_dirs,move_queued_prompt,plan_extract,remove_queued_prompt,run_turn_commands,select_variant,send_queued_prompt_now,set_auto_execute,set_cwd,set_server_config,submit_prompt,update_queued_prompt,write_block}/: in.ts, out.ts
-    toolCalls/: instructions.ts, jsonProviders.ts, jsonScan.ts, markup.ts, types.ts
+      {apply_extract,cancel_task,clear_prompt_queue,edit_turn,enqueue_prompt,envelope,execute_block,export_tab,get_state,list_dirs,move_queued_prompt,plan_extract,remove_queued_prompt,run_turn_commands,select_variant,send_queued_prompt_now,set_auto_execute,set_cwd,set_server_config,submit_prompt,update_queued_prompt,write_block}/: in.ts, out.ts
 
 use this protocol to interact with project
 

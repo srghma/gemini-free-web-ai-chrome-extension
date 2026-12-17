@@ -74,7 +74,7 @@ def listDirectories (cwd : String) (partialPath : String) : IO (Array String) :=
     return #[]
 
 /-- Preview creating/updating extracted files relative to `cwd`. -/
-def planWriteFiles (cwd : String) (items : Array ExtractFileInput) :
+def planWriteFiles (cwd : String) (items : Array ApplyExtractFileInput) :
     IO (Array PlannedWriteItem) := do
   let baseDir : System.FilePath := ⟨cwd⟩
   let mut out : Array PlannedWriteItem := #[]

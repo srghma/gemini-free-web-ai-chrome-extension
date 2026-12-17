@@ -12,8 +12,6 @@ structure CliArgs where
   staticDir : Option String := none
   exportsDir : Option String := none
   settingsPath : Option String := none
-  stopOnError : Bool := false
-  maxRpm : Nat := 15
   showHelp : Bool := false
   deriving Repr, Inhabited
 
@@ -26,8 +24,6 @@ structure ServerConfig where
   staticDir : String
   exportsDir : String
   settingsPath : Option String := none
-  stopOnError : Bool := false
-  maxRpm : Nat := 15
   deriving Repr, Inhabited
 
 private def stripPrefixVal (arg prefixStr : String) : String :=
@@ -48,11 +44,6 @@ def parseCli (args : List String) : Except String CliArgs :=
     | "--static-dir" :: v :: xs => go xs { acc with staticDir := some v }
     | "--exports-dir" :: v :: xs => go xs { acc with exportsDir := some v }
     | "--settings-path" :: v :: xs => go xs { acc with settingsPath := some v }
-    | "--stop-on-error" :: xs => go xs { acc with stopOnError := true }
-    | "--max-rpm" :: v :: xs =>
-      match v.toNat? with
-      | some n => go xs { acc with maxRpm := n }
-      | none => .error s!"Invalid --max-rpm: {v}"
     | arg :: xs =>
       if arg.startsWith "--host=" then
         go xs { acc with host := stripPrefixVal arg "--host=" }
@@ -71,11 +62,6 @@ def parseCli (args : List String) : Except String CliArgs :=
         go xs { acc with exportsDir := some (stripPrefixVal arg "--exports-dir=") }
       else if arg.startsWith "--settings-path=" then
         go xs { acc with settingsPath := some (stripPrefixVal arg "--settings-path=") }
-      else if arg.startsWith "--max-rpm=" then
-        let v := stripPrefixVal arg "--max-rpm="
-        match v.toNat? with
-        | some n => go xs { acc with maxRpm := n }
-        | none => .error s!"Invalid --max-rpm: {v}"
       else if arg.startsWith "-" then
         .error s!"Unknown option: {arg}"
       else
@@ -92,8 +78,6 @@ def printUsage : IO Unit := do
   IO.println "  --static-dir <path>     Static SPA directory (default: ../frontend/build)"
   IO.println "  --exports-dir <path>    Directory for chat JSON exports (default: ../exports)"
   IO.println "  --settings-path <path>  Override settings JSON path"
-  IO.println "  --stop-on-error         Stop a batch on first failed command"
-  IO.println "  --max-rpm <n>           Per-tab max AI requests per minute (default: 15, 0 = unlimited)"
   IO.println "  -h, --help              Show this help"
 
 private def resolveAbsStr (cwd : System.FilePath) (raw : String) : IO String := do
@@ -127,8 +111,6 @@ def resolveConfig (args : CliArgs) : IO ServerConfig := do
     staticDir := staticDir
     exportsDir := exportsDir
     settingsPath := settingsPath
-    stopOnError := args.stopOnError
-    maxRpm := args.maxRpm
   }
 
 end Server

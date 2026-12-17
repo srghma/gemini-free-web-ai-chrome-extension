@@ -18,3 +18,23 @@ export interface ExtractedTurn {
   chatContent?: string;
   codeBlocks: ExtractedCodeBlock[];
 }
+
+export type ParsedSegmentKind = "prose" | "code" | "command" | "tool_calls" | "ignore_prev";
+
+export interface ParsedTurnSegmentDto {
+  id: string;
+  kind: ParsedSegmentKind;
+  text: string;
+  language: string;
+  detectedPath?: string;
+  execLang?: string;
+  toolCommandCount: number;
+  isBatchExecutable: boolean;
+}
+
+export interface ParsedTurnDto {
+  turnId: string;
+  segments: ParsedTurnSegmentDto[];
+  batchCommandCount: number;
+  extractableFileCount: number;
+}

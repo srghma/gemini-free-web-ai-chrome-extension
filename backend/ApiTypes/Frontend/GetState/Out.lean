@@ -80,6 +80,7 @@ structure CodeBlockResultDto where
 
 structure TabSessionDto where
   tabId : String
+  createdAt : Nat := 0
   provider : Option String := none
   title : String
   isPrinting : Bool
@@ -89,6 +90,7 @@ structure TabSessionDto where
   autoExecute : Bool
   lastSeen : String
   turns : Array ExtractedTurn
+  parsedTurns : Array ParsedTurnDto := #[]
   pendingVariantChoice : Option PreferenceVoteData := none
   tasksCompleted : Nat
   tasksFailed : Nat
@@ -203,6 +205,7 @@ def tabSessionDtoNamed : TsNamedCodec TabSessionDto :=
     object "TabSessionDto" <|
       TabSessionDto.mk
         <$> (·.tabId) ~: prop "tabId" string
+        <*> (·.createdAt) ~: propDefaultReq "createdAt" 0 nat
         <*> (·.provider) ~: propOptional "provider" string
         <*> (·.title) ~: prop "title" string
         <*> (·.isPrinting) ~: prop "isPrinting" boolean
@@ -212,6 +215,7 @@ def tabSessionDtoNamed : TsNamedCodec TabSessionDto :=
         <*> (·.autoExecute) ~: prop "autoExecute" boolean
         <*> (·.lastSeen) ~: prop "lastSeen" string
         <*> (·.turns) ~: prop "turns" (array extractedTurnNamed.codec)
+        <*> (·.parsedTurns) ~: propDefaultReq "parsedTurns" #[] (array parsedTurnDtoNamed.codec)
         <*> (·.pendingVariantChoice) ~: prop "pendingVariantChoice" (nullable preferenceVoteDataNamed.codec)
         <*> (·.tasksCompleted) ~: prop "tasksCompleted" nat
         <*> (·.tasksFailed) ~: prop "tasksFailed" nat

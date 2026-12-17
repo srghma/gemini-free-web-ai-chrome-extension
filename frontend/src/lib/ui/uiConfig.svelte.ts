@@ -3,7 +3,6 @@ export interface UiConfig {
   maxCodeLines: number;
   foldUserMessages: boolean;
   compactMode: boolean;
-  allowEmptyLangExecute: boolean;
 }
 
 const STORAGE_KEY = "gemini_bridge_ui_config_v1";
@@ -13,7 +12,6 @@ const DEFAULT_CONFIG: UiConfig = {
   maxCodeLines: 20,
   foldUserMessages: true,
   compactMode: true,
-  allowEmptyLangExecute: true,
 };
 
 function loadInitial(): UiConfig {
