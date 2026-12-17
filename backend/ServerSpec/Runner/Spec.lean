@@ -111,15 +111,18 @@ private def httpCall (port : UInt16) (method path : String) (body : Option Strin
 private structure TestServer where
   port : UInt16
 
-private def findServerExe : IO String := do
-  for cand in ["./.lake/build/bin/server", "backend/.lake/build/bin/server"] do
-    if ← (cand : System.FilePath).pathExists then
-      return cand
-  throw <| IO.userError "server binary not found (build it: lake build server)"
+private def findBackendDir : IO System.FilePath := do
+  for (marker, dir) in [
+    ("./lakefile.toml", "."),
+    ("backend/lakefile.toml", "backend")
+  ] do
+    if ← (marker : System.FilePath).pathExists then
+      return ⟨dir⟩
+  throw <| IO.userError "backend Lake project not found (expected lakefile.toml)"
 
 private def withTestServer (workspace : String) (staticDir : String := workspace)
     (body : TestServer → IO Unit) : IO Unit := do
-  let exe ← findServerExe
+  let backendDir ← findBackendDir
   let port : UInt16 := 18769
   let args := #[
     "--host", "127.0.0.1",
@@ -131,8 +134,10 @@ private def withTestServer (workspace : String) (staticDir : String := workspace
     "--settings-path", s!"{workspace}/settings.json"
   ]
   let child ← IO.Process.spawn {
-    cmd := exe
-    args := args
+    cmd := "lake"
+    args := #["exe", "server"] ++ args
+    cwd := some backendDir
+    setsid := true
     stdin := .null
     stdout := .null
     stderr := .null

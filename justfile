@@ -23,7 +23,7 @@ check: srv-check backend-check
 lint: ext-lint srv-lint
 test: ext-test backend-test
 
-build: backend-generate-ts ext-build srv-build backend-lake-build-all
+build: backend-generate-ts backend-generate-google-ai-functions ext-build srv-build
 
 serve: build backend-exe-server
 
@@ -62,19 +62,18 @@ backend-gen-roots:
 
 backend-generate-ts:
     rm -rdf ./shared
-    cd backend && lake build generate-ts && lake exe generate-ts ../shared
+    cd backend && lake exe generate-ts ../shared
+
+backend-generate-google-ai-functions:
+    cd backend && lake exe generate-google-ai-functions ../google-ai-functions.json
 
 backend-exe-server:
-    cd backend && ./.lake/build/bin/server --port 5173 --static-dir ../frontend/build
-
-backend-lake-build-all:
-    cd backend && lake build Common AiResponseParser AiResponseParserSpec Server ServerSpec RawExecute.Main TsJsonCodecExtra ApiTypes GenerateTs.Main GenerateGoogleAiFunctions ai-response-parser-spec raw-execute generate-ts generate-google-ai-functions server server-spec
+    cd backend && lake exe server --port 5173 --static-dir ../frontend/build
 
 backend-test:
-    cd backend && ./.lake/build/bin/ai-response-parser-spec
-    cd backend && ./.lake/build/bin/server-spec
+    cd backend && lake exe ai-response-parser-spec
+    cd backend && lake exe server-spec
 
 backend-check:
     python3 backend/check-modules.py
-    just backend-lake-build-all
     just backend-test
