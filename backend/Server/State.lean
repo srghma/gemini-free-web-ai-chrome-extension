@@ -190,7 +190,8 @@ def RuntimeState.sendUiConn (conn : LeanTea.Net.WebSocketServer.Conn) (ev : Fron
   try
     conn.sendText txt
     return true
-  catch _ =>
+  catch e =>
+    IO.eprintln s!"[State] Failed to send message to ext socket {tabId}: {e}"
     return false
 
 def RuntimeState.broadcastUi (rt : RuntimeState) (ev : FrontendWsOut) : IO Unit := do
@@ -201,7 +202,8 @@ def RuntimeState.broadcastUi (rt : RuntimeState) (ev : FrontendWsOut) : IO Unit 
   for (cid, conn) in conns do
     try
       conn.sendText txt
-    catch _ =>
+    catch e =>
+      IO.eprintln s!"[State] Failed to send message to UI socket {cid}: {e}"
       deadIds := cid :: deadIds
   if !deadIds.isEmpty then
     rt.uiSockets.atomically do
@@ -312,7 +314,8 @@ def RuntimeState.sendWsCodec {α : Type} (rt : RuntimeState) (tabId : String)
       let rot ← rt.getLogRotation
       rt.logger.logRawWs "SEND" tabId txt rot
       return true
-    catch _ =>
+    catch e =>
+      IO.eprintln s!"[State] Failed to send message to ext socket {tabId}: {e}"
       rt.extSockets.atomically do
         set ((← get).filter (fun p => p.1 != tabId))
       return false

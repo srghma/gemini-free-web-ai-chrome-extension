@@ -156,8 +156,11 @@ def loadSettings (cfg : ServerConfig) : IO PersistedDefaultSettings := do
     let content ← IO.FS.readFile filePath
     match Json.parse content with
     | .ok j => decodeSettings j cfg.workspaceRoot checkDirExists
-    | .error _ => return defaults
-  catch _ =>
+    | .error e =>
+      IO.eprintln s!"[Settings] Failed to parse settings JSON from {filePath}: {e}"
+      return defaults
+  catch e =>
+    IO.eprintln s!"[Settings] Failed to load settings from {filePath}: {e}"
     return defaults
 
 def saveSettingsFile (cfg : ServerConfig) (settings : PersistedDefaultSettings) : IO Unit := do
@@ -166,8 +169,8 @@ def saveSettingsFile (cfg : ServerConfig) (settings : PersistedDefaultSettings) 
     if let some parent := filePath.parent then
       IO.FS.createDirAll parent
     IO.FS.writeFile filePath (encodeSettings settings |>.pretty)
-  catch _ =>
-    pure ()
+  catch e =>
+    IO.eprintln s!"[Settings] Failed to save settings to {filePath}: {e}"
 
 def patchAndSaveSettings (cfg : ServerConfig) (current : PersistedDefaultSettings)
     (patch : PersistedDefaultSettingsPatch) : IO PersistedDefaultSettings := do

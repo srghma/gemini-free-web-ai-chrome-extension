@@ -18,7 +18,8 @@ def readPid (path : String) : IO (Option Nat) := do
   try
     let text ← IO.FS.readFile path
     return text.trimAscii.toString.toNat?
-  catch _ =>
+  catch e =>
+    IO.eprintln s!"[PidLock] Failed to read PID file {path}: {e}"
     return none
 
 /-- Check whether `pid` is a live process (kill -0 equivalent). -/
@@ -56,7 +57,8 @@ def releasePidLock (cfg : ServerConfig) : IO Unit := do
     if pid == myPid.toNat then
       try
         IO.FS.removeFile path
-      catch _ => pure ()
+      catch e =>
+        IO.eprintln s!"[PidLock] Failed to remove stale PID file {path}: {e}"
   | none => pure ()
 
 end Server
