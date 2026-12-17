@@ -1,7 +1,7 @@
 import { Except_error, Except_ok, type Except } from "@core/types";
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
-import { getActionButtonsNearInput } from "../shared/composer";
+import { getActionButtonsNearInput, getComposerControlsRoot } from "../shared/composer";
 import {
   isVisible,
   readComposerText,
@@ -30,30 +30,58 @@ export function getChatGptStopButton(): HTMLButtonElement | null {
   return candidates.find((btn) => isVisible(btn)) ?? null;
 }
 
+function getChatGptComposerRoot(input: HTMLElement): HTMLElement {
+  return input.closest<HTMLElement>("form, fieldset") ?? getComposerControlsRoot(input);
+}
+
+function getChatGptAttachmentElements(input: HTMLElement): HTMLElement[] {
+  const root = getChatGptComposerRoot(input);
+  const selectors = [
+    "[data-composer-attachments]",
+    '[data-testid="composer-attachment"]',
+    '[data-testid*="attachment" i]',
+    '[aria-label*="remove file" i]',
+    '[aria-label*="remove attachment" i]',
+    '[aria-label*="quitar archivo" i]',
+    '[aria-label*="eliminar archivo" i]',
+  ];
+  return Array.from(root.querySelectorAll<HTMLElement>(selectors.join(","))).filter((el) => {
+    if (el.matches("[data-composer-attachments]")) return el.children.length > 0;
+    return isVisible(el);
+  });
+}
+
+function hasChatGptAttachments(input: HTMLElement): boolean {
+  return getChatGptAttachmentElements(input).length > 0;
+}
+
 export function getChatGptSendButton(): HTMLButtonElement | null {
+  const input = getChatGptInput();
+  if (!input) return null;
+  const root = getChatGptComposerRoot(input);
   const candidates = Array.from(
-    document.querySelectorAll<HTMLButtonElement>(
-      'button[data-testid="send-button"], button[aria-label*="Send prompt" i], form button[type="submit"]'
+    root.querySelectorAll<HTMLButtonElement>(
+      'button[data-testid="send-button"], button[aria-label*="Send prompt" i], button[aria-label*="Enviar" i], button[type="submit"]'
     )
   );
   const explicit = candidates.find((btn) => isVisible(btn));
   if (explicit) return explicit;
 
-  const input = getChatGptInput();
-  if (!input || readComposerText(input).trim().length === 0) return null;
   const controls = getActionButtonsNearInput(input);
   for (let i = controls.length - 1; i >= 0; i -= 1) {
     const control = controls[i];
     if (!(control instanceof HTMLButtonElement)) continue;
     const aria = (control.getAttribute("aria-label") || "").toLowerCase();
-    if (aria.includes("send") || aria.includes("enviar")) return control;
+    if (aria.includes("send") || aria.includes("enviar")) return control as HTMLButtonElement;
   }
   return (
     ([...controls]
       .reverse()
       .find(
         (control) =>
-          control instanceof HTMLButtonElement && control.querySelector(".icon-primary-action")
+          control instanceof HTMLButtonElement &&
+          (control.querySelector(".icon-primary-action") ||
+            control.classList.contains("bg-composer-primary"))
       ) as HTMLButtonElement | undefined) ?? null
   );
 }
@@ -102,7 +130,7 @@ export async function submitChatGptPrompt(
     isNetworkStreaming,
     isUiGenerating: isChatGptGenerating,
     isInputEmpty: () => {
-      const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
+      const hasAttachments = hasChatGptAttachments(input);
       return readComposerText(input).trim().length === 0 && !hasAttachments;
     },
     onProgress,
@@ -129,11 +157,13 @@ export async function submitChatGptPrompt(
   );
 
   if (!sendBtn) {
-    const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
     const inputText = readComposerText(input).trim();
+    const currentButton = getChatGptSendButton();
+    const attachmentCount = getChatGptAttachmentElements(input).length;
     return Except_error(
       `send button remained disabled after 30s. ` +
-        `Input has ${inputText.length} chars and ${hasAttachments ? "" : "no "}attachments. ` +
+        `Input has ${inputText.length} chars, ${attachmentCount} detected attachment(s), ` +
+        `send button ${currentButton ? "disabled" : "not found"}. ` +
         `This typically happens with very large pastes that ChatGPT is still processing.`
     );
   }
@@ -141,7 +171,7 @@ export async function submitChatGptPrompt(
   sendBtn.click();
   const submitted = await waitFor(
     () => {
-      const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
+      const hasAttachments = hasChatGptAttachments(input);
       return (readComposerText(input).trim().length === 0 && !hasAttachments) ||
         isChatGptGenerating() ||
         isNetworkStreaming()
