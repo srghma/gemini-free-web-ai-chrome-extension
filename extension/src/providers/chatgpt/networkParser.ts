@@ -54,6 +54,11 @@ const KNOWN_CONTROL_EVENT_TYPES = new Set([
   "server_ste_metadata",
   "message_stream_complete",
   "conversation_detail_metadata",
+  "input_message",
+  "system_message",
+  "tool_message",
+  "conversation_metadata",
+  "turn_metadata",
 ]);
 
 interface ChatGptSseState {

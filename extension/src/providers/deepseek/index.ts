@@ -93,20 +93,38 @@ function extractDeepSeekDomTurns(): ExtractedTurn[] {
   for (let i = 0; i < msgNodes.length; i += 1) {
     const node = msgNodes[i];
     if (!node) continue;
+
     const mdNode = node.querySelector<HTMLElement>(".ds-markdown");
     if (mdNode) {
-      const text = extractMarkdownFromElement(mdNode);
-      if (!text) continue;
+      // The thinking indicator (e.g., class "_74c0879") is a sibling of .ds-markdown,
+      // not a child. extractMarkdownFromElement naturally ignores it, so no regex is needed.
+      const extractedText = extractMarkdownFromElement(mdNode).trim();
+      if (!extractedText) continue;
+
       turns.push({
         id: `ds_dom_${i}`,
         type: "ai_chat",
         status: "completed",
-        chatContent: text,
+        chatContent: extractedText,
         codeBlocks: [],
       });
     } else {
       const text = (node.textContent || "").trim();
       if (!text) continue;
+
+      // Skip pure attachment cards using structural DOM checks.
+      // Attachment cards have an SVG icon, a focusable container (tabindex="0"),
+      // and short text content. This is much more robust than regex-matching
+      // file extensions and sizes, and won't break if the UI text changes.
+      const isLikelyAttachment =
+        node.querySelector("svg") !== null &&
+        node.querySelector('[tabindex="0"]') !== null &&
+        text.length < 200;
+
+      if (isLikelyAttachment) {
+        continue;
+      }
+
       turns.push({
         id: `ds_dom_${i}`,
         type: "user",

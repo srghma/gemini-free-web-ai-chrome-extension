@@ -24,12 +24,12 @@ import type { ProviderId } from "./types";
   if (win.__gemini_bridge_injected) return;
   win.__gemini_bridge_injected = true;
 
-  const EXPECTED_TRANSPORT: Record<ProviderId, Transport> = {
-    aistudio: "xhr",
-    chatgpt: "fetch",
-    deepseek: "fetch",
-    kimi: "fetch",
-    qwen: "fetch",
+  const ALLOWED_TRANSPORTS: Record<ProviderId, ReadonlyArray<Transport>> = {
+    aistudio: ["xhr"],
+    chatgpt: ["fetch"],
+    deepseek: ["fetch", "xhr"],
+    kimi: ["fetch"],
+    qwen: ["fetch"],
   };
 
   const debugState: BridgeDebugState = {
@@ -157,12 +157,12 @@ import type { ProviderId } from "./types";
       debugState.lastUrl = url;
       debugState.lastError = null;
 
-      if (EXPECTED_TRANSPORT[matched.provider] !== "xhr") {
+      if (!ALLOWED_TRANSPORTS[matched.provider].includes("xhr")) {
         reportError(
           matched.provider,
           "xhr",
           url,
-          `Unexpected XHR transport (expected ${EXPECTED_TRANSPORT[matched.provider]})`
+          `Unexpected XHR transport (allowed: ${ALLOWED_TRANSPORTS[matched.provider].join(", ")})`
         );
         origSend.call(this, body);
         return;
@@ -179,7 +179,9 @@ import type { ProviderId } from "./types";
         if (typeof body === "string") {
           parsedBody = JSON.parse(body);
         }
-      } catch {}
+      } catch (e) {
+        console.warn(`[Bridge] Failed to parse XHR request body as JSON: ${String(e)}`);
+      }
 
       const reqModel = extractModel(matched.provider, parsedBody, matched.model);
       debugState.lastRequestPayload = parsedBody;
@@ -304,12 +306,12 @@ import type { ProviderId } from "./types";
     debugState.lastUrl = url;
     debugState.lastError = null;
 
-    if (EXPECTED_TRANSPORT[matched.provider] !== "fetch") {
+    if (!ALLOWED_TRANSPORTS[matched.provider].includes("fetch")) {
       reportError(
         matched.provider,
         "fetch",
         url,
-        `Unexpected fetch transport (expected ${EXPECTED_TRANSPORT[matched.provider]})`
+        `Unexpected fetch transport (allowed: ${ALLOWED_TRANSPORTS[matched.provider].join(", ")})`
       );
       return origFetch(input, init);
     }
@@ -323,7 +325,9 @@ import type { ProviderId } from "./types";
         const text = await cloned.text();
         if (text) requestPayload = JSON.parse(text);
       }
-    } catch {}
+    } catch (e) {
+      console.warn(`[Bridge] Failed to parse fetch request body as JSON: ${String(e)}`);
+    }
 
     const reqModel = extractModel(matched.provider, requestPayload, matched.model);
     debugState.lastRequestPayload = requestPayload;
@@ -423,7 +427,11 @@ import type { ProviderId } from "./types";
       } finally {
         try {
           reader.releaseLock();
-        } catch {}
+        } catch (e) {
+          // Log parsing failures instead of silently swallowing them.
+          // Non-JSON payloads are expected in some cases, so we use warn, not error.
+          console.warn(`[Bridge] Failed to parse XHR request body as JSON: ${String(e)}`);
+        }
       }
       finish();
     })();

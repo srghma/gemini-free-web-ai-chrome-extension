@@ -91,26 +91,42 @@ export async function submitChatGptPrompt(
   setFormControlValue(input, text);
   await sleep(120);
 
-  const sendBtn =
-    (await waitFor(
-      () => {
-        const btn = getChatGptSendButton();
-        if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") {
-          return btn;
-        }
-        return null;
-      },
-      1500,
-      50
-    )) || getChatGptSendButton();
+  // Wait for button to become enabled. Large pastes may take 10-30s to process.
+  const sendBtn = await waitFor(
+    () => {
+      const btn = getChatGptSendButton();
+      if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") {
+        return btn;
+      }
+      return null;
+    },
+    30000,
+    200
+  );
 
-  if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute("aria-disabled") !== "true") {
-    sendBtn.click();
-    await sleep(150);
+  if (!sendBtn) {
     const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
-    if (readComposerText(input).trim().length === 0 && !hasAttachments) return true;
+    const inputText = readComposerText(input).trim();
+    throw new Error(
+      `[Bridge] ChatGPT submit failed: send button remained disabled after 30s. ` +
+        `Input has ${inputText.length} chars and ${hasAttachments ? "" : "no "}attachments. ` +
+        `This typically happens with very large pastes that ChatGPT is still processing.`
+    );
   }
 
+  sendBtn.click();
+  await sleep(200);
+
+  // Verify submission: input should be cleared OR streaming should start
+  const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
+  const inputCleared = readComposerText(input).trim().length === 0 && !hasAttachments;
+  const streamingStarted = isChatGptGenerating() || isNetworkStreaming();
+
+  if (inputCleared || streamingStarted) {
+    return true;
+  }
+
+  // Fallback: try Enter key
   input.dispatchEvent(
     new KeyboardEvent("keydown", {
       key: "Enter",
@@ -121,5 +137,18 @@ export async function submitChatGptPrompt(
       cancelable: true,
     })
   );
-  return true;
+  await sleep(200);
+
+  // Verify again
+  const inputClearedAfterEnter = readComposerText(input).trim().length === 0 && !hasAttachments;
+  const streamingStartedAfterEnter = isChatGptGenerating() || isNetworkStreaming();
+
+  if (inputClearedAfterEnter || streamingStartedAfterEnter) {
+    return true;
+  }
+
+  throw new Error(
+    `[Bridge] ChatGPT submit failed: button was clicked but submission did not occur. ` +
+      `Input still has ${readComposerText(input).length} chars and ${hasAttachments ? "" : "no "}attachments.`
+  );
 }

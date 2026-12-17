@@ -34,17 +34,50 @@ function extractQwenDomTurns(): ExtractedTurn[] {
     if (!el) continue;
     const isAssistant =
       el.matches(ASSISTANT_SELECTOR) || el.querySelector(ASSISTANT_SELECTOR) !== null;
-    const text = isAssistant
-      ? extractMarkdownFromDom(el, { isBlockElement: isQwenBlock })
-      : (el.textContent || "").trim();
-    if (!text) continue;
-    turns.push({
-      id: `qwen_dom_${i}`,
-      type: isAssistant ? "ai_chat" : "user",
-      status: "completed",
-      ...(isAssistant ? { chatContent: text } : { userContent: text }),
-      codeBlocks: [],
-    });
+
+    if (isAssistant) {
+      // Remove thinking/tool status blocks before extraction (confirmed by DOM inspection)
+      const thinkingBlocks = el.querySelectorAll<HTMLElement>(
+        ".qwen-chat-thinking-tool-status-card-wraper, [class*='thinking'], [data-thinking], details, summary"
+      );
+      for (const block of thinkingBlocks) {
+        block.remove();
+      }
+
+      const text = extractMarkdownFromDom(el, { isBlockElement: isQwenBlock }).trim();
+      if (!text) continue;
+      turns.push({
+        id: `qwen_dom_${i}`,
+        type: "ai_chat",
+        status: "completed",
+        chatContent: text,
+        codeBlocks: [],
+      });
+    } else {
+      const text = (el.textContent || "").trim();
+      if (!text) continue;
+
+      // Skip pure attachment cards using structural DOM checks.
+      // Attachment cards have an SVG icon, a focusable container (tabindex="0"),
+      // and short text content. This is much more robust than regex-matching
+      // file extensions and sizes, and won't break if the UI text changes.
+      const isLikelyAttachment =
+        el.querySelector("svg") !== null &&
+        el.querySelector('[tabindex="0"]') !== null &&
+        text.length < 200;
+
+      if (isLikelyAttachment) {
+        continue;
+      }
+
+      turns.push({
+        id: `qwen_dom_${i}`,
+        type: "user",
+        status: "completed",
+        userContent: text,
+        codeBlocks: [],
+      });
+    }
   }
   return turns;
 }

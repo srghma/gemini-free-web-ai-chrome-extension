@@ -83,22 +83,36 @@ export async function submitDeepSeekPrompt(
   setFormControlValue(textarea, text);
   await sleep(120);
 
-  const sendBtn =
-    (await waitFor(
-      () => {
-        const btn = getSendButton(textarea, DEEPSEEK_HINTS);
-        return btn && !isDsButtonDisabled(btn) ? btn : null;
-      },
-      1500,
-      50
-    )) || getSendButton(textarea, DEEPSEEK_HINTS);
+  // Wait for button to become enabled. Large inputs may take 10-30s to process.
+  const sendBtn = await waitFor(
+    () => {
+      const btn = getSendButton(textarea, DEEPSEEK_HINTS);
+      return btn && !isDsButtonDisabled(btn) ? btn : null;
+    },
+    30000,
+    200
+  );
 
-  if (sendBtn && !isDsButtonDisabled(sendBtn)) {
-    sendBtn.click();
-    await sleep(150);
-    if (readComposerText(textarea).trim().length === 0) return true;
+  if (!sendBtn) {
+    throw new Error(
+      `[Bridge] DeepSeek submit failed: send button remained disabled after 30s. ` +
+        `Input has ${readComposerText(textarea).length} chars. ` +
+        `This typically happens with very large inputs that DeepSeek is still processing.`
+    );
   }
 
+  sendBtn.click();
+  await sleep(200);
+
+  // Verify submission: input should be cleared OR streaming should start
+  const inputCleared = readComposerText(textarea).trim().length === 0;
+  const streamingStarted = isDeepSeekGenerating() || isNetworkStreaming();
+
+  if (inputCleared || streamingStarted) {
+    return true;
+  }
+
+  // Fallback: try Enter key
   textarea.dispatchEvent(
     new KeyboardEvent("keydown", {
       key: "Enter",
@@ -109,5 +123,18 @@ export async function submitDeepSeekPrompt(
       cancelable: true,
     })
   );
-  return true;
+  await sleep(200);
+
+  // Verify again
+  const inputClearedAfterEnter = readComposerText(textarea).trim().length === 0;
+  const streamingStartedAfterEnter = isDeepSeekGenerating() || isNetworkStreaming();
+
+  if (inputClearedAfterEnter || streamingStartedAfterEnter) {
+    return true;
+  }
+
+  throw new Error(
+    `[Bridge] DeepSeek submit failed: button was clicked but submission did not occur. ` +
+      `Input still has ${readComposerText(textarea).length} chars.`
+  );
 }
