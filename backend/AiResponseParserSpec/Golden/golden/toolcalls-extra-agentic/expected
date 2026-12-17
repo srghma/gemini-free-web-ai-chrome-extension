@@ -4,7 +4,10 @@
   * write("f.txt")
     | v1
   * ailib.show_lines("f.txt", 1, 5, numbered=false)
-  * ailib.replace_text("f.txt", "v1", count=1)
+  * ailib.replace_text("f.txt", count=1)
+    - before
+    | v1
+    - after
     | v2
   * ailib.fd(["--max-depth", "1", ".", "."], tail=200, check=false)
   * ailib.rg(["foo", "src"], tail=30, check=false)

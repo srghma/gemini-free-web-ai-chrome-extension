@@ -1,0 +1,33 @@
+- tool_calls
+  * ailib.replace_lines("f.txt", 2, 4)
+    | first line
+    | second line
+  * ailib.replace_between("f.txt", inclusive=true)
+    - before
+    | start_anchor: BEGIN
+    | section
+    | end_anchor: END
+    | section
+    - after
+    | replacement
+    | text
+  * ailib.replace_text("f.txt", count=2)
+    - before
+    | before
+    | old value
+    - after
+    | after
+    | new value
+  * ailib.ensure_text("f.txt", count=1)
+    - before
+    | old block
+    | continues
+    - after
+    | new block
+    | continues
+  * ailib.replace_regex("f.txt", count=3)
+    - before
+    | ^old\s+value$
+    - after
+    | new
+    | value

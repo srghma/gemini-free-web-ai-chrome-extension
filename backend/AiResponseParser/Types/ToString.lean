@@ -79,6 +79,15 @@ instance : ToString UnsupportedToolReason where
 @[inline] def formatAilibCallWithBody (fmt : BlockFormat) (name args body : String) : String :=
   appendPipeBody fmt.pipeIndent (formatAilibCall fmt name args) body
 
+def formatAilibCallWithLabeledBodies (fmt : BlockFormat) (name args : String)
+    (bodies : List (String × String)) : String := Id.run do
+  let mut out := formatAilibCall fmt name args
+  for (label, body) in bodies do
+    out := out ++ s!"\n{indentSpaces fmt.pipeIndent}- {label}"
+    if !body.isEmpty then
+      out := out ++ "\n" ++ indentPipeBlock fmt.pipeIndent body.toSlice
+  return out
+
 @[inline] def formatErrorBlock (tag : String.Slice) (body : String := "") : String :=
   appendPipeBody defaultPipeIndent s!"! error({tag})" body
 
@@ -116,13 +125,17 @@ def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
   | .rm p =>
       formatAilibCall fmt "rm" (quoteStr p.toString)
   | .replaceBetween p sA eA newTxt incl =>
-      formatAilibCallWithBody fmt "replace_between" s!"{repr p.toString}, {repr sA.toString}, {repr eA.toString}, inclusive={incl}" newTxt
+      formatAilibCallWithLabeledBodies fmt "replace_between" s!"{repr p.toString}, inclusive={incl}"
+        [("before", s!"start_anchor: {sA}\nend_anchor: {eA}"), ("after", newTxt)]
   | .replaceText p oldTxt newTxt cnt =>
-      formatAilibCallWithBody fmt "replace_text" s!"{repr p.toString}, {repr oldTxt.toString}, count={cnt}" newTxt
+      formatAilibCallWithLabeledBodies fmt "replace_text" s!"{repr p.toString}, count={cnt}"
+        [("before", oldTxt.toString), ("after", newTxt)]
   | .ensureText p oldTxt newTxt cnt =>
-      formatAilibCallWithBody fmt "ensure_text" s!"{repr p.toString}, {repr oldTxt.toString}, count={cnt}" newTxt
+      formatAilibCallWithLabeledBodies fmt "ensure_text" s!"{repr p.toString}, count={cnt}"
+        [("before", oldTxt.toString), ("after", newTxt)]
   | .replaceRegex p pat repl cnt =>
-      formatAilibCallWithBody fmt "replace_regex" s!"{repr p.toString}, {repr pat.toString}, count={cnt}" repl
+      formatAilibCallWithLabeledBodies fmt "replace_regex" s!"{repr p.toString}, count={cnt}"
+        [("before", pat.toString), ("after", repl)]
   | .insertBefore p anc txt =>
       formatAilibCallWithBody fmt "insert_before" s!"{repr p.toString}, {repr anc.toString}" txt.toString
   | .insertAfter p anc txt =>

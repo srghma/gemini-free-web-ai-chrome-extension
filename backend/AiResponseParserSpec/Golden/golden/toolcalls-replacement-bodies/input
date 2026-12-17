@@ -1,0 +1,9 @@
+```tool_calls
+[
+  {"name":"replace_lines","arguments":{"path":"f.txt","from_line":2,"to_line":4,"new_text":"first line\nsecond line"}},
+  {"name":"replace_between","arguments":{"path":"f.txt","start_anchor":"BEGIN\nsection","end_anchor":"END\nsection","new_text":"replacement\ntext"}},
+  {"name":"edit_file","arguments":{"path":"f.txt","old_string":"before\nold value","new_string":"after\nnew value","count":2}},
+  {"name":"ensure_text","arguments":{"path":"f.txt","old":"old block\ncontinues","new":"new block\ncontinues","count":1}},
+  {"name":"replace_regex","arguments":{"path":"f.txt","pattern":"^old\\s+value$","repl":"new\nvalue","count":3}}
+]
+```
