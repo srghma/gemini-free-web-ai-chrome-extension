@@ -2,7 +2,6 @@ module
 
 @[expose] public section
 
--- ==== FILE: backend/AiResponseParser/StringUtils/CharIs.lean ====
 namespace AiResponseParser
 
 @[inline, implicit_reducible] def isSpaceOrTab (c : Char) : Bool :=

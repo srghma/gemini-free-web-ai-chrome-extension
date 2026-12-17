@@ -1,1 +1,3 @@
-import GenerateTs.Main
+module
+
+public import GenerateTs.Main

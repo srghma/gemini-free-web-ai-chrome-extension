@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.SetCwd
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/set_cwd/in.ts"
+def relFile_ApiTypes_Frontend_SetCwd_In := "frontend/set_cwd/in.ts"
 
 structure SetCwdIn where
   tabId : String
@@ -16,7 +16,7 @@ structure SetCwdIn where
   deriving Repr, BEq, Inhabited
 
 def setCwdInNamed : TsNamedCodec SetCwdIn :=
-  named relFile "SetCwdIn" <|
+  named relFile_ApiTypes_Frontend_SetCwd_In "SetCwdIn" <|
     object "SetCwdIn" <|
       SetCwdIn.mk
         <$> (·.tabId) ~: prop "tabId" string

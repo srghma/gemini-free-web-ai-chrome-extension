@@ -61,10 +61,10 @@ structure TsDecl where
   body : TsType
   deriving Repr, BEq, Inhabited
 
-private def escapeTsString (s : String) : String :=
+def escapeTsString (s : String) : String :=
   Lean.Json.str s |>.compress
 
-private def isSimpleTsIdent (s : String) : Bool :=
+def isSimpleTsIdent (s : String) : Bool :=
   if s.isEmpty then false
   else
     let chars := s.toList
@@ -74,10 +74,10 @@ private def isSimpleTsIdent (s : String) : Bool :=
       (c0.isAlpha || c0 == '_' || c0 == '$') &&
       rest.all (fun c => c.isAlphanum || c == '_' || c == '$')
 
-private def renderFieldName (s : String) : String :=
+def renderFieldName (s : String) : String :=
   if isSimpleTsIdent s then s else escapeTsString s
 
-private def needsArrayParens : TsType → Bool
+def needsArrayParens : TsType → Bool
   | .union _ => true
   | .nullable _ => true
   | _ => false
@@ -121,10 +121,10 @@ def renderTsDecl (d : TsDecl) : String :=
     s!"export type {d.tsName} = {renderTsType 0 other};"
 
 mutual
-  private partial def collectRefsField (f : TsField) : List (String × String) :=
+  partial def collectRefsField (f : TsField) : List (String × String) :=
     collectRefsType f.type
 
-  private partial def collectRefsType : TsType → List (String × String)
+  partial def collectRefsType : TsType → List (String × String)
     | .array e => collectRefsType e
     | .nullable i => collectRefsType i
     | .union ms => ms.flatMap collectRefsType
@@ -133,10 +133,10 @@ mutual
     | _ => []
 end
 
-private def stripTsExt (s : String) : String :=
+def stripTsExt (s : String) : String :=
   if s.endsWith ".ts" then (s.dropEnd 3).toString else s
 
-private def dropCommonPrefix : List String → List String → List String × List String
+def dropCommonPrefix : List String → List String → List String × List String
   | a :: as, b :: bs =>
     if a == b then dropCommonPrefix as bs else (a :: as, b :: bs)
   | as, bs => (as, bs)
@@ -154,7 +154,7 @@ def relativeImportPath (fromRelFile targetRelFile : String) : String :=
   else
     String.intercalate "/" joined
 
-private def groupImports (fromFile : String) (refs : List (String × String)) :
+def groupImports (fromFile : String) (refs : List (String × String)) :
     List (String × List String) := Id.run do
   let filtered := refs.filter (fun (f, _) => f != fromFile)
   let mut byFile : List (String × List String) := []

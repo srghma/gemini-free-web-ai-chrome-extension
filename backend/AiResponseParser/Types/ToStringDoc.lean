@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/AiResponseParser/Types/ToStringDoc.lean ====
 public import AiResponseParser.Types.ToFromStringCommon
 
 @[expose] public section

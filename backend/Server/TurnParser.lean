@@ -27,15 +27,15 @@ def turnFullMarkdown (turn : ExtractedTurn) : String :=
     String.intercalate "\n\n" (turn.codeBlocks.toList.map fun cb =>
       s!"```{cb.language}\n{cb.code}\n```")
 
-private def maybeLangTag : MaybeLang → String
+def maybeLangTag : MaybeLang → String
   | .known k => k.toFenceTag
   | .unknownOrEmpty s => s.toString
 
-private def maybeExecLangTag : MaybeLang → Option String
+def maybeExecLangTag : MaybeLang → Option String
   | .known (.executable e) => some e.toFenceTag
   | _ => none
 
-private def commandToSegment (id : String) (cmd : Command) : ParsedTurnSegmentDto :=
+def commandToSegment (id : String) (cmd : Command) : ParsedTurnSegmentDto :=
   match cmd with
   | .execute execLang codeNes _ =>
     { id := id
@@ -66,7 +66,7 @@ private def commandToSegment (id : String) (cmd : Command) : ParsedTurnSegmentDt
       detectedPath := some path.toString
       isBatchExecutable := true }
 
-private def isWriteToolCommand : ToolCommand → Option ApplyExtractFileInput
+def isWriteToolCommand : ToolCommand → Option ApplyExtractFileInput
   | .core (.write path code _) => some { relativePath := path.toString, content := code.toString }
   | .ailib (.writeNewFile path content _) => some { relativePath := path.toString, content := content }
   | _ => none

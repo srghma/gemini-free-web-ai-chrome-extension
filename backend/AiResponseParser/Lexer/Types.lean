@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/AiResponseParser/Lexer/Types.lean ====
 public import AiResponseParser.KnownCodeLanguages.Types
 
 @[expose] public section

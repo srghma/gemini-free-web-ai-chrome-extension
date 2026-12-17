@@ -1,57 +1,62 @@
-import ApiTypes.Common.PreferenceVote.Types
-import ApiTypes.Common.Turn.Types
-import ApiTypes.Extension.Envelope.In
-import ApiTypes.Extension.ExportChatJson.In
-import ApiTypes.Extension.SelectVariant.Out
-import ApiTypes.Extension.StatusRunning.Out
-import ApiTypes.Extension.SubmitPrompt.Out
-import ApiTypes.Extension.TabChatUpdate.In
-import ApiTypes.Extension.TabConnected.In
-import ApiTypes.Extension.TabDisconnected.In
-import ApiTypes.Extension.TriggerExport.Out
-import ApiTypes.Frontend.ApplyExtract.In
-import ApiTypes.Frontend.ApplyExtract.Out
-import ApiTypes.Frontend.CancelTask.In
-import ApiTypes.Frontend.CancelTask.Out
-import ApiTypes.Frontend.ClearPromptQueue.In
-import ApiTypes.Frontend.ClearPromptQueue.Out
-import ApiTypes.Frontend.EditTurn.In
-import ApiTypes.Frontend.EditTurn.Out
-import ApiTypes.Frontend.EnqueuePrompt.In
-import ApiTypes.Frontend.EnqueuePrompt.Out
-import ApiTypes.Frontend.Envelope.In
-import ApiTypes.Frontend.Envelope.Out
-import ApiTypes.Frontend.ExecuteBlock.In
-import ApiTypes.Frontend.ExecuteBlock.Out
-import ApiTypes.Frontend.ExportTab.In
-import ApiTypes.Frontend.ExportTab.Out
-import ApiTypes.Frontend.GetState.Out
-import ApiTypes.Frontend.ListDirs.In
-import ApiTypes.Frontend.ListDirs.Out
-import ApiTypes.Frontend.MoveQueuedPrompt.In
-import ApiTypes.Frontend.MoveQueuedPrompt.Out
-import ApiTypes.Frontend.PlanExtract.In
-import ApiTypes.Frontend.PlanExtract.Out
-import ApiTypes.Frontend.RemoveQueuedPrompt.In
-import ApiTypes.Frontend.RemoveQueuedPrompt.Out
-import ApiTypes.Frontend.RunTurnCommands.In
-import ApiTypes.Frontend.RunTurnCommands.Out
-import ApiTypes.Frontend.SelectVariant.In
-import ApiTypes.Frontend.SelectVariant.Out
-import ApiTypes.Frontend.SendQueuedPromptNow.In
-import ApiTypes.Frontend.SendQueuedPromptNow.Out
-import ApiTypes.Frontend.SetAutoExecute.In
-import ApiTypes.Frontend.SetAutoExecute.Out
-import ApiTypes.Frontend.SetCwd.In
-import ApiTypes.Frontend.SetCwd.Out
-import ApiTypes.Frontend.SetServerConfig.In
-import ApiTypes.Frontend.SetServerConfig.Out
-import ApiTypes.Frontend.SubmitPrompt.In
-import ApiTypes.Frontend.SubmitPrompt.Out
-import ApiTypes.Frontend.UpdateQueuedPrompt.In
-import ApiTypes.Frontend.UpdateQueuedPrompt.Out
-import ApiTypes.Frontend.WriteBlock.In
-import ApiTypes.Frontend.WriteBlock.Out
+module
+
+public import ApiTypes.Common.PreferenceVote.Types
+public import ApiTypes.Common.Turn.Types
+public import ApiTypes.Extension.Envelope.In
+public import ApiTypes.Extension.ExportChatJson.In
+public import ApiTypes.Extension.SelectVariant.Out
+public import ApiTypes.Extension.StatusRunning.Out
+public import ApiTypes.Extension.SubmitPrompt.Out
+public import ApiTypes.Extension.TabChatUpdate.In
+public import ApiTypes.Extension.TabConnected.In
+public import ApiTypes.Extension.TabDisconnected.In
+public import ApiTypes.Extension.TriggerExport.Out
+public import ApiTypes.Frontend.ApplyExtract.In
+public import ApiTypes.Frontend.ApplyExtract.Out
+public import ApiTypes.Frontend.CancelTask.In
+public import ApiTypes.Frontend.CancelTask.Out
+public import ApiTypes.Frontend.ClearPromptQueue.In
+public import ApiTypes.Frontend.ClearPromptQueue.Out
+public import ApiTypes.Frontend.EditTurn.In
+public import ApiTypes.Frontend.EditTurn.Out
+public import ApiTypes.Frontend.EnqueuePrompt.In
+public import ApiTypes.Frontend.EnqueuePrompt.Out
+public import ApiTypes.Frontend.Envelope.In
+public import ApiTypes.Frontend.Envelope.Out
+public import ApiTypes.Frontend.ExecuteBlock.In
+public import ApiTypes.Frontend.ExecuteBlock.Out
+public import ApiTypes.Frontend.ExportTab.In
+public import ApiTypes.Frontend.ExportTab.Out
+public import ApiTypes.Frontend.GetState.Out
+public import ApiTypes.Frontend.ListDirs.In
+public import ApiTypes.Frontend.ListDirs.Out
+public import ApiTypes.Frontend.MoveQueuedPrompt.In
+public import ApiTypes.Frontend.MoveQueuedPrompt.Out
+public import ApiTypes.Frontend.PlanExtract.In
+public import ApiTypes.Frontend.PlanExtract.Out
+public import ApiTypes.Frontend.RemoveQueuedPrompt.In
+public import ApiTypes.Frontend.RemoveQueuedPrompt.Out
+public import ApiTypes.Frontend.RunTurnCommands.In
+public import ApiTypes.Frontend.RunTurnCommands.Out
+public import ApiTypes.Frontend.SelectVariant.In
+public import ApiTypes.Frontend.SelectVariant.Out
+public import ApiTypes.Frontend.SendQueuedPromptNow.In
+public import ApiTypes.Frontend.SendQueuedPromptNow.Out
+public import ApiTypes.Frontend.SetAutoExecute.In
+public import ApiTypes.Frontend.SetAutoExecute.Out
+public import ApiTypes.Frontend.SetCwd.In
+public import ApiTypes.Frontend.SetCwd.Out
+public import ApiTypes.Frontend.SetServerConfig.In
+public import ApiTypes.Frontend.SetServerConfig.Out
+public import ApiTypes.Frontend.SubmitPrompt.In
+public import ApiTypes.Frontend.SubmitPrompt.Out
+public import ApiTypes.Frontend.UpdateQueuedPrompt.In
+public import ApiTypes.Frontend.UpdateQueuedPrompt.Out
+public import ApiTypes.Frontend.WriteBlock.In
+public import ApiTypes.Frontend.WriteBlock.Out
+
+@[expose] public section
+
 
 namespace ApiTypes
 

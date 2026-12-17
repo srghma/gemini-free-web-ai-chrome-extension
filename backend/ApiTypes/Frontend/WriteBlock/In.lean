@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.WriteBlock
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/write_block/in.ts"
+def relFile_ApiTypes_Frontend_WriteBlock_In := "frontend/write_block/in.ts"
 
 structure WriteBlockIn where
   tabId : String
@@ -18,7 +18,7 @@ structure WriteBlockIn where
   deriving Repr, BEq, Inhabited
 
 def writeBlockInNamed : TsNamedCodec WriteBlockIn :=
-  named relFile "WriteBlockIn" <|
+  named relFile_ApiTypes_Frontend_WriteBlock_In "WriteBlockIn" <|
     object "WriteBlockIn" <|
       WriteBlockIn.mk
         <$> (·.tabId) ~: prop "tabId" string

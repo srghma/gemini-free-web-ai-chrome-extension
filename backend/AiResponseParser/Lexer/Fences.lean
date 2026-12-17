@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/AiResponseParser/Lexer/Fences.lean ====
 public import ParseIt
 public import AiResponseParser.ParseItExtra
 public import AiResponseParser.Lexer.Types
@@ -26,7 +25,7 @@ def pBacktickRun3 : CharP Nat := do
     n := n + 1
   return n
 
-private partial def scanInlineSameLineFence : CharP Unit := do
+partial def scanInlineSameLineFence : CharP Unit := do
   while true do
     match ← peekChar? with
     | none | some '\n' => throwUnexpected
@@ -38,7 +37,7 @@ private partial def scanInlineSameLineFence : CharP Unit := do
     | some _ =>
       discard <| anyToken
 
-private def pInlineSameLineFence : CharP (String.Slice × Bool) := do
+def pInlineSameLineFence : CharP (String.Slice × Bool) := do
   let (_, sl) ← captureSlice scanInlineSameLineFence
   discard <| pBacktickRun3
   return (sl, true)

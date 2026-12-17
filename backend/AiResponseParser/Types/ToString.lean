@@ -57,29 +57,29 @@ instance : ToString UnsupportedToolReason where
 -- ============================================================
 
 
-@[inline] private def quoteStr (s : String) : String := s!"{repr s}"
+@[inline] def quoteStr (s : String) : String := s!"{repr s}"
 
-@[inline] private def formatLangSuffix (lang : MaybeLang) : String :=
+@[inline] def formatLangSuffix (lang : MaybeLang) : String :=
   if isDefaultPlainLang lang then "" else s!", lang={lang}"
 
-@[inline] private def formatTimeoutSuffix (timeout : ValidMinutesDuration) : String :=
+@[inline] def formatTimeoutSuffix (timeout : ValidMinutesDuration) : String :=
   if timeout == ValidMinutesDuration.default1h then "" else s!", timeout={timeout}"
 
-@[inline] private def formatExceptPath : Except String.Slice ValidFilePath → String
+@[inline] def formatExceptPath : Except String.Slice ValidFilePath → String
   | .ok p => quoteStr p.toString
   | .error raw => if raw.isEmpty then "missing_path" else s!"invalid({raw.copy})"
 
-@[inline] private def formatExceptTimeoutSuffix : Except ValidMinutesDuration String.Slice → String
+@[inline] def formatExceptTimeoutSuffix : Except ValidMinutesDuration String.Slice → String
   | .error t => formatTimeoutSuffix t
   | .ok raw => if raw.isEmpty then "" else s!", timeout=invalid({raw.copy})"
 
-@[inline] private def formatAilibCall (fmt : BlockFormat) (name : String) (args : String := "") : String :=
+@[inline] def formatAilibCall (fmt : BlockFormat) (name : String) (args : String := "") : String :=
   s!"{fmt.bullet} ailib.{name}({args})"
 
-@[inline] private def formatAilibCallWithBody (fmt : BlockFormat) (name args body : String) : String :=
+@[inline] def formatAilibCallWithBody (fmt : BlockFormat) (name args body : String) : String :=
   appendPipeBody fmt.pipeIndent (formatAilibCall fmt name args) body
 
-@[inline] private def formatErrorBlock (tag : String.Slice) (body : String := "") : String :=
+@[inline] def formatErrorBlock (tag : String.Slice) (body : String := "") : String :=
   appendPipeBody defaultPipeIndent s!"! error({tag})" body
 
 
@@ -87,7 +87,7 @@ instance : ToString UnsupportedToolReason where
 -- Pretty ToString formatting for golden `expected` files
 -- ============================================================
 
-private def formatCommand (fmt : BlockFormat) : Command → String
+def formatCommand (fmt : BlockFormat) : Command → String
   | .execute lang code timeout =>
       appendPipeBody fmt.pipeIndent s!"{fmt.bullet} execute({lang}{formatTimeoutSuffix timeout})" code.toString
   | .write path code lang =>
@@ -100,7 +100,7 @@ private def formatCommand (fmt : BlockFormat) : Command → String
 instance : ToString Command where
   toString := formatCommand topLevelBlockFormat
 
-private def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
+def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
   | .showLines p fromL toL num =>
       formatAilibCall fmt "show_lines" s!"{repr p.toString}, {fromL}, {toL}, numbered={num}"
   | .showMatch p pat bef aft rx num =>
@@ -172,7 +172,7 @@ private def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
   | .groqAgent task model cwd maxSteps cmdTimeout =>
       formatAilibCall fmt "groq_agent" s!"{repr task.toString}, model={repr (model.map fun x => x.toString)}, cwd={repr (cwd.map fun x => x.toString)}, max_steps={maxSteps}, timeout={cmdTimeout}"
 
-private def formatToolEntry : Except UnsupportedToolCommand ToolCommand → String
+def formatToolEntry : Except UnsupportedToolCommand ToolCommand → String
   | .ok (.core cmd) => formatCommand toolEntryBlockFormat cmd
   | .ok (.ailib cmd) => formatAilibCommand toolEntryBlockFormat cmd
   | .error err =>
@@ -184,7 +184,7 @@ def formatToolEntriesLines (cmds : NonEmptyList (Except UnsupportedToolCommand T
     (formatToolEntry entry).trimAsciiStart.copy
   joinLines lines
 
-private def formatSegment : Segment → String
+def formatSegment : Segment → String
   | .markdown text =>
       appendPipeBody defaultPipeIndent "- markdown" text.toString
   | .code lang code path =>
@@ -201,7 +201,7 @@ private def formatSegment : Segment → String
 instance : ToString Segment where
   toString := formatSegment
 
-private def formatUnterminatedXmlTagOfCommand : UnterminatedXmlTagOfCommand → String
+def formatUnterminatedXmlTagOfCommand : UnterminatedXmlTagOfCommand → String
   | .execute lang body timeout =>
       formatErrorBlock s!"unterminated_xml_tag_of_execute_command({lang}{formatExceptTimeoutSuffix timeout})" body.copy
   | .write path body lang =>
@@ -211,7 +211,7 @@ private def formatUnterminatedXmlTagOfCommand : UnterminatedXmlTagOfCommand → 
   | .delete path =>
       formatErrorBlock s!"unterminated_xml_tag_of_delete_command({formatExceptPath path})"
 
-private def formatErroredSegment : ErroredSegment → String
+def formatErroredSegment : ErroredSegment → String
   | .unterminatedFence fl body =>
       formatErrorBlock s!"unterminated_fence({fl})" body.copy
   | .unterminatedCodeBlock lang body =>

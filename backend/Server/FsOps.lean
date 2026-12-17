@@ -14,7 +14,7 @@ namespace Server
 open ApiTypes.Frontend.PlanExtract
 open ApiTypes.Frontend.ApplyExtract
 
-private def splitParentAndBase (raw : String) : String × String :=
+def splitParentAndBase (raw : String) : String × String :=
   let cleaned := if raw.endsWith "/" && raw.length > 1 then (raw.dropEnd 1).toString else raw
   let parts := cleaned.splitOn "/"
   match parts.reverse with

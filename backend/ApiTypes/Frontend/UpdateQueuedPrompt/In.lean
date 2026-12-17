@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.UpdateQueuedPrompt
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/update_queued_prompt/in.ts"
+def relFile_ApiTypes_Frontend_UpdateQueuedPrompt_In := "frontend/update_queued_prompt/in.ts"
 
 structure UpdateQueuedPromptIn where
   tabId : String
@@ -17,7 +17,7 @@ structure UpdateQueuedPromptIn where
   deriving Repr, BEq, Inhabited
 
 def updateQueuedPromptInNamed : TsNamedCodec UpdateQueuedPromptIn :=
-  named relFile "UpdateQueuedPromptIn" <|
+  named relFile_ApiTypes_Frontend_UpdateQueuedPrompt_In "UpdateQueuedPromptIn" <|
     object "UpdateQueuedPromptIn" <|
       UpdateQueuedPromptIn.mk
         <$> (·.tabId) ~: prop "tabId" string

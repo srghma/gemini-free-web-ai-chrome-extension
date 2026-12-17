@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.ApplyExtract
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/apply_extract/out.ts"
+def relFile_ApiTypes_Frontend_ApplyExtract_Out := "frontend/apply_extract/out.ts"
 
 structure ExtractApplyResultItem where
   relativePath : String
@@ -21,7 +21,7 @@ structure ApplyExtractOut where
   deriving Repr, BEq, Inhabited
 
 def extractApplyResultItemNamed : TsNamedCodec ExtractApplyResultItem :=
-  named relFile "ExtractApplyResultItem" <|
+  named relFile_ApiTypes_Frontend_ApplyExtract_Out "ExtractApplyResultItem" <|
     object "ExtractApplyResultItem" <|
       ExtractApplyResultItem.mk
         <$> (·.relativePath) ~: prop "relativePath" string
@@ -29,7 +29,7 @@ def extractApplyResultItemNamed : TsNamedCodec ExtractApplyResultItem :=
         <*> (·.output) ~: prop "output" string
 
 def applyExtractOutNamed : TsNamedCodec ApplyExtractOut :=
-  named relFile "ApplyExtractOut" <|
+  named relFile_ApiTypes_Frontend_ApplyExtract_Out "ApplyExtractOut" <|
     object "ApplyExtractOut" <|
       ApplyExtractOut.mk
         <$> (·.results) ~: prop "results" (array extractApplyResultItemNamed.codec)

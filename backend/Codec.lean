@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 structure Codec (m : Type → Type) (rawIn rawOut valIn valOut : Type) where
   decode : rawIn → m valOut
   encode : valIn → rawOut × valOut
@@ -96,3 +100,5 @@ end Codec
 infixl:105 " ~ " => Codec.lcmap
 infixr:80 " <~< " => Codec.compose
 infixr:80 " >~> " => flip Codec.compose
+
+end

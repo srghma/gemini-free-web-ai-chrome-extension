@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.PlanExtract
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/plan_extract/out.ts"
+def relFile_ApiTypes_Frontend_PlanExtract_Out := "frontend/plan_extract/out.ts"
 
 inductive ExtractAction where
   | create
@@ -33,7 +33,7 @@ structure PlanExtractOut where
   deriving Repr, BEq, Inhabited
 
 def extractActionNamed : TsNamedCodec ExtractAction :=
-  named relFile "ExtractAction" <|
+  named relFile_ApiTypes_Frontend_PlanExtract_Out "ExtractAction" <|
     tsEnumCodec ExtractAction
       | .create => "CREATE"
       | .update => "UPDATE"
@@ -41,7 +41,7 @@ def extractActionNamed : TsNamedCodec ExtractAction :=
       | .error => "ERROR"
 
 def plannedWriteItemNamed : TsNamedCodec PlannedWriteItem :=
-  named relFile "PlannedWriteItem" <|
+  named relFile_ApiTypes_Frontend_PlanExtract_Out "PlannedWriteItem" <|
     object "PlannedWriteItem" <|
       PlannedWriteItem.mk
         <$> (·.relativePath) ~: prop "relativePath" string
@@ -53,7 +53,7 @@ def plannedWriteItemNamed : TsNamedCodec PlannedWriteItem :=
         <*> (·.sizeBytes) ~: prop "sizeBytes" nat
 
 def planExtractOutNamed : TsNamedCodec PlanExtractOut :=
-  named relFile "PlanExtractOut" <|
+  named relFile_ApiTypes_Frontend_PlanExtract_Out "PlanExtractOut" <|
     object "PlanExtractOut" <|
       PlanExtractOut.mk
         <$> (·.tabId) ~: prop "tabId" string

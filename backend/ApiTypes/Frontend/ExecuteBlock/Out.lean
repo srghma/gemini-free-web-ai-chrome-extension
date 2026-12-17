@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.ExecuteBlock
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/execute_block/out.ts"
+def relFile_ApiTypes_Frontend_ExecuteBlock_Out := "frontend/execute_block/out.ts"
 
 structure ExecuteBlockOut where
   ok : Bool
@@ -16,7 +16,7 @@ structure ExecuteBlockOut where
   deriving Repr, BEq, Inhabited
 
 def executeBlockOutNamed : TsNamedCodec ExecuteBlockOut :=
-  named relFile "ExecuteBlockOut" <|
+  named relFile_ApiTypes_Frontend_ExecuteBlock_Out "ExecuteBlockOut" <|
     object "ExecuteBlockOut" <|
       ExecuteBlockOut.mk
         <$> (·.ok) ~: prop "ok" boolean

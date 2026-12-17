@@ -25,7 +25,7 @@ open ApiTypes.Frontend.GetState
 open ApiTypes.Frontend.RunTurnCommands
 open ApiTypes.Frontend.CancelTask
 
-private def suffix6 (s : String) : String :=
+def suffix6 (s : String) : String :=
   if s.length <= 6 then s else (s.toSlice.takeEnd 6).copy
 
 def mergeTabTurns (session : TabState) (incoming : Array ExtractedTurn) : TabState :=
@@ -64,7 +64,7 @@ def handlePreferenceVote (rt : RuntimeState) (tabId : String) (vote? : Option Pr
       rt.addLog s!"Preference vote detected ({v.options.size} variants) on [{tabId}]" .warn
       rt.broadcastChatUpdated tabId
 
-private def extractCommandsFromParseResult (res : ParseResult) : Array ToolCommand :=
+def extractCommandsFromParseResult (res : ParseResult) : Array ToolCommand :=
   (Common.extractExecutableItems res).foldl (fun acc item =>
     match item with
     | .command tc => acc.push tc
@@ -73,6 +73,26 @@ private def extractCommandsFromParseResult (res : ParseResult) : Array ToolComma
 /-- Extract explicit auto-exec commands from a turn (`EXECUTE`/`WRITE`/`CD`/`DELETE`/`tool_calls`/single `ailib` python). -/
 def extractTurnAutoCommands (turn : ExtractedTurn) : Array ToolCommand :=
   extractCommandsFromParseResult (AiResponseParser.parseResponse (turnFullMarkdown turn))
+
+def formatAutoExecutionErrors (turn : ExtractedTurn) : String := Id.run do
+  let items := Common.extractExecutableItems (AiResponseParser.parseResponse (turnFullMarkdown turn))
+  let errors := items.filterMap fun
+    | .unsupportedTool err =>
+      if err.name.isEmpty && err.path.isEmpty then
+        some "Malformed tool_calls JSON at $; the call was preserved and not executed."
+      else
+        some s!"Unsupported tool call at {err.path} ({err.reason}): {err.name.copy}"
+    | .parseError err => some s!"Tool call parse error: {err}"
+    | .command _ => none
+  if errors.isEmpty then return ""
+  return "The following tool calls were not executed. Use only supported tools and valid arguments:\n" ++
+    String.intercalate "\n" errors
+
+def determineBatchAction (cmds : Array ToolCommand) : CodeBlockAction :=
+  if cmds.all fun cmd => match cmd with
+    | .core (.write ..) | .ailib (.writeNewFile ..) => true
+    | _ => false
+  then .write else .execute
 
 /-- Extract manual commands from a turn (explicit commands if present, else runnable code blocks). -/
 def extractTurnManualCommands (turn : ExtractedTurn) : Array ToolCommand :=
@@ -90,8 +110,9 @@ def extractTurnManualCommands (turn : ExtractedTurn) : Array ToolCommand :=
 /-- Enqueue a batch of `ToolCommand`s onto the global sequential queue. -/
 def enqueueCommandBatch (rt : RuntimeState) (tabId : String) (cmds : Array ToolCommand)
     (autoSubmit : Bool := true) (blockId? : Option String := none)
-    (action : CodeBlockAction := .execute) : IO (Option Nat) := do
+    (action : CodeBlockAction := .execute) (initialReplies : Array String := #[]) : IO (Option Nat) := do
   if cmds.isEmpty then return none
+  let action := if action == .execute then determineBatchAction cmds else action
   let batchId ← rt.allocBatch
   let tracker : BatchTracker := {
     batchId := batchId
@@ -100,6 +121,7 @@ def enqueueCommandBatch (rt : RuntimeState) (tabId : String) (cmds : Array ToolC
     autoSubmit := autoSubmit
     blockId? := blockId?
     action := action
+    replies := initialReplies
   }
   rt.batchTrackers.atomically (modify ((batchId, tracker) :: ·))
   rt.addRunningBlock blockId?
@@ -123,15 +145,20 @@ def checkAndDispatchSettledTurns (rt : RuntimeState) (tabId : String) : IO Unit 
   if latest.type == .user || t.handledTurnIds.contains latest.id || latest.status != .completed then
     return
   let cmds := extractTurnAutoCommands latest
+  let errors := formatAutoExecutionErrors latest
   if cmds.isEmpty then
     discard <| rt.modifyTab tabId fun cur => { cur with handledTurnIds := latest.id :: cur.handledTurnIds }
+    if t.autoExecute && !errors.isEmpty then
+      rt.addLog s!"Rejected unsupported or malformed tool calls in turn {suffix6 latest.id}" .error
+      if !(← rt.sendSubmitPrompt tabId errors) then
+        rt.addLog s!"Failed to send tool-call diagnostics to [{tabId}]" .warn
     return
   if !t.autoExecute then
     rt.addLog s!"Auto-execute disabled: {cmds.size} command(s) in turn {suffix6 latest.id} awaiting manual run" .warn
     return
   discard <| rt.modifyTab tabId fun cur => { cur with handledTurnIds := latest.id :: cur.handledTurnIds }
   rt.addLog s!"Found {cmds.size} command(s) in turn {suffix6 latest.id} for [{tabId}]" .info
-  discard <| enqueueCommandBatch rt tabId cmds true none .execute
+  discard <| enqueueCommandBatch rt tabId cmds true none .execute (if errors.isEmpty then #[] else #[errors])
 
 def dispatchCodeBlockExecution (rt : RuntimeState) (tabId turnId blockId : String)
     (autoSubmit : Bool := false) : IO (Except String Unit) := do

@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/AiResponseParser/MdExtractor/Extract.lean ====
 public import AiResponseParser.StringUtils
 public import AiResponseParser.MdExtractor.PathHeuristics
 public import AiResponseParser.MdExtractor.MatchDirectives
@@ -9,7 +8,7 @@ public import AiResponseParser.MdExtractor.MatchDirectives
 
 namespace AiResponseParser
 
-private def stripCommentPrefix? (line : String.Slice) : Option String.Slice :=
+def stripCommentPrefix? (line : String.Slice) : Option String.Slice :=
   if let some r := line.dropPrefix? "//" then some r
   else if let some r := line.dropPrefix? "#" then some r
   else if let some r := line.dropPrefix? "--" then some r
@@ -44,7 +43,7 @@ def detectCommentPathSlice (code : String.Slice) : Option String.Slice :=
           some cand
         else none
 
-private def matchProsePathSlice (trimmed : String.Slice) : Option String.Slice :=
+def matchProsePathSlice (trimmed : String.Slice) : Option String.Slice :=
   if trimmed.isEmpty then none
   else match matchFileBannerSlice trimmed with
   | some p => some p

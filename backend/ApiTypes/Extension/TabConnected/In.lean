@@ -22,10 +22,10 @@ structure TabConnectedIn where
   preferenceVote : Option PreferenceVoteData := none
   deriving Repr, BEq, Inhabited
 
-private def relFile := "extension/tab_connected/in.ts"
+def relFile_ApiTypes_Extension_TabConnected_In := "extension/tab_connected/in.ts"
 
 def tabConnectedInNamed : TsNamedCodec TabConnectedIn :=
-  named relFile "TabConnectedIn" <|
+  named relFile_ApiTypes_Extension_TabConnected_In "TabConnectedIn" <|
     object "TabConnectedIn" <|
       withTagField "event" "tab_connected" <|
         TabConnectedIn.mk

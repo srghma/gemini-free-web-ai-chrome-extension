@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.ListDirs
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/list_dirs/out.ts"
+def relFile_ApiTypes_Frontend_ListDirs_Out := "frontend/list_dirs/out.ts"
 
 structure ListDirsOut where
   tabId : String
@@ -16,7 +16,7 @@ structure ListDirsOut where
   deriving Repr, BEq, Inhabited
 
 def listDirsOutNamed : TsNamedCodec ListDirsOut :=
-  named relFile "ListDirsOut" <|
+  named relFile_ApiTypes_Frontend_ListDirs_Out "ListDirsOut" <|
     object "ListDirsOut" <|
       ListDirsOut.mk
         <$> (·.tabId) ~: prop "tabId" string

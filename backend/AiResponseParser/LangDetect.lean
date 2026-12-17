@@ -15,7 +15,7 @@ structure LangScore where
   bash : Nat := 0
   deriving Repr, BEq
 
-private def bashCommands : Std.HashSet String.Slice :=
+def bashCommands : Std.HashSet String.Slice :=
   Std.HashSet.ofArray #[
     "echo".toSlice, "cd".toSlice, "ls".toSlice, "pwd".toSlice, "mkdir".toSlice,
     "rmdir".toSlice, "rm".toSlice, "cp".toSlice, "mv".toSlice, "cat".toSlice,
@@ -41,7 +41,7 @@ private def bashCommands : Std.HashSet String.Slice :=
     "yq".toSlice, "sd".toSlice, "bat".toSlice, "eza".toSlice, "zoxide".toSlice
   ]
 
-private def bashPipeFilters : Std.HashSet String.Slice :=
+def bashPipeFilters : Std.HashSet String.Slice :=
   Std.HashSet.ofArray #[
     "grep".toSlice, "rg".toSlice, "head".toSlice, "tail".toSlice, "wc".toSlice,
     "sort".toSlice, "uniq".toSlice, "awk".toSlice, "sed".toSlice, "cut".toSlice,
@@ -49,14 +49,14 @@ private def bashPipeFilters : Std.HashSet String.Slice :=
     "cat".toSlice
   ]
 
-private def bashExecPathPrefixes : Array String.Slice := #[
+def bashExecPathPrefixes : Array String.Slice := #[
   "./".toSlice, "../".toSlice, "~/".toSlice,
   "/usr/".toSlice, "/bin/".toSlice, "/sbin/".toSlice,
   "/etc/".toSlice, "/tmp/".toSlice, "/var/".toSlice,
   "/home/".toSlice, "/opt/".toSlice
 ]
 
-@[inline] private def takeIdent (s : String.Slice) : Option (String.Slice × String.Slice) :=
+@[inline] def takeIdent (s : String.Slice) : Option (String.Slice × String.Slice) :=
   if h : s.startPos ≠ s.endPos then
     if isIdentStart (s.startPos.get h) then
       Id.run do
@@ -70,7 +70,7 @@ private def bashExecPathPrefixes : Array String.Slice := #[
     else none
   else none
 
-private def stripEnvAssignPrefixesGo (fuel : Nat) (cur : String.Slice) : String.Slice :=
+def stripEnvAssignPrefixesGo (fuel : Nat) (cur : String.Slice) : String.Slice :=
   match fuel with
   | 0 => cur
   | fuel' + 1 =>
@@ -97,15 +97,15 @@ private def stripEnvAssignPrefixesGo (fuel : Nat) (cur : String.Slice) : String.
       else cur'
     | none => cur'
 
-@[inline] private def stripEnvAssignPrefixes (s : String.Slice) : String.Slice :=
+@[inline] def stripEnvAssignPrefixes (s : String.Slice) : String.Slice :=
   stripEnvAssignPrefixesGo s.utf8ByteSize s
 
-@[inline] private def hasNonWsFront (s : String.Slice) : Bool :=
+@[inline] def hasNonWsFront (s : String.Slice) : Bool :=
   match s.front? with
   | some c => !c.isWhitespace
   | none => false
 
-@[inline] private def dropCmdPrefix? (line : String.Slice) (cmd : String) : Option String.Slice :=
+@[inline] def dropCmdPrefix? (line : String.Slice) (cmd : String) : Option String.Slice :=
   match line.dropPrefix? cmd with
   | some after =>
     match after.front? with
@@ -113,20 +113,20 @@ private def stripEnvAssignPrefixesGo (fuel : Nat) (cur : String.Slice) : String.
     | none => none
   | none => none
 
-private def matchesBashCommand (line : String.Slice) : Bool :=
+def matchesBashCommand (line : String.Slice) : Bool :=
   let s : String.Slice :=
     (dropCmdPrefix? line "sudo").getD ((dropCmdPrefix? line "env").getD line)
   let s : String.Slice := stripEnvAssignPrefixes s
   let cmd : String.Slice := s.takeWhile (fun (c : Char) => !c.isWhitespace)
   bashCommands.contains cmd
 
-private def matchesBashPathExec (line : String.Slice) : Bool :=
+def matchesBashPathExec (line : String.Slice) : Bool :=
   bashExecPathPrefixes.any fun pfx =>
     match line.dropPrefix? pfx with
     | some rest => hasNonWsFront rest
     | none => false
 
-private def matchesBashBracketOrDot (line : String.Slice) : Bool :=
+def matchesBashBracketOrDot (line : String.Slice) : Bool :=
   line.startsWith "[ " ||
   line.startsWith "[[ " ||
   line.startsWith "[\t" ||
@@ -135,7 +135,7 @@ private def matchesBashBracketOrDot (line : String.Slice) : Bool :=
   | some rest => hasNonWsFront rest
   | none => false
 
-private def matchesBashControl (line : String.Slice) : Bool :=
+def matchesBashControl (line : String.Slice) : Bool :=
   let t : String.Slice := line.trimAscii
   let firstWord : String.Slice := t.takeWhile (fun (c : Char) => !c.isWhitespace && c != ';')
   let isCtrlWord :=
@@ -147,7 +147,7 @@ private def matchesBashControl (line : String.Slice) : Bool :=
   line.contains "; then" || line.contains "; do" ||
   endsWithCI t ";then".toSlice || endsWithCI t ";do".toSlice
 
-private def matchesBashOp (line : String.Slice) : Bool :=
+def matchesBashOp (line : String.Slice) : Bool :=
   line.contains "&&" || line.contains "||" ||
   line.contains "2>&1" || line.contains "2>/dev/null" ||
   line.contains ">>" || line.contains "<<" ||
@@ -162,7 +162,7 @@ private def matchesBashOp (line : String.Slice) : Bool :=
         | none => pure ()
     return false
 
-private def matchesBashVar (line : String.Slice) : Bool := Id.run do
+def matchesBashVar (line : String.Slice) : Bool := Id.run do
   for ⟨p, hp⟩ in line.positions do
     if p.get hp == '$' then
       let afterDollar := line.sliceFrom (p.next hp)
@@ -186,7 +186,7 @@ private def matchesBashVar (line : String.Slice) : Bool := Id.run do
       | none => pure ()
   return false
 
-private def matchesBashAssign (line : String.Slice) : Bool :=
+def matchesBashAssign (line : String.Slice) : Bool :=
   match takeIdent line with
   | some (_, after) =>
     match after.dropPrefix? "=" with
@@ -201,11 +201,11 @@ private def matchesBashAssign (line : String.Slice) : Bool :=
     | none => false
   | none => false
 
-private def matchesPyMain (line : String.Slice) : Bool :=
+def matchesPyMain (line : String.Slice) : Bool :=
   line.contains "__name__" && line.contains "__main__" &&
   line.startsWith "if" && line.trimAscii.endsWith ":"
 
-private def matchesPyImport (line : String.Slice) : Bool :=
+def matchesPyImport (line : String.Slice) : Bool :=
   match line.dropPrefix? "import" with
   | some after =>
     match after.front? with
@@ -225,7 +225,7 @@ private def matchesPyImport (line : String.Slice) : Bool :=
       | none => false
     | none => false
 
-private def matchesPyDefClass (line : String.Slice) : Bool :=
+def matchesPyDefClass (line : String.Slice) : Bool :=
   let s : String.Slice :=
     match line.dropPrefix? "async" with
     | some after =>
@@ -254,7 +254,7 @@ private def matchesPyDefClass (line : String.Slice) : Bool :=
       | none => false
     | none => false
 
-private def matchesPyBlock (line : String.Slice) : Bool :=
+def matchesPyBlock (line : String.Slice) : Bool :=
   let t : String.Slice := line.trimAsciiEnd
   if !t.endsWith ":" then false
   else
@@ -289,7 +289,7 @@ private def matchesPyBlock (line : String.Slice) : Bool :=
      | some after => after.front?.any Char.isWhitespace && containsWord t "as".toSlice
      | none => false)
 
-private def matchesPyPrint (line : String.Slice) : Bool := Id.run do
+def matchesPyPrint (line : String.Slice) : Bool := Id.run do
   let mut prevWord := false
   for ⟨p, hp⟩ in line.positions do
     if !prevWord then
@@ -299,7 +299,7 @@ private def matchesPyPrint (line : String.Slice) : Bool := Id.run do
     prevWord := isWordChar (p.get hp)
   return false
 
-private def matchesPyAssign (line : String.Slice) : Bool :=
+def matchesPyAssign (line : String.Slice) : Bool :=
   match takeIdent line with
   | some (_, after) =>
     match (after.dropWhile isSpaceOrTab).dropPrefix? "=" with
@@ -319,7 +319,7 @@ private def matchesPyAssign (line : String.Slice) : Bool :=
     | none => false
   | none => false
 
-private def detectShebang (firstLine : String.Slice) : Option ExecutableByServerCodeLang :=
+def detectShebang (firstLine : String.Slice) : Option ExecutableByServerCodeLang :=
   if !firstLine.startsWith "#!" then none
   else if containsSubstrCI firstLine "python".toSlice then some .python
   else if containsWord firstLine "bash".toSlice || containsWord firstLine "sh".toSlice || containsWord firstLine "zsh".toSlice ||
@@ -327,10 +327,10 @@ private def detectShebang (firstLine : String.Slice) : Option ExecutableByServer
     some .bash
   else none
 
-private def tripleDoubleQuote : String := "\"\"\""
-private def tripleSingleQuote : String := "'''"
+def tripleDoubleQuote : String := "\"\"\""
+def tripleSingleQuote : String := "'''"
 
-private def scoreLine (line : String.Slice) (acc : LangScore) : LangScore :=
+def scoreLine (line : String.Slice) (acc : LangScore) : LangScore :=
   if line.isEmpty || line.startsWith "#" then acc
   else
     let isBashCmd := matchesBashCommand line

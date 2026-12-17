@@ -109,30 +109,30 @@ def toolCommandPath : ToolCommand → String
     | .rg .. | .fd .. | .gh .. | .cargoTest .. | .cargoBuild .. | .cargoCheck ..
     | .cargoClippy .. | .rustfmtCheck .. | .groqChat .. | .groqAgent _ _ none .. => ""
 
-private def okResult (stdout : String) : ExecResult :=
+def okResult (stdout : String) : ExecResult :=
   { exitCode := 0, timedOut := false, cancelled := false, stdout := stdout, stderr := "" }
 
-private def errResult (stderr : String) : ExecResult :=
+def errResult (stderr : String) : ExecResult :=
   { exitCode := 1, timedOut := false, cancelled := false, stdout := "", stderr := stderr }
 
-private def pyStr (s : String) : String :=
+def pyStr (s : String) : String :=
   (Lean.Json.str s).compress
 
-private def pyBool (b : Bool) : String :=
+def pyBool (b : Bool) : String :=
   if b then "True" else "False"
 
-private def pyOptStr : Option String → String
+def pyOptStr : Option String → String
   | none => "None"
   | some s => pyStr s
 
-private def pyOptBool : Option Bool → String
+def pyOptBool : Option Bool → String
   | none => "None"
   | some b => pyBool b
 
-private def pyStrList (xs : List String) : String :=
+def pyStrList (xs : List String) : String :=
   "[" ++ ", ".intercalate (xs.map pyStr) ++ "]"
 
-private def readFileLines (cwd : System.FilePath) (path : ValidFilePath) :
+def readFileLines (cwd : System.FilePath) (path : ValidFilePath) :
     IO (Except String (System.FilePath × Array String)) := do
   let resolved ← resolvePath cwd (toString path)
   if !(← resolved.pathExists) then
@@ -142,7 +142,7 @@ private def readFileLines (cwd : System.FilePath) (path : ValidFilePath) :
   let lines ← IO.FS.lines resolved
   return .ok (resolved, lines)
 
-private def execShowLines (cwd : System.FilePath) (path : ValidFilePath)
+def execShowLines (cwd : System.FilePath) (path : ValidFilePath)
     (fromLine toLine : Nat) (numbered : Bool) : IO ExecResult := do
   match ← readFileLines cwd path with
   | .error e => return errResult e
@@ -162,7 +162,7 @@ private def execShowLines (cwd : System.FilePath) (path : ValidFilePath)
         out := out.push line
     return okResult ("\n".intercalate out.toList ++ "\n")
 
-private def execFindLines (cwd : System.FilePath) (path : ValidFilePath)
+def execFindLines (cwd : System.FilePath) (path : ValidFilePath)
     (pattern : String) (unique? : Option Bool) : IO ExecResult := do
   match ← readFileLines cwd path with
   | .error e => return errResult e
@@ -181,7 +181,7 @@ private def execFindLines (cwd : System.FilePath) (path : ValidFilePath)
         return errResult s!"Pattern matched {hits.size} lines in {resolved} (expected unique): {hits.toList}"
       return okResult s!"{hits[0]!}\n"
 
-private def execShowMatch (cwd : System.FilePath) (path : ValidFilePath)
+def execShowMatch (cwd : System.FilePath) (path : ValidFilePath)
     (pattern : String) (before after : Nat) (numbered : Bool) : IO ExecResult := do
   match ← readFileLines cwd path with
   | .error e => return errResult e
@@ -199,7 +199,7 @@ private def execShowMatch (cwd : System.FilePath) (path : ValidFilePath)
       return errResult s!"Pattern not found in {resolved}: {pattern}"
     return okResult ("\n".intercalate out.toList ++ "\n")
 
-private def execReplaceOrRemoveLines (cwd : System.FilePath) (path : ValidFilePath)
+def execReplaceOrRemoveLines (cwd : System.FilePath) (path : ValidFilePath)
     (fromLine toLine : Nat) (newText? : Option String)
     (expectStart? expectEnd? : Option String) : IO ExecResult := do
   match ← readFileLines cwd path with
@@ -227,7 +227,7 @@ private def execReplaceOrRemoveLines (cwd : System.FilePath) (path : ValidFilePa
     let verb := if newText?.isSome then "Replaced" else "Removed"
     return okResult s!"{verb} lines {fromLine}..{toLine} in {resolved}"
 
-private def execReplaceText (cwd : System.FilePath) (path : ValidFilePath)
+def execReplaceText (cwd : System.FilePath) (path : ValidFilePath)
     (old new : String) (count : Nat) (ensure : Bool) : IO ExecResult := do
   let resolved ← resolvePath cwd (toString path)
   if !(← resolved.pathExists) then
@@ -245,7 +245,7 @@ private def execReplaceText (cwd : System.FilePath) (path : ValidFilePath)
   IO.FS.writeFile resolved updated
   return okResult s!"Updated {resolved} ({occurrences} replacement(s))"
 
-private def execReplaceBetween (cwd : System.FilePath) (path : ValidFilePath)
+def execReplaceBetween (cwd : System.FilePath) (path : ValidFilePath)
     (startAnchor endAnchor newText : String) (inclusive : Bool) : IO ExecResult := do
   let resolved ← resolvePath cwd (toString path)
   if !(← resolved.pathExists) then
@@ -266,7 +266,7 @@ private def execReplaceBetween (cwd : System.FilePath) (path : ValidFilePath)
   IO.FS.writeFile resolved updated
   return okResult s!"Replaced between anchors in {resolved}"
 
-private def execInsertRelative (cwd : System.FilePath) (path : ValidFilePath)
+def execInsertRelative (cwd : System.FilePath) (path : ValidFilePath)
     (anchor text : String) (before : Bool) : IO ExecResult := do
   let resolved ← resolvePath cwd (toString path)
   if !(← resolved.pathExists) then
@@ -283,7 +283,7 @@ private def execInsertRelative (cwd : System.FilePath) (path : ValidFilePath)
   IO.FS.writeFile resolved updated
   return okResult s!"Inserted {if before then "before" else "after"} anchor in {resolved}"
 
-private def runAilibPy (label pyStmt : String) (returnsRcTuple : Bool)
+def runAilibPy (label pyStmt : String) (returnsRcTuple : Bool)
     (cwd : System.FilePath) (timeoutMs : Nat)
     (cancelToken? : Option CancelToken) (dryRun : Bool)
     (onOut : Option (String → IO Unit)) (onErr : Option (String → IO Unit)) :

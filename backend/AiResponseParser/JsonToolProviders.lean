@@ -19,16 +19,16 @@ open JsonCodec
 open NonEmptyExtra
 open LenientJsonParser
 
-private def toJsonPath (p : JsonCodec.Path) : JsonPath :=
+def toJsonPath (p : JsonCodec.Path) : JsonPath :=
   p.filterMap fun
     | .key k => (NonEmptyStringSlice.fromSlice? k.toSlice).map JsonPathSegment.key
     | .index i => some (.index i)
 
-private def nonToolBlockTypes : List String := [
+def nonToolBlockTypes : List String := [
   "text", "thinking", "reasoning", "redacted_thinking", "tool_result", "output_text", "input_text"
 ]
 
-private def resolveArgsJson (raw : Json) : Json :=
+def resolveArgsJson (raw : Json) : Json :=
   match raw with
   | .str s =>
     match parseJsonLenient s with
@@ -46,23 +46,23 @@ def extractedToolCallCodec : JsonCodec.JsonCodec ExtractedToolCall :=
       <$> (·.name) ~ JsonCodec.prop "name" nonEmptyStrSliceCodec
       <*> (·.args) ~ JsonCodec.propDefault "arguments" (Json.mkObj []) argsJsonCodec
 
-private structure RawFnPayload where
+structure RawFnPayload where
   name? : Option String.Slice
   args? : Option Json
 
-private def rawFnPayloadCodec : JsonCodec.JsonCodec RawFnPayload :=
+def rawFnPayloadCodec : JsonCodec.JsonCodec RawFnPayload :=
   JsonCodec.object "FunctionPayload" <|
     RawFnPayload.mk
       <$> (·.name?) ~ JsonCodec.propOptionalTry "name" nonEmptyStrSliceCodec
       <*> (·.args?) ~ JsonCodec.propOptionalFirst ["arguments", "args", "input"] argsJsonCodec
 
-private structure RawToolItem where
+structure RawToolItem where
   type? : Option String
   fn? : Option RawFnPayload
   name? : Option String.Slice
   args? : Option Json
 
-private def rawToolItemCodec : JsonCodec.JsonCodec RawToolItem :=
+def rawToolItemCodec : JsonCodec.JsonCodec RawToolItem :=
   JsonCodec.object "ToolCallItem" <|
     RawToolItem.mk
       <$> (·.type?) ~ JsonCodec.propOptionalTry "type" JsonCodec.string
@@ -70,7 +70,7 @@ private def rawToolItemCodec : JsonCodec.JsonCodec RawToolItem :=
       <*> (·.name?) ~ JsonCodec.propOptionalFirst ["name", "tool", "tool_name", "recipient_name"] nonEmptyStrSliceCodec
       <*> (·.args?) ~ JsonCodec.propOptionalFirst ["arguments", "parameters", "args", "input"] argsJsonCodec
 
-private def rawItemToCall (allowMissingName : Bool) (jsonPath : JsonPath) (raw : RawToolItem) :
+def rawItemToCall (allowMissingName : Bool) (jsonPath : JsonPath) (raw : RawToolItem) :
     Option ExtractedToolCall :=
   let typeSkip := match raw.type? with
     | some t => nonToolBlockTypes.contains t.toLower
@@ -86,7 +86,7 @@ private def rawItemToCall (allowMissingName : Bool) (jsonPath : JsonPath) (raw :
         some { name := "".toSlice, args := argsJson, basePath := jsonPath }
       else none
 
-private def toolItemCodec (allowMissingName : Bool := false) : PathJsonCodec ExtractedToolCall where
+def toolItemCodec (allowMissingName : Bool := false) : PathJsonCodec ExtractedToolCall where
   decode j := fun path => do
     let raw ← rawToolItemCodec.decode j
     match rawItemToCall allowMissingName (toJsonPath path) raw with
@@ -95,7 +95,7 @@ private def toolItemCodec (allowMissingName : Bool := false) : PathJsonCodec Ext
   encode call :=
     (extractedToolCallCodec.encodeRaw call, call)
 
-private def singleToolItemCodec (allowMissingName : Bool := false) :
+def singleToolItemCodec (allowMissingName : Bool := false) :
     PathJsonCodec (List ExtractedToolCall) :=
   Codec.dimap
     (fun xs => xs.headD { name := "".toSlice, args := Json.mkObj [] })
@@ -108,12 +108,12 @@ def callFromItem (path : JsonPath) (item : Json) (allowMissingName : Bool := fal
   | .error _ => none
   | .ok raw => rawItemToCall allowMissingName path raw
 
-private def namedContainerKeys : List String := [
+def namedContainerKeys : List String := [
   "tool_calls", "tool_call", "function_call", "functionCall",
   "calls", "output", "content", "parts"
 ]
 
-private def callsFromDataCodec : Nat → PathJsonCodec (List ExtractedToolCall)
+def callsFromDataCodec : Nat → PathJsonCodec (List ExtractedToolCall)
   | 0 =>
     { decode := fun j _ => .error (.named "MaxProviderDepth" (.unexpectedValue j))
       encode := fun xs => (.null, xs) }
@@ -151,7 +151,7 @@ private def callsFromDataCodec : Nat → PathJsonCodec (List ExtractedToolCall)
 def callsFromData (data : Json) : Option (List ExtractedToolCall) :=
   (PathJsonCodec.run (callsFromDataCodec 7) data).toOption
 
-private def emptyToolCallsJsonCodec : JsonCodec.JsonCodec Bool :=
+def emptyToolCallsJsonCodec : JsonCodec.JsonCodec Bool :=
   JsonCodec.firstOf [
     fun _ => Codec.dimap (fun _ => #[]) Array.isEmpty JsonCodec.jarray,
     fun _ => JsonCodec.object "EmptyToolCallsEnvelope" <|

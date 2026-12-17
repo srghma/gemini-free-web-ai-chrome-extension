@@ -18,7 +18,7 @@ open ApiTypes.Frontend.SetCwd
 open ApiTypes.Frontend.PlanExtract
 open ApiTypes.Frontend.ApplyExtract
 
-private def relOutFile := "frontend/envelope/out.ts"
+def relOutFile := "frontend/envelope/out.ts"
 
 structure ChatRemovedDto where
   tabId : String

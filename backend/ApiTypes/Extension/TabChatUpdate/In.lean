@@ -25,10 +25,10 @@ structure TabChatUpdateIn where
   preferenceVote : Option (Option PreferenceVoteData) := none
   deriving Repr, BEq, Inhabited
 
-private def relFile := "extension/tab_chat_update/in.ts"
+def relFile_ApiTypes_Extension_TabChatUpdate_In := "extension/tab_chat_update/in.ts"
 
 def tabChatUpdateInNamed : TsNamedCodec TabChatUpdateIn :=
-  named relFile "TabChatUpdateIn" <|
+  named relFile_ApiTypes_Extension_TabChatUpdate_In "TabChatUpdateIn" <|
     object "TabChatUpdateIn" <|
       withTagField "event" "tab_chat_update" <|
         TabChatUpdateIn.mk

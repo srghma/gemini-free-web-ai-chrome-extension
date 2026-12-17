@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.SetAutoExecute
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/set_auto_execute/in.ts"
+def relFile_ApiTypes_Frontend_SetAutoExecute_In := "frontend/set_auto_execute/in.ts"
 
 structure SetAutoExecuteIn where
   tabId : String
@@ -16,7 +16,7 @@ structure SetAutoExecuteIn where
   deriving Repr, BEq, Inhabited
 
 def setAutoExecuteInNamed : TsNamedCodec SetAutoExecuteIn :=
-  named relFile "SetAutoExecuteIn" <|
+  named relFile_ApiTypes_Frontend_SetAutoExecute_In "SetAutoExecuteIn" <|
     object "SetAutoExecuteIn" <|
       SetAutoExecuteIn.mk
         <$> (·.tabId) ~: prop "tabId" string

@@ -14,7 +14,7 @@ open Lean
 open LeanTea.Net.Http
 open LeanTea.Net.Server
 
-private def withCors (resp : Response) : Response :=
+def withCors (resp : Response) : Response :=
   { resp with
     headers := resp.headers ++ #[
       ("Access-Control-Allow-Origin", "*"),
@@ -22,7 +22,7 @@ private def withCors (resp : Response) : Response :=
       ("Access-Control-Allow-Headers", "Content-Type")
     ] }
 
-private def mimeTypeFor (path : String) : String :=
+def mimeTypeFor (path : String) : String :=
   if path.endsWith ".html" then "text/html; charset=utf-8"
   else if path.endsWith ".js" || path.endsWith ".mjs" then "application/javascript; charset=utf-8"
   else if path.endsWith ".css" then "text/css; charset=utf-8"
@@ -36,7 +36,7 @@ private def mimeTypeFor (path : String) : String :=
   else if path.endsWith ".txt" then "text/plain; charset=utf-8"
   else "application/octet-stream"
 
-private def serveStatic (cfg : ServerConfig) (reqPath : String) : IO Response := do
+def serveStatic (cfg : ServerConfig) (reqPath : String) : IO Response := do
   let rel := if reqPath == "/" then "index.html" else (reqPath.drop 1).toString
   let staticRoot : System.FilePath := ⟨cfg.staticDir⟩
   let tryServe (fp : System.FilePath) : IO (Option Response) := do

@@ -15,10 +15,10 @@ structure SetServerConfigOut where
   serverConfig : ServerConfigDto
   deriving Repr, BEq, Inhabited
 
-private def relFile := "frontend/set_server_config/out.ts"
+def relFile_ApiTypes_Frontend_SetServerConfig_Out := "frontend/set_server_config/out.ts"
 
 def setServerConfigOutNamed : TsNamedCodec SetServerConfigOut :=
-  named relFile "SetServerConfigOut" <|
+  named relFile_ApiTypes_Frontend_SetServerConfig_Out "SetServerConfigOut" <|
     object "SetServerConfigOut" <|
       SetServerConfigOut.mk
         <$> (·.ok) ~: prop "ok" boolean

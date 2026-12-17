@@ -17,17 +17,17 @@ open ParseIt.Char
 open AiResponseParser.ParseItExtra
 open AiResponseParser.KnownCodeLanguages
 
-private def matchExactSlice (s : String.Slice) : CharP Unit := do
+def matchExactSlice (s : String.Slice) : CharP Unit := do
   for c in s.chars do
     discard <| char c
 
-private def skipLineComment : CharP Unit := do
+def skipLineComment : CharP Unit := do
   while true do
     match ← peekChar? with
     | none | some '\n' => return ()
     | some _ => discard <| anyToken
 
-private def skipUntilStr (closer : String) : CharP Unit := do
+def skipUntilStr (closer : String) : CharP Unit := do
   while true do
     match ← peekChar? with
     | none => return ()
@@ -35,7 +35,7 @@ private def skipUntilStr (closer : String) : CharP Unit := do
       if (← option? (string closer)).isSome then return ()
       discard <| anyToken
 
-private def skipQuoted (q : Char) (allowNewline allowEsc : Bool) : CharP Unit := do
+def skipQuoted (q : Char) (allowNewline allowEsc : Bool) : CharP Unit := do
   discard <| char q
   while true do
     match ← peekChar? with
@@ -52,7 +52,7 @@ private def skipQuoted (q : Char) (allowNewline allowEsc : Bool) : CharP Unit :=
       discard <| anyToken
       if c == q then return ()
 
-private def skipTripleQuoted (q : Char) : CharP Unit := do
+def skipTripleQuoted (q : Char) : CharP Unit := do
   let delim := if q == '"' then "\"\"\"" else "'''"
   discard <| string delim
   while true do
@@ -65,7 +65,7 @@ private def skipTripleQuoted (q : Char) : CharP Unit := do
       if (← option? (string delim)).isSome then return ()
       discard <| anyToken
 
-private def skipHashRawString (pfx : String) : CharP Unit := do
+def skipHashRawString (pfx : String) : CharP Unit := do
   discard <| string pfx
   let mut hashes : Nat := 0
   while (← peekChar?) == some '#' do
@@ -74,7 +74,7 @@ private def skipHashRawString (pfx : String) : CharP Unit := do
   discard <| char '"'
   skipUntilStr (Nat.repeat (·.push '#') hashes "\"")
 
-private def skipBlockComment (openSeq closeSeq : String) (nestable : Bool) : CharP Unit := do
+def skipBlockComment (openSeq closeSeq : String) (nestable : Bool) : CharP Unit := do
   discard <| string openSeq
   let mut depth : Nat := 1
   while depth > 0 do
@@ -88,7 +88,7 @@ private def skipBlockComment (openSeq closeSeq : String) (nestable : Bool) : Cha
       else
         discard <| anyToken
 
-private def skipLuaLongBracket : CharP Unit := do
+def skipLuaLongBracket : CharP Unit := do
   discard <| char '['
   let mut eqs : Nat := 0
   while (← peekChar?) == some '=' do
@@ -97,7 +97,7 @@ private def skipLuaLongBracket : CharP Unit := do
   discard <| char '['
   skipUntilStr ((Nat.repeat (·.push '=') eqs "]").push ']')
 
-private def skipOcamlQuotedString : CharP Unit := do
+def skipOcamlQuotedString : CharP Unit := do
   discard <| char '{'
   let tag ← takeWhileCharSlice isIdentCont
   discard <| char '|'
@@ -110,7 +110,7 @@ private def skipOcamlQuotedString : CharP Unit := do
       discard <| anyToken
     | some _ => discard <| anyToken
 
-private def skipCppRawString : CharP Unit := do
+def skipCppRawString : CharP Unit := do
   discard <| string "R\""
   let mut delim := ""
   while true do
@@ -123,7 +123,7 @@ private def skipCppRawString : CharP Unit := do
     | none => throwUnexpected
   skipUntilStr s!"){delim}\""
 
-private def skipNixIndentedString : CharP Unit := do
+def skipNixIndentedString : CharP Unit := do
   discard <| string "''"
   while true do
     match ← peekChar? with
@@ -136,7 +136,7 @@ private def skipNixIndentedString : CharP Unit := do
       else if (← option? (string "''")).isSome then return ()
       else discard <| anyToken
 
-private def skipBacktickTemplate : CharP Unit := do
+def skipBacktickTemplate : CharP Unit := do
   if (← option? (lookAhead (string "```"))).isSome then
     throwUnexpected
   discard <| char '`'
@@ -151,7 +151,7 @@ private def skipBacktickTemplate : CharP Unit := do
       return ()
     | some _ => discard <| anyToken
 
-private def parseHeredocHeader : CharP (String.Slice × Bool) := do
+def parseHeredocHeader : CharP (String.Slice × Bool) := do
   discard <| string "<<"
   let stripTabs := (← option? (char '-')).isSome
   hws
@@ -163,7 +163,7 @@ private def parseHeredocHeader : CharP (String.Slice × Bool) := do
   | none => pure ()
   return (tag, stripTabs)
 
-private def skipHeredocBody (tag : String.Slice) (stripTabs : Bool) : CharP Unit := do
+def skipHeredocBody (tag : String.Slice) (stripTabs : Bool) : CharP Unit := do
   skipLineComment
   discard <| optional (char '\n')
   while true do
@@ -178,7 +178,7 @@ private def skipHeredocBody (tag : String.Slice) (stripTabs : Bool) : CharP Unit
     skipLineComment
     discard <| optional (char '\n')
 
-private def tryClosingFenceAtLineStart : CharP Unit := do
+def tryClosingFenceAtLineStart : CharP Unit := do
   hws
   discard <| string "```"
   discard <| dropMany (char '`')
@@ -187,7 +187,7 @@ private def tryClosingFenceAtLineStart : CharP Unit := do
   | none | some '\n' | some '<' => pure ()
   | some _ => throwUnexpected
 
-private partial def skipLangConstruct (spec : MultilineLexSpec) (atLineStart : Bool) : CharP (Option (String.Slice × Bool)) := do
+partial def skipLangConstruct (spec : MultilineLexSpec) (atLineStart : Bool) : CharP (Option (String.Slice × Bool)) := do
   for pfx in spec.lineComments do
     if (← option? (string pfx)).isSome then
       skipLineComment
@@ -252,7 +252,7 @@ private partial def skipLangConstruct (spec : MultilineLexSpec) (atLineStart : B
     discard <| anyToken
     return none
 
-private partial def scanFenceBody (spec : MultilineLexSpec) : CharP Bool := do
+partial def scanFenceBody (spec : MultilineLexSpec) : CharP Bool := do
   let mut atLineStart := true
   let mut pendingHeredocs : List (String.Slice × Bool) := []
   while true do

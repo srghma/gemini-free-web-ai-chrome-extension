@@ -2,6 +2,7 @@ module
 
 public import Lean.Data.Json
 public import NonEmpty.StringSlice.Basic
+public meta import Init.Data.String.Lemmas.IsEmpty
 public import NonEmpty.ListCorrectByConstruction.Basic
 public import JsonCodec
 public import AiResponseParser.Types
@@ -16,19 +17,15 @@ open NonEmpty.StringSlice
 open NonEmpty.ListCorrectByConstruction
 open JsonCodec
 
-private def nesSlice (s : String) (h : s.toSlice.isEmpty = false := by decide) :
-    NonEmptyStringSlice :=
-  ⟨s.toSlice, h⟩
+def argsPath (base : JsonPath) : JsonPath :=
+  base ++ [.key (⟨"arguments".toSlice, by native_decide⟩)]
 
-private def argsPath (base : JsonPath) : JsonPath :=
-  base ++ [.key (nesSlice "arguments")]
-
-private def extractUnexpectedStr : JsonDecodeError → String.Slice
+def extractUnexpectedStr : JsonDecodeError → String.Slice
   | .unexpectedValue (.str s) => s.toSlice
   | .named _ inner => extractUnexpectedStr inner
   | _ => "".toSlice
 
-private def decodeErrToUnsupported
+def decodeErrToUnsupported
     (base : JsonPath) (rawName : String.Slice) (err : JsonDecodeError) :
     UnsupportedToolCommand :=
   let rec go (curPath : JsonPath) (lastKey : Option NonEmptyStringSlice) :
@@ -37,10 +34,10 @@ private def decodeErrToUnsupported
       if lastKey.isNone then
         { path := curPath, name := rawName, reason := .malformedArguments }
       else
-        let arg := lastKey.getD (nesSlice "arguments")
-        { path := curPath, name := rawName, reason := .invalidArgument arg (nesSlice "Object") }
+        let arg := lastKey.getD (⟨"arguments".toSlice, by native_decide⟩)
+        { path := curPath, name := rawName, reason := .invalidArgument arg (⟨"Object".toSlice, by native_decide⟩) }
     | .atKey k .missingValue =>
-      let kNes := (NonEmptyStringSlice.fromString? k).getD (nesSlice "argument")
+      let kNes := (NonEmptyStringSlice.fromString? k).getD (⟨"argument".toSlice, by native_decide⟩)
       { path := curPath, name := rawName, reason := .missingArgument kNes }
     | .atKey k inner =>
       let nextPath := match NonEmptyStringSlice.fromString? k with
@@ -55,20 +52,20 @@ private def decodeErrToUnsupported
     | .named "InvalidFilePath" inner =>
       { path := curPath, name := rawName, reason := .invalidFilePath (extractUnexpectedStr inner) }
     | .named "InvalidTimeout" _ =>
-      let arg := lastKey.getD (nesSlice "timeout")
+      let arg := lastKey.getD (⟨"timeout".toSlice, by native_decide⟩)
       { path := curPath, name := rawName
-        reason := .invalidArgument arg (nesSlice "duration between 1m and 1440m") }
+        reason := .invalidArgument arg (⟨"duration between 1m and 1440m".toSlice, by native_decide⟩) }
     | .named _ inner =>
       go curPath lastKey inner
     | .typeMismatch expected =>
-      let arg := lastKey.getD (nesSlice "arguments")
-      let exp := (NonEmptyStringSlice.fromString? expected).getD (nesSlice "valid value")
+      let arg := lastKey.getD (⟨"arguments".toSlice, by native_decide⟩)
+      let exp := (NonEmptyStringSlice.fromString? expected).getD (⟨"valid value".toSlice, by native_decide⟩)
       { path := curPath, name := rawName, reason := .invalidArgument arg exp }
     | .unexpectedValue _ =>
-      let arg := lastKey.getD (nesSlice "arguments")
-      { path := curPath, name := rawName, reason := .invalidArgument arg (nesSlice "valid value") }
+      let arg := lastKey.getD (⟨"arguments".toSlice, by native_decide⟩)
+      { path := curPath, name := rawName, reason := .invalidArgument arg (⟨"valid value".toSlice, by native_decide⟩) }
     | .missingValue =>
-      let arg := lastKey.getD (nesSlice "arguments")
+      let arg := lastKey.getD (⟨"arguments".toSlice, by native_decide⟩)
       { path := curPath, name := rawName, reason := .missingArgument arg }
   go (argsPath base) none err
 
@@ -77,7 +74,7 @@ def toolCallToEntry (call : ExtractedToolCall) : Except UnsupportedToolCommand T
   let base := call.basePath
   match NonEmptyStringSlice.fromSlice? rawName with
   | none =>
-    .error { path := base, name := rawName, reason := .missingArgument (nesSlice "name") }
+    .error { path := base, name := rawName, reason := .missingArgument (⟨"name".toSlice, by native_decide⟩) }
   | some nameNes =>
     match JsonCodec.jobject.decode call.args with
     | .error err =>

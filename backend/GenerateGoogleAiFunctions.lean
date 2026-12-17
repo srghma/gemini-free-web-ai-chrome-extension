@@ -1,1 +1,3 @@
-import GenerateGoogleAiFunctions.Main
+module
+
+public import GenerateGoogleAiFunctions.Main

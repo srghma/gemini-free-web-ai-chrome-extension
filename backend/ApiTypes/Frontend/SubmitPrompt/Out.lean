@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.SubmitPrompt
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/submit_prompt/out.ts"
+def relFile_ApiTypes_Frontend_SubmitPrompt_Out := "frontend/submit_prompt/out.ts"
 
 structure SubmitPromptOut where
   ok : Bool
@@ -16,7 +16,7 @@ structure SubmitPromptOut where
   deriving Repr, BEq, Inhabited
 
 def submitPromptOutNamed : TsNamedCodec SubmitPromptOut :=
-  named relFile "SubmitPromptOut" <|
+  named relFile_ApiTypes_Frontend_SubmitPrompt_Out "SubmitPromptOut" <|
     object "SubmitPromptOut" <|
       SubmitPromptOut.mk
         <$> (·.ok) ~: prop "ok" boolean

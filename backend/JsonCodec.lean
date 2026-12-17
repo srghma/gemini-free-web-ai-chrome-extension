@@ -1,8 +1,10 @@
-import Codec
-import JsonCodec.Error
-import JsonCodec.Basic
-import JsonCodec.Sum
-import JsonCodec.Common
-import JsonCodec.Compat
-import JsonCodec.Migration
-import JsonCodec.Constructors
+module
+
+public import Codec
+public import JsonCodec.Error
+public import JsonCodec.Basic
+public import JsonCodec.Sum
+public import JsonCodec.Common
+public import JsonCodec.Compat
+public import JsonCodec.Migration
+public import JsonCodec.Constructors

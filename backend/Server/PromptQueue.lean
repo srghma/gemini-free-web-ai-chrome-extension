@@ -61,7 +61,7 @@ def decideQueueDrain (t : TabState) (cfg : PromptQueueConfig) (hasActiveBatch : 
     | some first => .sendSingle first
     | none => .skip
 
-private def bumpPromptQueueGen (rt : RuntimeState) (tabId : String) : IO Nat :=
+def bumpPromptQueueGen (rt : RuntimeState) (tabId : String) : IO Nat :=
   rt.promptQueueGen.atomically do
     let list ← get
     let cur := (list.find? (·.1 == tabId)).map (·.2) |>.getD 0
@@ -72,7 +72,7 @@ private def bumpPromptQueueGen (rt : RuntimeState) (tabId : String) : IO Nat :=
 def cancelPromptQueueTimer (rt : RuntimeState) (tabId : String) : IO Unit :=
   discard <| bumpPromptQueueGen rt tabId
 
-private def isCurrentGen (rt : RuntimeState) (tabId : String) (gen : Nat) : IO Bool :=
+def isCurrentGen (rt : RuntimeState) (tabId : String) (gen : Nat) : IO Bool :=
   rt.promptQueueGen.atomically do
     let list ← get
     return (list.find? (·.1 == tabId)).map (·.2) == some gen
@@ -109,7 +109,7 @@ mutual
       let delayMs := s.promptQueue.delayMs
       spawnDrainTimer rt tabId gen delayMs
 
-  private partial def spawnDrainTimer (rt : RuntimeState) (tabId : String) (gen delayMs : Nat) :
+  partial def spawnDrainTimer (rt : RuntimeState) (tabId : String) (gen delayMs : Nat) :
       IO Unit := do
     let _ ← IO.asTask (prio := .dedicated) (show IO Unit from do
       if delayMs > 0 then
@@ -119,7 +119,7 @@ mutual
       drainPromptQueueNow rt tabId gen)
     pure ()
 
-  private partial def drainPromptQueueNow (rt : RuntimeState) (tabId : String) (gen : Nat) :
+  partial def drainPromptQueueNow (rt : RuntimeState) (tabId : String) (gen : Nat) :
       IO Unit := do
     if !(← isCurrentGen rt tabId gen) then return
     let some t ← rt.getTab? tabId | return

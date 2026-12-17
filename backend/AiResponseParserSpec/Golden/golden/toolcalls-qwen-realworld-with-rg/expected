@@ -1,0 +1,8 @@
+- markdown
+  | Let me trace the flow to find where WRITE commands lose their action type:
+- tool_calls
+  ! unsupported(path=$, reason=malformed_arguments)
+- markdown
+  | Now I can see the issue. When `checkAndDispatchSettledTurns` auto-executes a turn, it always passes `.execute` as the action, even if the batch contains only WRITE commands. This causes the frontend to display the result as a command execution rather than a file write.
+- tool_calls
+  ! unsupported(path=$, reason=malformed_arguments)

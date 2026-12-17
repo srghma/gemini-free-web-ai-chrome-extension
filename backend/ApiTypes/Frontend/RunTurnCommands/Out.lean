@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.RunTurnCommands
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/run_turn_commands/out.ts"
+def relFile_ApiTypes_Frontend_RunTurnCommands_Out := "frontend/run_turn_commands/out.ts"
 
 structure RunTurnCommandsOut where
   ok : Bool
@@ -16,7 +16,7 @@ structure RunTurnCommandsOut where
   deriving Repr, BEq, Inhabited
 
 def runTurnCommandsOutNamed : TsNamedCodec RunTurnCommandsOut :=
-  named relFile "RunTurnCommandsOut" <|
+  named relFile_ApiTypes_Frontend_RunTurnCommands_Out "RunTurnCommandsOut" <|
     object "RunTurnCommandsOut" <|
       RunTurnCommandsOut.mk
         <$> (·.ok) ~: prop "ok" boolean

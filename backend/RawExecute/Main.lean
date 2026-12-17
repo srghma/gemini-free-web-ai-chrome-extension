@@ -52,7 +52,7 @@ def printUsage : IO Unit := do
   IO.println "  --stop-on-error       Stop on first failed command"
   IO.println "  -h, --help            Show this help"
 
-private def isStreamedCommand : ToolCommand → Bool
+def isStreamedCommand : ToolCommand → Bool
   | .core (.execute ..) => true
   | .ailib (.run ..) => true
   | _ => false

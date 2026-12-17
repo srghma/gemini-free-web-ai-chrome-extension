@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.ExecuteBlock
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/execute_block/in.ts"
+def relFile_ApiTypes_Frontend_ExecuteBlock_In := "frontend/execute_block/in.ts"
 
 structure ExecuteBlockIn where
   tabId : String
@@ -18,7 +18,7 @@ structure ExecuteBlockIn where
   deriving Repr, BEq, Inhabited
 
 def executeBlockInNamed : TsNamedCodec ExecuteBlockIn :=
-  named relFile "ExecuteBlockIn" <|
+  named relFile_ApiTypes_Frontend_ExecuteBlock_In "ExecuteBlockIn" <|
     object "ExecuteBlockIn" <|
       ExecuteBlockIn.mk
         <$> (·.tabId) ~: prop "tabId" string

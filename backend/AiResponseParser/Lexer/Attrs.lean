@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/AiResponseParser/Lexer/Attrs.lean ====
 public import ParseIt
 public import AiResponseParser.ParseItExtra
 public import AiResponseParser.Lexer.Types

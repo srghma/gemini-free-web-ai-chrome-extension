@@ -13,10 +13,10 @@ structure StatusRunningOut where
   timeout : Nat
   deriving Repr, BEq, Inhabited
 
-private def relFile := "extension/status_running/out.ts"
+def relFile_ApiTypes_Extension_StatusRunning_Out := "extension/status_running/out.ts"
 
 def statusRunningOutNamed : TsNamedCodec StatusRunningOut :=
-  named relFile "StatusRunningOut" <|
+  named relFile_ApiTypes_Extension_StatusRunning_Out "StatusRunningOut" <|
     object "StatusRunningOut" <|
       withTagField "status" "running" <|
         StatusRunningOut.mk

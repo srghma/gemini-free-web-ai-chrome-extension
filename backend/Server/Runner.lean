@@ -10,7 +10,7 @@ namespace Server
 /-- A cancellation token shared between the scheduler and a running task. -/
 abbrev CancelToken := Common.CancelToken
 
-private def toTaskResult (taskId : Nat) (r : Common.ExecResult) : TaskResult :=
+def toTaskResult (taskId : Nat) (r : Common.ExecResult) : TaskResult :=
   { taskId := taskId
     exitCode := r.exitCode
     timedOut := r.timedOut

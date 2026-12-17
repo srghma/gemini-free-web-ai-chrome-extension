@@ -12,11 +12,11 @@ namespace Server
 open Std.Time
 open ApiTypes.Frontend.GetState
 
-private def tmpLogsDir : System.FilePath := "/tmp/gemini_bridge_logs"
-private def maxPromptOutputChars : Nat := 8000
-private def maxKeptTmpLogs : Nat := 20
+def tmpLogsDir : System.FilePath := "/tmp/gemini_bridge_logs"
+def maxPromptOutputChars : Nat := 8000
+def maxKeptTmpLogs : Nat := 20
 
-private structure FileStats where
+structure FileStats where
   lines : Nat := 0
   chars : Nat := 0
   deriving Inhabited
@@ -48,10 +48,10 @@ def nowIsoCompact : IO String := do
   let dt := DateTime.ofTimestamp ts .UTC
   return dt.format "yyyy-MM-dd'T'HH-mm-ss"
 
-private def countNewlines (s : String) : Nat :=
+def countNewlines (s : String) : Nat :=
   s.foldl (fun acc c => if c == '\n' then acc + 1 else acc) 0
 
-private def initFileStats (path : System.FilePath) : IO FileStats := do
+def initFileStats (path : System.FilePath) : IO FileStats := do
   if !(← path.pathExists) then
     return {}
   try
@@ -60,7 +60,7 @@ private def initFileStats (path : System.FilePath) : IO FileStats := do
   catch _ =>
     return {}
 
-private def rotateLogFile (path : System.FilePath) (maxBackups : Nat) : IO Unit := do
+def rotateLogFile (path : System.FilePath) (maxBackups : Nat) : IO Unit := do
   let base := path.toString
   if maxBackups == 0 then
     if ← path.pathExists then
@@ -119,7 +119,7 @@ def FileLogger.logRawWs (logger : FileLogger) (direction tabId message : String)
     appendWithRotation logger logger.rawLogPath s!"[{ts}] [{direction}] [{tid}] {message}\n" cfg
   catch _ => pure ()
 
-private def pruneOldTmpLogs (maxFiles : Nat := maxKeptTmpLogs) : IO Unit := do
+def pruneOldTmpLogs (maxFiles : Nat := maxKeptTmpLogs) : IO Unit := do
   try
     if !(← tmpLogsDir.pathExists) then return
     let entries ← tmpLogsDir.readDir

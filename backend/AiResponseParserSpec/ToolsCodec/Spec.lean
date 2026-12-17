@@ -14,22 +14,22 @@ open AiResponseParser.ToolsCodec
 
 namespace AiResponseParserSpec.ToolsCodecSpec
 
-private def assertTrue (msg : String) (cond : Bool) : IO Unit := do
+def assertTrue (msg : String) (cond : Bool) : IO Unit := do
   if !cond then throw <| IO.userError msg
 
-private def hasUniqueNamesAndAliases : Bool :=
+def hasUniqueNamesAndAliases : Bool :=
   let allNames := allTools.foldl (fun acc s => acc ++ (s.name :: s.aliases)) []
   let dedup := allNames.foldl (fun acc n => if acc.contains n then acc else n :: acc) []
   allNames.length == dedup.length
 
-private def validGoogleDecl (j : Json) : Bool :=
+def validGoogleDecl (j : Json) : Bool :=
   match j.getObjVal? "name", j.getObjVal? "description", j.getObjVal? "parameters" with
   | .ok (.str n), .ok (.str d), .ok params =>
     !n.isEmpty && !d.isEmpty &&
     (match params.getObjVal? "type" with | .ok (.str "OBJECT") => true | _ => false)
   | _, _, _ => false
 
-private def decodeOk (name : String) (argsJson : String) : Bool :=
+def decodeOk (name : String) (argsJson : String) : Bool :=
   match Json.parse argsJson with
   | .error _ => false
   | .ok args =>

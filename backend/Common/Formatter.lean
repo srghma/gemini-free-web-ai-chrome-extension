@@ -34,7 +34,7 @@ def truncateOutput (s : String) (maxChars : Nat := 12000) : String :=
     let omitted := s.length - (head.length + tail.length)
     s!"{head}\n... [truncated {omitted} chars] ...\n{tail}"
 
-private def isSilentOnSuccess (langUpper : String) : Bool :=
+def isSilentOnSuccess (langUpper : String) : Bool :=
   langUpper == "CD" || langUpper == "WRITE_FILE" || langUpper == "WRITE" || langUpper == "DELETE_FILE" || langUpper == "DELETE"
 
 /-- Combine stdout and stderr cleanly into a single output string. -/

@@ -12,10 +12,10 @@ structure TabDisconnectedIn where
   tabId : String
   deriving Repr, BEq, Inhabited
 
-private def relFile := "extension/tab_disconnected/in.ts"
+def relFile_ApiTypes_Extension_TabDisconnected_In := "extension/tab_disconnected/in.ts"
 
 def tabDisconnectedInNamed : TsNamedCodec TabDisconnectedIn :=
-  named relFile "TabDisconnectedIn" <|
+  named relFile_ApiTypes_Extension_TabDisconnected_In "TabDisconnectedIn" <|
     object "TabDisconnectedIn" <|
       withTagField "event" "tab_disconnected" <|
         TabDisconnectedIn.mk

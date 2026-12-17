@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/AiResponseParser/StringUtils/Search.lean ====
 public import AiResponseParser.StringUtils.CharIs
 public import AiResponseParser.StringUtils.Case
 

@@ -1,1 +1,3 @@
-import JsonCodecExtra.PathCodec
+module
+
+public import JsonCodecExtra.PathCodec

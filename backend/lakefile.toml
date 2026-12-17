@@ -84,5 +84,6 @@ rev = "main"
 
 [[require]]
 name = "lean-tea"
-git = "https://github.com/Verilean/lean-tea"
-rev = "main"
+path = "/home/srghma/projects/lean-tea"
+# git = "https://github.com/Verilean/lean-tea"
+# rev = "main"

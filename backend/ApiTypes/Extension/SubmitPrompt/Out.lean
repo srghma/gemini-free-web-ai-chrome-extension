@@ -13,10 +13,10 @@ structure SubmitPromptOut where
   text : String
   deriving Repr, BEq, Inhabited
 
-private def relFile := "extension/submit_prompt/out.ts"
+def relFile_ApiTypes_Extension_SubmitPrompt_Out := "extension/submit_prompt/out.ts"
 
 def submitPromptOutNamed : TsNamedCodec SubmitPromptOut :=
-  named relFile "SubmitPromptOut" <|
+  named relFile_ApiTypes_Extension_SubmitPrompt_Out "SubmitPromptOut" <|
     object "SubmitPromptOut" <|
       withTagField "command" "submit_prompt" <|
         SubmitPromptOut.mk

@@ -1,6 +1,6 @@
 module
-prelude
-import AiResponseParser.StringUtils.CharIs
-import AiResponseParser.StringUtils.Case
-import AiResponseParser.StringUtils.Search
-import AiResponseParser.StringUtils.TrimSplit
+
+public import AiResponseParser.StringUtils.CharIs
+public import AiResponseParser.StringUtils.Case
+public import AiResponseParser.StringUtils.Search
+public import AiResponseParser.StringUtils.TrimSplit

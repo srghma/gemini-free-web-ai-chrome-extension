@@ -17,7 +17,7 @@ namespace Server
 open Std.Async
 open ApiTypes.Frontend.GetState
 
-private def appendTailLines (tail : Array String) (prefixTag chunk : String) : Array String := Id.run do
+def appendTailLines (tail : Array String) (prefixTag chunk : String) : Array String := Id.run do
   let mut acc := tail
   for rawLine in chunk.splitOn "\n" do
     let line := rawLine.trimAsciiEnd.copy
@@ -27,7 +27,7 @@ private def appendTailLines (tail : Array String) (prefixTag chunk : String) : A
         acc := acc.extract (acc.size - 15) acc.size
   return acc
 
-private def updateBatchTracker (rt : RuntimeState) (batchId : Nat)
+def updateBatchTracker (rt : RuntimeState) (batchId : Nat)
     (f : BatchTracker → BatchTracker) : IO (Option BatchTracker) :=
   rt.batchTrackers.atomically do
     let list ← get
@@ -43,10 +43,10 @@ private def updateBatchTracker (rt : RuntimeState) (batchId : Nat)
     set next
     return found
 
-private def removeBatchTracker (rt : RuntimeState) (batchId : Nat) : IO Unit :=
+def removeBatchTracker (rt : RuntimeState) (batchId : Nat) : IO Unit :=
   rt.batchTrackers.atomically (modify (·.filter (·.1 != batchId)))
 
-private def sendAutoReplyWithRateLimit (rt : RuntimeState) (tabId composite : String) : IO Bool := do
+def sendAutoReplyWithRateLimit (rt : RuntimeState) (tabId composite : String) : IO Bool := do
   while true do
     if ← rt.shutdown.get then return false
     match ← tryConsumeRateLimit rt tabId with
@@ -58,7 +58,7 @@ private def sendAutoReplyWithRateLimit (rt : RuntimeState) (tabId composite : St
       Async.block (Std.Async.sleep (.ofNat (waitMs + 50)))
   return false
 
-private def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
+def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
   removeBatchTracker rt tr.batchId
   rt.removeRunningBlock tr.blockId?
   let composite := Common.groupReplies tr.replies.toList
@@ -120,11 +120,11 @@ private def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
   rt.broadcastChatUpdated tr.tabId
   rt.bumpVersion
 
-private def formatTaskOutputReply (task : Task) (r : TaskResult) (rawCombined : String) : IO String := do
+def formatTaskOutputReply (task : Task) (r : TaskResult) (rawCombined : String) : IO String := do
   let truncatedForPrompt ← saveAndTruncateOutput task.langLabel rawCombined task.tabId
   return Common.formatExecutionReply task.langLabel r.exitCode r.timedOut truncatedForPrompt
 
-private def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Option String)
+def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Option String)
     (elapsedMs : Nat) : IO Unit := do
   rt.cancels.atomically (modify (·.filter (fun (tid, _) => tid != task.id)))
   let wasMarkedCancelled ← rt.cancelledTaskIds.atomically do
@@ -175,18 +175,25 @@ private def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCw
 
   let reply ← formatTaskOutputReply task r' combinedOut
 
-  let stopErr ← rt.stopOnError.get
-  let shouldAbortBatch := isCancelled || (!isOk && (stopErr || !task.autoSubmit || (task.autoSubmit && !isOk)))
-  -- If stopOnError or cancellation or multi-step batch failure, drop remaining pending tasks in this batch.
+  let failurePolicy ← rt.batchFailurePolicy.get
+  -- Failure policy drops only the pending commands selected by the configured mode.
   let droppedTasks ←
-    if isCancelled || (!isOk && stopErr) then
+    if isCancelled then
       rt.queue.atomically do
         let (q', dropped) := cancelBatchPendingWithTasks (← get) task.batchId
         set q'
         return dropped
+    else if !isOk then
+      rt.queue.atomically do
+        let q ← get
+        let (q', dropped) := match failurePolicy with
+          | .continueAll => (q, #[])
+          | .skipUnsafeScripts => cancelBatchScriptsWithTasks q task.batchId
+          | .stopAll => cancelBatchPendingWithTasks q task.batchId
+        set q'
+        return dropped
     else
       pure #[]
-  let _ := shouldAbortBatch
   for dt in droppedTasks do
     rt.removeRunningBlock dt.blockId?
 
@@ -225,7 +232,7 @@ private def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCw
   rt.notifyWorker
 
 /-- Run one scheduled task to completion (sequential global execution: one task at a time). -/
-private def executeScheduledTask (rt : RuntimeState) (task : Task) : IO Unit := do
+def executeScheduledTask (rt : RuntimeState) (task : Task) : IO Unit := do
   let cancel ← Std.CancellationToken.new
   rt.cancels.atomically (modify ((task.id, cancel) :: ·))
 

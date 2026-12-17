@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/JsonCodec/Error.lean ====
 public import Lean.Data.Json
 
 @[expose] public section

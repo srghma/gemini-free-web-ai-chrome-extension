@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.SelectVariant
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/select_variant/in.ts"
+def relFile_ApiTypes_Frontend_SelectVariant_In := "frontend/select_variant/in.ts"
 
 structure SelectVariantIn where
   tabId : String
@@ -16,7 +16,7 @@ structure SelectVariantIn where
   deriving Repr, BEq, Inhabited
 
 def selectVariantInNamed : TsNamedCodec SelectVariantIn :=
-  named relFile "SelectVariantIn" <|
+  named relFile_ApiTypes_Frontend_SelectVariant_In "SelectVariantIn" <|
     object "SelectVariantIn" <|
       SelectVariantIn.mk
         <$> (·.tabId) ~: prop "tabId" string

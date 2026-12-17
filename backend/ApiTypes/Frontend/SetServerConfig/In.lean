@@ -1,12 +1,14 @@
 module
 
 public import TsJsonCodecExtra
+public import ApiTypes.Frontend.GetState.Out
 
 @[expose] public section
 
 namespace ApiTypes.Frontend.SetServerConfig
 
 open TsJsonCodecExtra
+open ApiTypes.Frontend.GetState
 
 structure PromptQueueConfigPatch where
   autoSend : Option Bool := none
@@ -23,16 +25,16 @@ structure LogRotationConfigPatch where
   deriving Repr, BEq, Inhabited
 
 structure SetServerConfigIn where
-  stopOnError : Option Bool := none
+  batchFailurePolicy : Option BatchFailurePolicy := none
   maxRpm : Option Nat := none
   promptQueue : Option PromptQueueConfigPatch := none
   logRotation : Option LogRotationConfigPatch := none
   deriving Repr, BEq, Inhabited
 
-private def relFile := "frontend/set_server_config/in.ts"
+def relFile_ApiTypes_Frontend_SetServerConfig_In := "frontend/set_server_config/in.ts"
 
 def promptQueueConfigPatchNamed : TsNamedCodec PromptQueueConfigPatch :=
-  named relFile "PromptQueueConfigPatch" <|
+  named relFile_ApiTypes_Frontend_SetServerConfig_In "PromptQueueConfigPatch" <|
     object "PromptQueueConfigPatch" <|
       PromptQueueConfigPatch.mk
         <$> (·.autoSend) ~: propOptional "autoSend" boolean
@@ -42,7 +44,7 @@ def promptQueueConfigPatchNamed : TsNamedCodec PromptQueueConfigPatch :=
         <*> (·.pauseOnError) ~: propOptional "pauseOnError" boolean
 
 def logRotationConfigPatchNamed : TsNamedCodec LogRotationConfigPatch :=
-  named relFile "LogRotationConfigPatch" <|
+  named relFile_ApiTypes_Frontend_SetServerConfig_In "LogRotationConfigPatch" <|
     object "LogRotationConfigPatch" <|
       LogRotationConfigPatch.mk
         <$> (·.maxLines) ~: propOptional "maxLines" nat
@@ -50,10 +52,10 @@ def logRotationConfigPatchNamed : TsNamedCodec LogRotationConfigPatch :=
         <*> (·.maxBackups) ~: propOptional "maxBackups" nat
 
 def setServerConfigInNamed : TsNamedCodec SetServerConfigIn :=
-  named relFile "SetServerConfigIn" <|
+  named relFile_ApiTypes_Frontend_SetServerConfig_In "SetServerConfigIn" <|
     object "SetServerConfigIn" <|
       SetServerConfigIn.mk
-        <$> (·.stopOnError) ~: propOptional "stopOnError" boolean
+        <$> (·.batchFailurePolicy) ~: propOptional "batchFailurePolicy" batchFailurePolicyNamed.codec
         <*> (·.maxRpm) ~: propOptional "maxRpm" nat
         <*> (·.promptQueue) ~: propOptional "promptQueue" promptQueueConfigPatchNamed.codec
         <*> (·.logRotation) ~: propOptional "logRotation" logRotationConfigPatchNamed.codec

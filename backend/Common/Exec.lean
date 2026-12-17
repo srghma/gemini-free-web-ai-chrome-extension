@@ -37,7 +37,7 @@ def expandHome (raw : String) : IO String := do
   else
     return raw
 
-private def stripOuterQuotes (s : String) : String :=
+def stripOuterQuotes (s : String) : String :=
   let t := s.trimAscii.toString
   if t.length >= 2 then
     if (t.startsWith "\"" && t.endsWith "\"") || (t.startsWith "'" && t.endsWith "'") then
@@ -91,7 +91,7 @@ def injectPythonPrelude (code : String) : String :=
   String.intercalate "\n" (hdr ++ [prelude] ++ body)
 
 /-- Read a piped handle to EOF, appending decoded text to `buf` and invoking `onChunk`. -/
-private partial def pump (h : IO.FS.Handle) (buf : IO.Ref String)
+partial def pump (h : IO.FS.Handle) (buf : IO.Ref String)
     (onChunk : Option (String → IO Unit)) : IO Unit := do
   let bytes ← h.read 4096
   if bytes.isEmpty then return
@@ -102,12 +102,12 @@ private partial def pump (h : IO.FS.Handle) (buf : IO.Ref String)
   if let some f := onChunk then f text
   pump h buf onChunk
 
-private inductive WaitOutcome where
+inductive WaitOutcome where
   | exited (res : Except IO.Error UInt32)
   | timedOut
   | cancelled
 
-private def taskSelector {α : Type} (t : AsyncTask α) :
+def taskSelector {α : Type} (t : AsyncTask α) :
     Std.Async.Selector (Except IO.Error α) :=
   { tryFn := do
       if ← IO.hasFinished t then

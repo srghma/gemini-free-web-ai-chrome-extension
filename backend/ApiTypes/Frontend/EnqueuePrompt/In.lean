@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.EnqueuePrompt
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/enqueue_prompt/in.ts"
+def relFile_ApiTypes_Frontend_EnqueuePrompt_In := "frontend/enqueue_prompt/in.ts"
 
 structure EnqueuePromptIn where
   tabId : String
@@ -16,7 +16,7 @@ structure EnqueuePromptIn where
   deriving Repr, BEq, Inhabited
 
 def enqueuePromptInNamed : TsNamedCodec EnqueuePromptIn :=
-  named relFile "EnqueuePromptIn" <|
+  named relFile_ApiTypes_Frontend_EnqueuePrompt_In "EnqueuePromptIn" <|
     object "EnqueuePromptIn" <|
       EnqueuePromptIn.mk
         <$> (·.tabId) ~: prop "tabId" string

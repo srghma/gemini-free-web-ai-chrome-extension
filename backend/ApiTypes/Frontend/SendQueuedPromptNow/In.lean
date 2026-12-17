@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.SendQueuedPromptNow
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/send_queued_prompt_now/in.ts"
+def relFile_ApiTypes_Frontend_SendQueuedPromptNow_In := "frontend/send_queued_prompt_now/in.ts"
 
 structure SendQueuedPromptNowIn where
   tabId : String
@@ -16,7 +16,7 @@ structure SendQueuedPromptNowIn where
   deriving Repr, BEq, Inhabited
 
 def sendQueuedPromptNowInNamed : TsNamedCodec SendQueuedPromptNowIn :=
-  named relFile "SendQueuedPromptNowIn" <|
+  named relFile_ApiTypes_Frontend_SendQueuedPromptNow_In "SendQueuedPromptNowIn" <|
     object "SendQueuedPromptNowIn" <|
       SendQueuedPromptNowIn.mk
         <$> (·.tabId) ~: prop "tabId" string

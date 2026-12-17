@@ -12,7 +12,7 @@ open Lean
 open Std.Internal.Parsec
 open Std.Internal.Parsec.String
 
-private partial def strCoreLenient (acc : String) : Parser String := do
+partial def strCoreLenient (acc : String) : Parser String := do
   let c ← any
   if c == '"' then
     return acc
@@ -22,22 +22,22 @@ private partial def strCoreLenient (acc : String) : Parser String := do
   else
     strCoreLenient (acc.push c)
 
-@[inline] private def strLenient : Parser String := do
+@[inline] def strLenient : Parser String := do
   skipChar '"'
   strCoreLenient ""
 
-@[inline] private def literalCore : Parser Json :=
+@[inline] def literalCore : Parser Json :=
   (skipString "true" *> pure (Json.bool true))
   <|> (skipString "false" *> pure (Json.bool false))
   <|> (skipString "null" *> pure Json.null)
 
-@[inline] private def peekAfterComma : Parser (Option Char) := fun it =>
+@[inline] def peekAfterComma : Parser (Option Char) := fun it =>
   match (skip *> ws *> peek?) it with
   | .success _ c? => .success it c?
   | .error _ _ => .success it none
 
 mutual
-  private partial def arrayCore (depth : Nat) (acc : Array Json) : Parser (Array Json) := do
+  partial def arrayCore (depth : Nat) (acc : Array Json) : Parser (Array Json) := do
     ws
     match ← peek? with
     | none => return acc
@@ -61,7 +61,7 @@ mutual
         arrayCore depth acc'
       | some c => fail s!"unexpected character '{c}' in array"
 
-  private partial def objectCore (depth : Nat) (inArray : Bool)
+  partial def objectCore (depth : Nat) (inArray : Bool)
       (kvs : Std.TreeMap.Raw String Json) : Parser (Std.TreeMap.Raw String Json) := do
     ws
     match ← peek? with
@@ -110,7 +110,7 @@ mutual
               objectCore depth inArray kvs'
       | some c => fail s!"unexpected character '{c}' in object"
 
-  private partial def anyCore (depth : Nat) (inArray : Bool) : Parser Json := do
+  partial def anyCore (depth : Nat) (inArray : Bool) : Parser Json := do
     ws
     match ← peek? with
     | none => fail "unexpected end of input"
@@ -139,7 +139,7 @@ mutual
         return v
 end
 
-private def lenientTopParser (startsWithBrace : Bool) : Parser Json := do
+def lenientTopParser (startsWithBrace : Bool) : Parser Json := do
   let firstVal ← anyCore Lean.Json.Parser.maxDepth startsWithBrace
   ws
   if ← isEof then

@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/NonEmptyExtra/JsonCodec.lean ====
 public import NonEmpty.String.Basic
 public import NonEmpty.StringSlice.Basic
 public import NonEmpty.ListCorrectByConstruction.Basic

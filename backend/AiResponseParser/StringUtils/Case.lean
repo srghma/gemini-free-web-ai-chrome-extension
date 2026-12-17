@@ -2,7 +2,6 @@ module
 
 @[expose] public section
 
--- ==== FILE: backend/AiResponseParser/StringUtils/Case.lean ====
 namespace AiResponseParser
 
 def matchPrefixCI? (s : String.Slice) (startPos : s.Pos) (pfx : String.Slice) : Option s.Pos := Id.run do

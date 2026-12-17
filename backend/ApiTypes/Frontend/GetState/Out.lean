@@ -32,8 +32,14 @@ structure LogRotationConfig where
   maxBackups : Nat := 3
   deriving Repr, BEq, Inhabited
 
+inductive BatchFailurePolicy where
+  | continueAll
+  | skipUnsafeScripts
+  | stopAll
+  deriving Repr, BEq, Inhabited
+
 structure ServerConfigDto where
-  stopOnError : Bool := false
+  batchFailurePolicy : BatchFailurePolicy := .continueAll
   maxRpm : Nat := 15
   promptQueue : PromptQueueConfig := {}
   logRotation : LogRotationConfig := {}
@@ -116,10 +122,10 @@ structure GetStateOut where
   runningBlockIds : Array String
   deriving Repr, BEq, Inhabited
 
-private def relFile := "frontend/get_state/out.ts"
+def relFile_ApiTypes_Frontend_GetState_Out := "frontend/get_state/out.ts"
 
 def queuedPromptItemNamed : TsNamedCodec QueuedPromptItem :=
-  named relFile "QueuedPromptItem" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "QueuedPromptItem" <|
     object "QueuedPromptItem" <|
       QueuedPromptItem.mk
         <$> (·.id) ~: prop "id" string
@@ -127,7 +133,7 @@ def queuedPromptItemNamed : TsNamedCodec QueuedPromptItem :=
         <*> (·.createdAt) ~: prop "createdAt" string
 
 def promptQueueConfigNamed : TsNamedCodec PromptQueueConfig :=
-  named relFile "PromptQueueConfig" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "PromptQueueConfig" <|
     object "PromptQueueConfig" <|
       PromptQueueConfig.mk
         <$> (·.autoSend) ~: prop "autoSend" boolean
@@ -137,24 +143,31 @@ def promptQueueConfigNamed : TsNamedCodec PromptQueueConfig :=
         <*> (·.pauseOnError) ~: prop "pauseOnError" boolean
 
 def logRotationConfigNamed : TsNamedCodec LogRotationConfig :=
-  named relFile "LogRotationConfig" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "LogRotationConfig" <|
     object "LogRotationConfig" <|
       LogRotationConfig.mk
         <$> (·.maxLines) ~: prop "maxLines" nat
         <*> (·.maxChars) ~: prop "maxChars" nat
         <*> (·.maxBackups) ~: prop "maxBackups" nat
 
+def batchFailurePolicyNamed : TsNamedCodec BatchFailurePolicy :=
+  named relFile_ApiTypes_Frontend_GetState_Out "BatchFailurePolicy" <|
+    tsEnumCodec BatchFailurePolicy
+      | .continueAll => "continueAll"
+      | .skipUnsafeScripts => "skipUnsafeScripts"
+      | .stopAll => "stopAll"
+
 def serverConfigDtoNamed : TsNamedCodec ServerConfigDto :=
-  named relFile "ServerConfigDto" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "ServerConfigDto" <|
     object "ServerConfigDto" <|
       ServerConfigDto.mk
-        <$> (·.stopOnError) ~: prop "stopOnError" boolean
+        <$> (·.batchFailurePolicy) ~: prop "batchFailurePolicy" batchFailurePolicyNamed.codec
         <*> (·.maxRpm) ~: prop "maxRpm" nat
         <*> (·.promptQueue) ~: prop "promptQueue" promptQueueConfigNamed.codec
         <*> (·.logRotation) ~: prop "logRotation" logRotationConfigNamed.codec
 
 def logLevelNamed : TsNamedCodec LogLevel :=
-  named relFile "LogLevel" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "LogLevel" <|
     tsEnumCodec LogLevel
       | .info => "info"
       | .success => "success"
@@ -162,7 +175,7 @@ def logLevelNamed : TsNamedCodec LogLevel :=
       | .error => "error"
 
 def logEntryDtoNamed : TsNamedCodec LogEntryDto :=
-  named relFile "LogEntryDto" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "LogEntryDto" <|
     object "LogEntryDto" <|
       LogEntryDto.mk
         <$> (·.ts) ~: prop "ts" string
@@ -170,7 +183,7 @@ def logEntryDtoNamed : TsNamedCodec LogEntryDto :=
         <*> (·.message) ~: prop "message" string
 
 def activeTaskDtoNamed : TsNamedCodec ActiveTaskDto :=
-  named relFile "ActiveTaskDto" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "ActiveTaskDto" <|
     object "ActiveTaskDto" <|
       ActiveTaskDto.mk
         <$> (·.taskId) ~: prop "taskId" nat
@@ -183,13 +196,13 @@ def activeTaskDtoNamed : TsNamedCodec ActiveTaskDto :=
         <*> (·.tail) ~: prop "tail" (array string)
 
 def codeBlockActionNamed : TsNamedCodec CodeBlockAction :=
-  named relFile "CodeBlockAction" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "CodeBlockAction" <|
     tsEnumCodec CodeBlockAction
       | .execute => "execute"
       | .write => "write"
 
 def codeBlockResultDtoNamed : TsNamedCodec CodeBlockResultDto :=
-  named relFile "CodeBlockResultDto" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "CodeBlockResultDto" <|
     object "CodeBlockResultDto" <|
       CodeBlockResultDto.mk
         <$> (·.tabId) ~: prop "tabId" string
@@ -205,7 +218,7 @@ def codeBlockResultDtoNamed : TsNamedCodec CodeBlockResultDto :=
         <*> (·.formattedReply) ~: propOptional "formattedReply" string
 
 def tabSessionDtoNamed : TsNamedCodec TabSessionDto :=
-  named relFile "TabSessionDto" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "TabSessionDto" <|
     object "TabSessionDto" <|
       TabSessionDto.mk
         <$> (·.tabId) ~: prop "tabId" string
@@ -227,7 +240,7 @@ def tabSessionDtoNamed : TsNamedCodec TabSessionDto :=
         <*> (·.promptQueue) ~: prop "promptQueue" (array queuedPromptItemNamed.codec)
 
 def getStateOutNamed : TsNamedCodec GetStateOut :=
-  named relFile "GetStateOut" <|
+  named relFile_ApiTypes_Frontend_GetState_Out "GetStateOut" <|
     object "GetStateOut" <|
       GetStateOut.mk
         <$> (·.version) ~: prop "version" nat
@@ -246,6 +259,7 @@ def outDecls : List TsDecl := [
   queuedPromptItemNamed.decl,
   promptQueueConfigNamed.decl,
   logRotationConfigNamed.decl,
+  batchFailurePolicyNamed.decl,
   serverConfigDtoNamed.decl,
   logLevelNamed.decl,
   logEntryDtoNamed.decl,

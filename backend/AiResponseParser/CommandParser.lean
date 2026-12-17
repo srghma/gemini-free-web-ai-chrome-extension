@@ -42,17 +42,17 @@ def resolveTimeout (raw : String) : ValidMinutesDuration :=
   (ValidMinutesDuration.parse? raw).getD ValidMinutesDuration.default1h
 
 
-private def firstSomeOpt {α : Type} : List (Option α) → Option α
+def firstSomeOpt {α : Type} : List (Option α) → Option α
   | [] => none
   | some x :: _ => some x
   | none :: xs => firstSomeOpt xs
 
 
-private def stripEdgeNewlines (s : String) : String :=
+def stripEdgeNewlines (s : String) : String :=
   let s1 := if s.startsWith "\n" then (s.drop 1).toString else s
   if s1.endsWith "\n" then (s1.dropEnd 1).toString else s1
 
-private def xmlInvokesToCalls (invokes : Array XmlToolInvoke) : List ExtractedToolCall :=
+def xmlInvokesToCalls (invokes : Array XmlToolInvoke) : List ExtractedToolCall :=
   invokes.toList.mapIdx fun idx inv =>
     let argsJson : Json :=
       match inv.rawArgsJson? with
@@ -78,25 +78,25 @@ private def xmlInvokesToCalls (invokes : Array XmlToolInvoke) : List ExtractedTo
 -- Fold state for Lexer.ResponseToken -> ParseResult
 -- ============================================================
 
-private inductive PendingState where
+inductive PendingState where
   | none
   | exec (timeout : ValidMinutesDuration)
   | write (path : ValidFilePath)
   deriving BEq
 
-private structure FoldState where
+structure FoldState where
   segmentsRev : Array (Except ErroredSegment Segment) := #[]
   pending : PendingState := .none
   abandonedWritePath : Option ValidFilePath := none
   proseAcc : String := ""
 
-private def nes? (s : String.Slice) : Option NonEmptyStringSlice :=
+def nes? (s : String.Slice) : Option NonEmptyStringSlice :=
   NonEmptyStringSlice.fromSlice? s
 
-private def pushSeg (st : FoldState) (seg : Except ErroredSegment Segment) : FoldState :=
+def pushSeg (st : FoldState) (seg : Except ErroredSegment Segment) : FoldState :=
   { st with segmentsRev := st.segmentsRev.push seg }
 
-private def flushProse (st : FoldState) : FoldState :=
+def flushCommandProse (st : FoldState) : FoldState :=
   let trimmed := st.proseAcc.trimAscii
   match nes? trimmed with
   | none => { st with proseAcc := "" }
@@ -105,16 +105,16 @@ private def flushProse (st : FoldState) : FoldState :=
       segmentsRev := st.segmentsRev.push (.ok (.markdown nesVal))
       proseAcc := "" }
 
-private def appendProse (st : FoldState) (txt : String.Slice) : FoldState :=
+def appendProse (st : FoldState) (txt : String.Slice) : FoldState :=
   let cleared := if txt.trimAscii.isEmpty then st.abandonedWritePath else none
   { st with proseAcc := st.proseAcc ++ txt.copy, abandonedWritePath := cleared }
 
-private def mkInvalidPathErr (raw : String.Slice) : Except ErroredSegment Segment :=
-  let reason : NonEmptyStringSlice := ⟨"invalid_path".toSlice, by decide⟩
-  let rawNes : NonEmptyStringSlice := (nes? raw).getD ⟨"?".toSlice, by decide⟩
+def mkInvalidPathErr (raw : String.Slice) : Except ErroredSegment Segment :=
+  let reason : NonEmptyStringSlice := ⟨"invalid_path".toSlice, by native_decide⟩
+  let rawNes : NonEmptyStringSlice := (nes? raw).getD ⟨"?".toSlice, by native_decide⟩
   .error (.invalidCommand reason rawNes)
 
-private def mkToolCallsSegment (codeTrimmed : String.Slice) : Except ErroredSegment Segment :=
+def mkToolCallsSegment (codeTrimmed : String.Slice) : Except ErroredSegment Segment :=
   if codeTrimmed.isEmpty || isEmptyToolCallJson codeTrimmed.copy then
     .error .emptyToolCalls
   else
@@ -127,17 +127,17 @@ private def mkToolCallsSegment (codeTrimmed : String.Slice) : Except ErroredSegm
       let err : UnsupportedToolCommand := { path := [], name := "".toSlice, reason := .malformedArguments }
       .ok (.toolCalls ⟨.error err, []⟩)
 
-private def extractXmlPayloadFromBody (body : XmlBody) : Option String.Slice × String.Slice :=
+def extractXmlPayloadFromBody (body : XmlBody) : Option String.Slice × String.Slice :=
   match body with
   | .raw text => (none, text)
   | .fenced info code => (info.langToken?, code)
 
-private def resolveToExec (lang : MaybeLang) (code : String.Slice) : ExecutableByServerCodeLang :=
+def resolveToExec (lang : MaybeLang) (code : String.Slice) : ExecutableByServerCodeLang :=
   match lang with
   | .known (.executable el) => el
   | _ => detectExecLangSlice code
 
-private def resolveXmlExecLang (attrs : List TagAttr) (innerLang? : Option String.Slice)
+def resolveXmlExecLang (attrs : List TagAttr) (innerLang? : Option String.Slice)
     (outerLang? : Option String.Slice) (code : String.Slice) : MaybeLang :=
   let explicit? := firstSomeOpt [
     findTagAttr attrs ["language", "lang"],
@@ -163,7 +163,7 @@ private def resolveXmlExecLang (attrs : List TagAttr) (innerLang? : Option Strin
         | other => other
       | none => .known (.executable (detectExecLangSlice code))
 
-private def processXmlExecute (st : FoldState) (attrsRaw : String.Slice) (body : XmlBody)
+def processXmlExecute (st : FoldState) (attrsRaw : String.Slice) (body : XmlBody)
     (term : XmlTermination) (outerLang? : Option String.Slice := none) : FoldState :=
   let attrs := (parseTagAttrsSlice attrsRaw).toList
   let (innerLang?, codeRaw) := extractXmlPayloadFromBody body
@@ -190,13 +190,13 @@ private def processXmlExecute (st : FoldState) (attrsRaw : String.Slice) (body :
         | none => ValidMinutesDuration.default1h
       pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
 
-private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
+def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
   match tok with
   | .prose text _ =>
     appendProse st text
 
   | .directive dir _ _ =>
-    let st := flushProse st
+    let st := flushCommandProse st
     match dir with
     | .cd p =>
       match ValidFilePath.fromString? p.copy with
@@ -217,7 +217,7 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
       pushSeg { st with pending := .none, abandonedWritePath := abandoned } (.ok .ignorePrev)
 
   | .fence info body closed _ _ =>
-    let st := flushProse st
+    let st := flushCommandProse st
     let langTag := info.langToken?.getD "".toSlice
     let langResolved := resolveMaybeExecLang langTag
     if !closed then
@@ -259,7 +259,7 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
               pushSeg { st with abandonedWritePath := none } (.ok (.code langResolved codeNes st.abandonedWritePath))
 
   | .xmlBlock kind body term _ _ =>
-    let st := flushProse st
+    let st := flushCommandProse st
     match kind with
     | .execute attrs =>
       processXmlExecute st attrs body term none
@@ -312,7 +312,7 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
             pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
 
   | .xmlToolCalls _ invokes _ _ _ =>
-    let st := flushProse st
+    let st := flushCommandProse st
     match toolCallsToEntries (xmlInvokesToCalls invokes) with
     | some nel => pushSeg st (.ok (.toolCalls nel))
     | none => pushSeg st (.error .emptyToolCalls)
@@ -320,14 +320,14 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
   | .jsonCandidate explicitHeader jsonText raw _ =>
     let trimmed := jsonText.trimAscii
     if explicitHeader then
-      let st := flushProse st
+      let st := flushCommandProse st
       pushSeg st (mkToolCallsSegment trimmed)
     else
       match coerceCalls trimmed.copy with
       | some calls =>
         match toolCallsToEntries calls with
         | some nel =>
-          let st := flushProse st
+          let st := flushCommandProse st
           pushSeg st (.ok (.toolCalls nel))
         | none => appendProse st raw
       | none => appendProse st raw
@@ -339,7 +339,7 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
 abbrev TokIter := Std.Iterators.Types.ArrayIterator Lexer.ResponseToken
 abbrev TokP (α : Type) := Parser Error.Trivial TokIter Lexer.ResponseToken α
 
-private def allTokensParser : TokP FoldState :=
+def allTokensParser : TokP FoldState :=
   foldl processToken {} anyToken
 
 def parseResponseRaw (input : String) : ParseResult :=
@@ -347,10 +347,10 @@ def parseResponseRaw (input : String) : ParseResult :=
   else
     let tokens := scanResponseTokens input.toSlice
     match allTokensParser.parseArray tokens.toArray with
-    | .ok finalSt => (flushProse finalSt).segmentsRev.toList
+    | .ok finalSt => (flushCommandProse finalSt).segmentsRev.toList
     | .error _ => []
 
-private def stripFirstCommentLine (code : NonEmptyStringSlice) : NonEmptyStringSlice := Id.run do
+def stripFirstCommentLine (code : NonEmptyStringSlice) : NonEmptyStringSlice := Id.run do
   let afterFirst := (code.toSlice.dropWhile (· != '\n')).drop 1
   if afterFirst.trimAscii.isEmpty then
     return code

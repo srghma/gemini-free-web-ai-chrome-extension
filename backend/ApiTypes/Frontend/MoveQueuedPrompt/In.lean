@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.MoveQueuedPrompt
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/move_queued_prompt/in.ts"
+def relFile_ApiTypes_Frontend_MoveQueuedPrompt_In := "frontend/move_queued_prompt/in.ts"
 
 inductive MoveDirection where
   | up
@@ -22,13 +22,13 @@ structure MoveQueuedPromptIn where
   deriving Repr, BEq, Inhabited
 
 def moveDirectionNamed : TsNamedCodec MoveDirection :=
-  named relFile "MoveDirection" <|
+  named relFile_ApiTypes_Frontend_MoveQueuedPrompt_In "MoveDirection" <|
     tsEnumCodec MoveDirection
       | .up => "up"
       | .down => "down"
 
 def moveQueuedPromptInNamed : TsNamedCodec MoveQueuedPromptIn :=
-  named relFile "MoveQueuedPromptIn" <|
+  named relFile_ApiTypes_Frontend_MoveQueuedPrompt_In "MoveQueuedPromptIn" <|
     object "MoveQueuedPromptIn" <|
       MoveQueuedPromptIn.mk
         <$> (·.tabId) ~: prop "tabId" string

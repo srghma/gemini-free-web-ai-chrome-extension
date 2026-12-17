@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.WriteBlock
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/write_block/out.ts"
+def relFile_ApiTypes_Frontend_WriteBlock_Out := "frontend/write_block/out.ts"
 
 structure WriteBlockOut where
   ok : Bool
@@ -16,7 +16,7 @@ structure WriteBlockOut where
   deriving Repr, BEq, Inhabited
 
 def writeBlockOutNamed : TsNamedCodec WriteBlockOut :=
-  named relFile "WriteBlockOut" <|
+  named relFile_ApiTypes_Frontend_WriteBlock_Out "WriteBlockOut" <|
     object "WriteBlockOut" <|
       WriteBlockOut.mk
         <$> (·.ok) ~: prop "ok" boolean

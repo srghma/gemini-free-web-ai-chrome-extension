@@ -1,24 +1,24 @@
 module
 
-public import Lean.Parser.Term
-public import Lean.Parser.Do
+public meta import Lean.Parser.Term
+public meta import Lean.Parser.Do
 public import JsonCodec.Basic
 
-@[expose] public section
+public meta section
 
 namespace JsonCodec
 
 open Lean
 open Lean.Parser.Term
 
-private def mkCtorApp (base : TSyntax `term) (args : Array Ident) : MacroM (TSyntax `term) := do
+def mkCtorApp (base : TSyntax `term) (args : Array Ident) : MacroM (TSyntax `term) := do
   if args.isEmpty then
     return base
   else
     let argTerms : TSyntaxArray `term := args.map fun arg => (⟨arg.raw⟩ : TSyntax `term)
     return Syntax.mkApp base argTerms
 
-private def mkAppendExpr (idents : Array Ident) : MacroM (TSyntax `term) := do
+def mkAppendExpr (idents : Array Ident) : MacroM (TSyntax `term) := do
   let terms := idents.map fun ident => (⟨ident.raw⟩ : TSyntax `term)
   match terms.toList with
   | [] => `([])

@@ -50,53 +50,53 @@ open ApiTypes.Frontend.SetServerConfig
 
 namespace ServerSpec
 
-private def check (name : String) (cond : Bool) : IO Unit := do
+def check (name : String) (cond : Bool) : IO Unit := do
   if !cond then throw <| IO.userError s!"{name}: assertion failed"
 
-private def nes (s : String) (h : s.toSlice.isEmpty = false := by decide) :
+def nes (s : String) (h : s.toSlice.isEmpty = false := by native_decide) :
     NonEmpty.StringSlice.NonEmptyStringSlice :=
   ⟨s.toSlice, h⟩
 
-private def mkTmpDir (tag : String) : IO System.FilePath := do
+def mkTmpDir (tag : String) : IO System.FilePath := do
   let pid ← IO.Process.getPID
   let ns ← IO.monoNanosNow
   let dir : System.FilePath := s!"/tmp/gb_spec_{tag}_{pid}_{ns}"
   IO.FS.createDirAll dir
   return dir
 
-private def rmDirRec (dir : System.FilePath) : IO Unit := do
+def rmDirRec (dir : System.FilePath) : IO Unit := do
   try
     IO.FS.removeDirAll dir
   catch _ => pure ()
 
-private def cancelAfter (ms : Nat) (tok : CancelToken) : IO Unit := do
+def cancelAfter (ms : Nat) (tok : CancelToken) : IO Unit := do
   let _ ← IO.asTask (prio := .dedicated) (show IO Unit from do
     Std.Async.Async.block (Std.Async.sleep (.ofNat ms))
     tok.cancel)
   pure ()
 
-private def mkExec (id : Nat) (code : String) (timeoutSec : Nat := 60) : Server.Task :=
+def mkExec (id : Nat) (code : String) (timeoutSec : Nat := 60) : Server.Task :=
   let dur := (ValidMinutesDuration.parse? s!"{timeoutSec}s").getD ValidMinutesDuration.default1h
   let codeNes := (NonEmpty.StringSlice.NonEmptyStringSlice.fromString? code).getD (nes "echo")
   let cmd : ToolCommand := .core (.execute .bash codeNes dur)
   { Task.ofToolCommand id "t" cmd 1 with timeoutSec := timeoutSec }
 
-private def mkVp (path : String) : IO ValidFilePath :=
+def mkVp (path : String) : IO ValidFilePath :=
   match ValidFilePath.fromString? path with
   | some vp => pure vp
   | none => throw <| IO.userError s!"invalid test path: {path}"
 
-private def mkWrite (id : Nat) (path content : String) : IO Server.Task := do
+def mkWrite (id : Nat) (path content : String) : IO Server.Task := do
   let vp ← mkVp path
   let cmd : ToolCommand := .ailib (.writeNewFile vp content false)
   return Task.ofToolCommand id "t" cmd 1
 
-private def mkDelete (id : Nat) (path : String) : IO Server.Task := do
+def mkDelete (id : Nat) (path : String) : IO Server.Task := do
   let vp ← mkVp path
   let cmd : ToolCommand := .core (.delete vp)
   return Task.ofToolCommand id "t" cmd 1
 
-private def httpCall (port : UInt16) (method path : String) (body : Option String := none)
+def httpCall (port : UInt16) (method path : String) (body : Option String := none)
     (timeoutSec : Nat := 5) : IO (UInt32 × String) := do
   let url := s!"http://127.0.0.1:{port.toNat}{path}"
   let mut args := #["-sS", "--path-as-is", "-m", toString timeoutSec, "-w", "\n%{http_code}", "-X", method, url]
@@ -112,10 +112,10 @@ private def httpCall (port : UInt16) (method path : String) (body : Option Strin
     return (UInt32.ofNat code, String.intercalate "\n" revBody.reverse)
   | [] => return (0, "")
 
-private structure TestServer where
+structure TestServer where
   port : UInt16
 
-private def findBackendDir : IO System.FilePath := do
+def findBackendDir : IO System.FilePath := do
   for (marker, dir) in [
     ("./lakefile.toml", "."),
     ("backend/lakefile.toml", "backend")
@@ -124,7 +124,7 @@ private def findBackendDir : IO System.FilePath := do
       return ⟨dir⟩
   throw <| IO.userError "backend Lake project not found (expected lakefile.toml)"
 
-private def withTestServer (workspace : String) (staticDir : String := workspace)
+def withTestServer (workspace : String) (staticDir : String := workspace)
     (body : TestServer → IO Unit) : IO Unit := do
   let backendDir ← findBackendDir
   let port : UInt16 := 18769
@@ -166,18 +166,18 @@ private def withTestServer (workspace : String) (staticDir : String := workspace
     try child.kill (force := true) catch _ => pure ()
     try discard <| child.wait catch _ => pure ()
 
-private def sendUi (uiWs : LeanTea.Net.WebSocket.Conn) (msg : FrontendWsIn) : IO Unit := do
+def sendUi (uiWs : LeanTea.Net.WebSocket.Conn) (msg : FrontendWsIn) : IO Unit := do
   let txt := (Codec.encodeRaw frontendWsInNamed.codec.codec msg).compress
   LeanTea.Net.WebSocket.sendText uiWs txt
 
-private def recvUiMsg (uiWs : LeanTea.Net.WebSocket.Conn) : IO FrontendWsOut := do
+def recvUiMsg (uiWs : LeanTea.Net.WebSocket.Conn) : IO FrontendWsOut := do
   let txt ← LeanTea.Net.WebSocket.recvText uiWs
   let j ← IO.ofExcept (Json.parse txt)
   match frontendWsOutNamed.codec.codec.decode j with
   | .ok m => return m
   | .error e => throw <| IO.userError s!"Failed decoding FrontendWsOut: {e}\n{txt}"
 
-private partial def recvUiUntil (uiWs : LeanTea.Net.WebSocket.Conn)
+partial def recvUiUntil (uiWs : LeanTea.Net.WebSocket.Conn)
     (pred : FrontendWsOut → Option α) (maxMsgs : Nat := 30) : IO α := do
   match maxMsgs with
   | 0 => throw <| IO.userError "Timed out waiting for matching FrontendWsOut event"
@@ -215,13 +215,13 @@ def codecAndApiTypesSpec : Spec :=
 
     it "round-trips SetServerConfigIn partial patches" do
       let inp : SetServerConfigIn := {
-        stopOnError := some true
+        batchFailurePolicy := some .stopAll
         maxRpm := some 30
         promptQueue := some { delayMs := some 250 }
       }
       let j := Codec.encodeRaw setServerConfigInNamed.codec.codec inp
       let dec ← IO.ofExcept (setServerConfigInNamed.codec.codec.decode j)
-      check "stopOnError" (dec.stopOnError == some true)
+      check "batchFailurePolicy" (dec.batchFailurePolicy == some BatchFailurePolicy.stopAll)
       check "maxRpm" (dec.maxRpm == some 30)
       check "promptQueue delayMs" ((dec.promptQueue.bind (·.delayMs)) == some 250)
 
@@ -304,11 +304,11 @@ def phase2ModulesSpec : Spec :=
         }
         let s0 ← loadSettings cfg
         check "default maxRpm 15" (s0.maxRpm == 15)
-        check "default stopOnError false" (!s0.stopOnError)
-        let s1 ← patchAndSaveSettings cfg s0 { stopOnError := some true, maxRpm := some 25 }
-        check "patched" (s1.stopOnError && s1.maxRpm == 25)
+        check "default batch failure policy" (s0.batchFailurePolicy == BatchFailurePolicy.continueAll)
+        let s1 ← patchAndSaveSettings cfg s0 { batchFailurePolicy := some .stopAll, maxRpm := some 25 }
+        check "patched" (s1.batchFailurePolicy == BatchFailurePolicy.stopAll && s1.maxRpm == 25)
         let s2 ← loadSettings cfg
-        check "reloaded from disk" (s2.stopOnError && s2.maxRpm == 25)
+        check "reloaded from disk" (s2.batchFailurePolicy == BatchFailurePolicy.stopAll && s2.maxRpm == 25)
       finally
         rmDirRec dir
 
@@ -502,11 +502,11 @@ def e2eServerSpec : Spec :=
           check "server parsed turns included" (createdChat.parsedTurns.size == 1 && createdChat.parsedTurns[0]!.extractableFileCount == 1)
 
           -- 4. /ui setServerConfig pushes settingsUpdated
-          sendUi uiWs (.setServerConfig { stopOnError := some true, maxRpm := some 22 })
+          sendUi uiWs (.setServerConfig { batchFailurePolicy := some .stopAll, maxRpm := some 22 })
           let cfgUpdated ← recvUiUntil uiWs fun
             | .settingsUpdated c => some c
             | _ => none
-          check "config updated via /ui WS" (cfgUpdated.stopOnError && cfgUpdated.maxRpm == 22)
+          check "config updated via /ui WS" (cfgUpdated.batchFailurePolicy == BatchFailurePolicy.stopAll && cfgUpdated.maxRpm == 22)
 
           -- 5. Live tab_chat_update executes command & sends StatusRunningOut + SubmitPromptOut over /ws
           let liveMsg := Json.mkObj [

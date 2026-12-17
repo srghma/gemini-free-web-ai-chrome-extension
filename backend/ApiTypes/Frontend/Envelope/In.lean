@@ -71,10 +71,10 @@ inductive FrontendWsIn where
   | setServerConfig (value : SetServerConfigIn)
   deriving Inhabited
 
-private def relFile := "frontend/envelope/in.ts"
+def relFile_ApiTypes_Frontend_Envelope_In := "frontend/envelope/in.ts"
 
 def frontendWsInNamed : TsNamedCodec FrontendWsIn :=
-  named relFile "FrontendWsIn" <|
+  named relFile_ApiTypes_Frontend_Envelope_In "FrontendWsIn" <|
     tsSumCodec "FrontendWsIn" FrontendWsIn
       | .setCwd => setCwdInNamed.codec
       | .setAutoExecute => setAutoExecuteInNamed.codec

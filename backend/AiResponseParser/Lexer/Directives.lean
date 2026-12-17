@@ -14,7 +14,7 @@ open ParseIt.Char
 open AiResponseParser
 open AiResponseParser.ParseItExtra
 
-private def isValidTimeoutToken (s : String.Slice) : Bool :=
+def isValidTimeoutToken (s : String.Slice) : Bool :=
   if s.isEmpty then false
   else
     let body :=
@@ -32,7 +32,7 @@ private def isValidTimeoutToken (s : String.Slice) : Bool :=
         !intPart.any (fun (c : Char) => !c.isDigit) &&
         !fracPart.any (fun (c : Char) => !c.isDigit)
 
-private def pValidWritePath : CharP String.Slice := do
+def pValidWritePath : CharP String.Slice := do
   let acc ← takeWhileCharSlice (fun c => !c.isWhitespace && c != '`' && c != '\'' && c != '"')
   let cleaned := stripMatchingQuotesOrBackticks acc
   if cleaned.isEmpty || cleaned == ".".toSlice || cleaned == "..".toSlice ||
@@ -40,7 +40,7 @@ private def pValidWritePath : CharP String.Slice := do
     throwUnexpected
   return cleaned
 
-private def pWriteFollowedByFenceLookahead : CharP Unit := lookAhead do
+def pWriteFollowedByFenceLookahead : CharP Unit := lookAhead do
   hws
   first [
     discard <| string "```",
@@ -67,7 +67,7 @@ def pWriteDirectiveTok : CharP ResponseToken := do
   let (d, raw, st, en) ← withSpanSliceCap pWriteDirective
   return .directive d raw { startByte := st, stopByte := en }
 
-private def pEolOrEof : CharP Unit := do
+def pEolOrEof : CharP Unit := do
   hws
   match ← peekChar? with
   | none | some '\n' => pure ()
@@ -109,7 +109,7 @@ def pLineStartDirectiveTok : CharP ResponseToken := do
   let (d, raw, st, en) ← withSpanSliceCap pLineStartDirective
   return .directive d raw { startByte := st, stopByte := en }
 
-private def pSingleTagDirective (openTag closeTag : String.Slice) (mk : String.Slice → Directive) : CharP Directive := do
+def pSingleTagDirective (openTag closeTag : String.Slice) (mk : String.Slice → Directive) : CharP Directive := do
   discard <| stringCISlice openTag
   let inner ← takeWhileCharSlice (fun c => c != '\n' && c != '<')
   discard <| stringCISlice closeTag

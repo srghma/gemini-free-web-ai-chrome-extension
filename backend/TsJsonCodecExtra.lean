@@ -1,3 +1,5 @@
-import TsJsonCodecExtra.Codec
-import TsJsonCodecExtra.Constructors
-import TsJsonCodecExtra.Schema
+module
+
+public import TsJsonCodecExtra.Codec
+public import TsJsonCodecExtra.Constructors
+public import TsJsonCodecExtra.Schema

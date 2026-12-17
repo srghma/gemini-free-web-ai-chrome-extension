@@ -61,10 +61,10 @@ structure ParsedTurnDto where
   extractableFileCount : Nat := 0
   deriving Repr, BEq, Inhabited
 
-private def relFile := "common/turn/types.ts"
+def relFile_ApiTypes_Common_Turn_Types := "common/turn/types.ts"
 
 def turnTypeNamed : TsNamedCodec TurnType :=
-  named relFile "TurnType" <|
+  named relFile_ApiTypes_Common_Turn_Types "TurnType" <|
     tsEnumCodec TurnType
       | .user => "user"
       | .aiThinking => "ai_thinking"
@@ -72,20 +72,20 @@ def turnTypeNamed : TsNamedCodec TurnType :=
       | .aiBoth => "ai_both"
 
 def turnStatusNamed : TsNamedCodec TurnStatus :=
-  named relFile "TurnStatus" <|
+  named relFile_ApiTypes_Common_Turn_Types "TurnStatus" <|
     tsEnumCodec TurnStatus
       | .streaming => "streaming"
       | .completed => "completed"
 
 def extractedCodeBlockNamed : TsNamedCodec ExtractedCodeBlock :=
-  named relFile "ExtractedCodeBlock" <|
+  named relFile_ApiTypes_Common_Turn_Types "ExtractedCodeBlock" <|
     object "ExtractedCodeBlock" <|
       ExtractedCodeBlock.mk
         <$> (·.language) ~: prop "language" string
         <*> (·.code) ~: prop "code" string
 
 def extractedTurnNamed : TsNamedCodec ExtractedTurn :=
-  named relFile "ExtractedTurn" <|
+  named relFile_ApiTypes_Common_Turn_Types "ExtractedTurn" <|
     object "ExtractedTurn" <|
       ExtractedTurn.mk
         <$> (·.id) ~: prop "id" string
@@ -97,7 +97,7 @@ def extractedTurnNamed : TsNamedCodec ExtractedTurn :=
         <*> (·.codeBlocks) ~: propDefaultReq "codeBlocks" #[] (array extractedCodeBlockNamed.codec)
 
 def parsedSegmentKindNamed : TsNamedCodec ParsedSegmentKind :=
-  named relFile "ParsedSegmentKind" <|
+  named relFile_ApiTypes_Common_Turn_Types "ParsedSegmentKind" <|
     tsEnumCodec ParsedSegmentKind
       | .prose => "prose"
       | .code => "code"
@@ -106,7 +106,7 @@ def parsedSegmentKindNamed : TsNamedCodec ParsedSegmentKind :=
       | .ignorePrev => "ignore_prev"
 
 def parsedTurnSegmentDtoNamed : TsNamedCodec ParsedTurnSegmentDto :=
-  named relFile "ParsedTurnSegmentDto" <|
+  named relFile_ApiTypes_Common_Turn_Types "ParsedTurnSegmentDto" <|
     object "ParsedTurnSegmentDto" <|
       ParsedTurnSegmentDto.mk
         <$> (·.id) ~: prop "id" string
@@ -119,7 +119,7 @@ def parsedTurnSegmentDtoNamed : TsNamedCodec ParsedTurnSegmentDto :=
         <*> (·.isBatchExecutable) ~: propDefaultReq "isBatchExecutable" false boolean
 
 def parsedTurnDtoNamed : TsNamedCodec ParsedTurnDto :=
-  named relFile "ParsedTurnDto" <|
+  named relFile_ApiTypes_Common_Turn_Types "ParsedTurnDto" <|
     object "ParsedTurnDto" <|
       ParsedTurnDto.mk
         <$> (·.turnId) ~: prop "turnId" string

@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/AiResponseParser/StringUtils/TrimSplit.lean ====
 public import AiResponseParser.StringUtils.CharIs
 
 @[expose] public section
@@ -16,7 +15,7 @@ namespace AiResponseParser
 @[inline] def splitWsIter (s : String.Slice) :=
   Std.Iter.filter (fun (x : String.Slice) => !x.isEmpty) (s.split Char.isWhitespace)
 
-@[inline] private def hasAtLeastTwoChars (s : String.Slice) : Bool :=
+@[inline] def hasAtLeastTwoChars (s : String.Slice) : Bool :=
   if h : s.startPos ≠ s.endPos then
     s.startPos.next h ≠ s.endPos
   else

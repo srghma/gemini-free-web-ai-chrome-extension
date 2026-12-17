@@ -12,10 +12,10 @@ structure TriggerExportOut where
   tabId : String
   deriving Repr, BEq, Inhabited
 
-private def relFile := "extension/trigger_export/out.ts"
+def relFile_ApiTypes_Extension_TriggerExport_Out := "extension/trigger_export/out.ts"
 
 def triggerExportOutNamed : TsNamedCodec TriggerExportOut :=
-  named relFile "TriggerExportOut" <|
+  named relFile_ApiTypes_Extension_TriggerExport_Out "TriggerExportOut" <|
     object "TriggerExportOut" <|
       withTagField "command" "trigger_export" <|
         TriggerExportOut.mk

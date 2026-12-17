@@ -10,7 +10,7 @@ structure JsonSpan where
   text : String
   deriving Repr, BEq
 
-private def scanBalancedBrackets? (s : String) (startPos : s.Pos) :
+def scanBalancedBrackets? (s : String) (startPos : s.Pos) :
     Option { endPos : s.Pos // startPos < endPos } :=
   if h0 : startPos ≠ s.endPos then
     let opener := startPos.get h0

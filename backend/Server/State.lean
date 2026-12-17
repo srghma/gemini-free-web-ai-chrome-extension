@@ -38,8 +38,8 @@ open ApiTypes.Extension.SelectVariant
 open ApiTypes.Extension.TriggerExport
 open TsJsonCodecExtra
 
-private def maxUiLogs : Nat := 300
-private def maxCodeResults : Nat := 500
+def maxUiLogs : Nat := 300
+def maxCodeResults : Nat := 500
 
 structure TabState where
   tabId : String
@@ -103,7 +103,7 @@ structure RuntimeState where
   tasksFailed : IO.Ref Nat
   nextBatch : Std.Mutex Nat
   settings : Std.Mutex PersistedDefaultSettings
-  stopOnError : IO.Ref Bool
+  batchFailurePolicy : IO.Ref BatchFailurePolicy
   maxRpm : IO.Ref Nat
   rateLimiter : Std.Mutex RateLimiterState
   promptQueueGen : Std.Mutex (List (String × Nat))
@@ -133,7 +133,7 @@ def RuntimeState.new (cfg : ServerConfig) : IO RuntimeState := do
   let tasksFailed ← IO.mkRef 0
   let nextBatch ← Std.Mutex.new 1
   let settings ← Std.Mutex.new initSettings
-  let stopOnError ← IO.mkRef initSettings.stopOnError
+  let batchFailurePolicy ← IO.mkRef initSettings.batchFailurePolicy
   let maxRpm ← IO.mkRef initSettings.maxRpm
   let rateLimiter ← Std.Mutex.new ({} : RateLimiterState)
   let promptQueueGen ← Std.Mutex.new []
@@ -162,7 +162,7 @@ def RuntimeState.new (cfg : ServerConfig) : IO RuntimeState := do
     tasksFailed := tasksFailed
     nextBatch := nextBatch
     settings := settings
-    stopOnError := stopOnError
+    batchFailurePolicy := batchFailurePolicy
     maxRpm := maxRpm
     rateLimiter := rateLimiter
     promptQueueGen := promptQueueGen
@@ -191,7 +191,7 @@ def RuntimeState.sendUiConn (conn : LeanTea.Net.WebSocketServer.Conn) (ev : Fron
     conn.sendText txt
     return true
   catch e =>
-    IO.eprintln s!"[State] Failed to send message to ext socket {tabId}: {e}"
+    IO.eprintln s!"[State] Failed to send message on UI socket: {e}"
     return false
 
 def RuntimeState.broadcastUi (rt : RuntimeState) (ev : FrontendWsOut) : IO Unit := do
@@ -335,7 +335,7 @@ def RuntimeState.sendSelectVariant (rt : RuntimeState) (tabId : String) (variant
 def RuntimeState.sendTriggerExport (rt : RuntimeState) (tabId : String) : IO Bool :=
   rt.sendWsCodec tabId triggerExportOutNamed { tabId := tabId }
 
-private def buildTabDto (q : QueueState) (curTask : Option ActiveTaskDto) (t : TabState) :
+def buildTabDto (q : QueueState) (curTask : Option ActiveTaskDto) (t : TabState) :
     TabSessionDto :=
   let tabPending := q.pending.foldl (fun acc task =>
     if task.tabId == t.tabId then acc + 1 else acc) 0
@@ -392,10 +392,10 @@ def RuntimeState.broadcastTaskUpdated (rt : RuntimeState) : IO Unit := do
 
 def RuntimeState.broadcastSettingsUpdated (rt : RuntimeState) : IO Unit := do
   let s ← rt.settings.atomically get
-  let stopErr ← rt.stopOnError.get
+  let failurePolicy ← rt.batchFailurePolicy.get
   let rpm ← rt.maxRpm.get
   rt.broadcastUi (.settingsUpdated {
-    stopOnError := stopErr
+    batchFailurePolicy := failurePolicy
     maxRpm := rpm
     promptQueue := s.promptQueue
     logRotation := s.logRotation
@@ -411,10 +411,10 @@ def RuntimeState.toGetStateOut (rt : RuntimeState) : IO GetStateOut := do
   let q ← rt.queue.atomically get
   let curTask ← rt.currentTask.atomically get
   let s ← rt.settings.atomically get
-  let stopErr ← rt.stopOnError.get
+  let failurePolicy ← rt.batchFailurePolicy.get
   let rpm ← rt.maxRpm.get
   let serverCfg : ServerConfigDto := {
-    stopOnError := stopErr
+    batchFailurePolicy := failurePolicy
     maxRpm := rpm
     promptQueue := s.promptQueue
     logRotation := s.logRotation
@@ -439,7 +439,7 @@ def RuntimeState.toGetStateOut (rt : RuntimeState) : IO GetStateOut := do
     runningBlockIds := runningBlockIds
   }
 
-private def promiseSelector (p : IO.Promise Unit) : Selector Unit where
+def promiseSelector (p : IO.Promise Unit) : Selector Unit where
   tryFn := do
     if ← IO.hasFinished p.result? then
       return some ()

@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.ExportTab
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/export_tab/out.ts"
+def relFile_ApiTypes_Frontend_ExportTab_Out := "frontend/export_tab/out.ts"
 
 structure ExportTabOut where
   ok : Bool
@@ -17,7 +17,7 @@ structure ExportTabOut where
   deriving Repr, BEq, Inhabited
 
 def exportTabOutNamed : TsNamedCodec ExportTabOut :=
-  named relFile "ExportTabOut" <|
+  named relFile_ApiTypes_Frontend_ExportTab_Out "ExportTabOut" <|
     object "ExportTabOut" <|
       ExportTabOut.mk
         <$> (·.ok) ~: prop "ok" boolean

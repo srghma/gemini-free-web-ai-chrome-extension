@@ -7,7 +7,7 @@ public import TsJsonCodecExtra
 
 open TsJsonCodecExtra
 
-private partial def cleanTsDir (dir : System.FilePath) : IO Unit := do
+partial def cleanTsDir (dir : System.FilePath) : IO Unit := do
   if ← dir.pathExists then
     for entry in ← dir.readDir do
       let p := entry.path
@@ -16,7 +16,7 @@ private partial def cleanTsDir (dir : System.FilePath) : IO Unit := do
       else if p.toString.endsWith ".ts" then
         IO.FS.removeFile p
 
-private def groupByRelFile (decls : List TsDecl) : List (String × List TsDecl) := Id.run do
+def groupByRelFile (decls : List TsDecl) : List (String × List TsDecl) := Id.run do
   let mut acc : List (String × List TsDecl) := []
   for d in decls do
     match acc.find? (fun p => p.1 == d.relFile) with

@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.SubmitPrompt
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/submit_prompt/in.ts"
+def relFile_ApiTypes_Frontend_SubmitPrompt_In := "frontend/submit_prompt/in.ts"
 
 structure SubmitPromptIn where
   tabId : String
@@ -16,7 +16,7 @@ structure SubmitPromptIn where
   deriving Repr, BEq, Inhabited
 
 def submitPromptInNamed : TsNamedCodec SubmitPromptIn :=
-  named relFile "SubmitPromptIn" <|
+  named relFile_ApiTypes_Frontend_SubmitPrompt_In "SubmitPromptIn" <|
     object "SubmitPromptIn" <|
       SubmitPromptIn.mk
         <$> (·.tabId) ~: prop "tabId" string

@@ -14,17 +14,10 @@ open AiResponseParser.KnownCodeLanguages
 
 namespace ServerSpec
 
-private def nes (s : String) (h : s.toSlice.isEmpty = false := by decide) :
-    NonEmpty.StringSlice.NonEmptyStringSlice :=
-  ⟨s.toSlice, h⟩
-
-private def mkTask (q : QueueState) (batch : Nat := 1) (blockId? : Option String := none) :
+def mkTask (q : QueueState) (batch : Nat := 1) (blockId? : Option String := none) :
     QueueState × Task :=
   let cmd : ToolCommand := .core (.execute .bash (nes "echo") ValidMinutesDuration.default1h)
   enqueue q "tab" cmd batch blockId?
-
-private def check (name : String) (cond : Bool) : IO Unit := do
-  if !cond then throw <| IO.userError s!"{name}: assertion failed"
 
 def queueSpec : Spec :=
   describe "server-queue" do

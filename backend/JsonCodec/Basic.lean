@@ -150,7 +150,7 @@ def object {α : Type} (name : String) (c : JPropCodec α) : JsonCodec α :=
       mapDecodeErr (.named name) (c.decode obj))
     (fun a => Json.mkObj (c.encode a).1)
 
-@[inline] private def lookupObjField? (j : Json) (key : String) : Option Json :=
+@[inline] def lookupObjField? (j : Json) (key : String) : Option Json :=
   match j with
   | .obj m => m.get? key
   | _ => none

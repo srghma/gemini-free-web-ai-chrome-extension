@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.PlanExtract
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/plan_extract/in.ts"
+def relFile_ApiTypes_Frontend_PlanExtract_In := "frontend/plan_extract/in.ts"
 
 structure PlanExtractIn where
   tabId : String
@@ -16,7 +16,7 @@ structure PlanExtractIn where
   deriving Repr, BEq, Inhabited
 
 def planExtractInNamed : TsNamedCodec PlanExtractIn :=
-  named relFile "PlanExtractIn" <|
+  named relFile_ApiTypes_Frontend_PlanExtract_In "PlanExtractIn" <|
     object "PlanExtractIn" <|
       PlanExtractIn.mk
         <$> (·.tabId) ~: prop "tabId" string

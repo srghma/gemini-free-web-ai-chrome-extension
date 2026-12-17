@@ -13,10 +13,10 @@ structure ExportChatJsonIn where
   exportJson : Lean.Json
   deriving Inhabited
 
-private def relFile := "extension/export_chat_json/in.ts"
+def relFile_ApiTypes_Extension_ExportChatJson_In := "extension/export_chat_json/in.ts"
 
 def exportChatJsonInNamed : TsNamedCodec ExportChatJsonIn :=
-  named relFile "ExportChatJsonIn" <|
+  named relFile_ApiTypes_Extension_ExportChatJson_In "ExportChatJsonIn" <|
     object "ExportChatJsonIn" <|
       withTagField "event" "export_chat_json" <|
         ExportChatJsonIn.mk

@@ -24,7 +24,7 @@ open JsonCodec
 open NonEmptyExtra
 open LenientJsonParser
 
-private def nesStr (s : String) (h : s ≠ "" := by decide) : NonEmptyString :=
+def nesStr (s : String) (h : s ≠ "" := by decide) : NonEmptyString :=
   ⟨s, h⟩
 
 -- ============================================================
@@ -251,23 +251,23 @@ def ToolSpec.toGoogleJson (spec : ToolSpec) : Json :=
 -- Shared alias key lists
 -- ============================================================
 
-private def pathKeys : List String := ["file_path", "filepath", "file", "target_file"]
-private def writeContentKeys : List String := ["text", "data", "contents"]
-private def cdPathKeys : List String := ["dir", "directory", "target"]
-private def listPathKeys : List String := ["dir_path", "directory", "dir", "target", "target_directory"]
-private def editOldKeys : List String := ["old_string", "old_str", "old_text", "search", "target_content", "TargetContent"]
-private def editNewKeys : List String := ["new_string", "new_str", "new_text", "replace", "replacement_content", "ReplacementContent"]
-private def patternKeys : List String := ["query", "regex", "glob", "text"]
+def pathKeys : List String := ["file_path", "filepath", "file", "target_file"]
+def writeContentKeys : List String := ["text", "data", "contents"]
+def cdPathKeys : List String := ["dir", "directory", "target"]
+def listPathKeys : List String := ["dir_path", "directory", "dir", "target", "target_directory"]
+def editOldKeys : List String := ["old_string", "old_str", "old_text", "search", "target_content", "TargetContent"]
+def editNewKeys : List String := ["new_string", "new_str", "new_text", "replace", "replacement_content", "ReplacementContent"]
+def patternKeys : List String := ["query", "regex", "glob", "text"]
 
 open ToolParamsCodec in
-private def execParams (lang : ExecutableByServerCodeLang)
+def execParams (lang : ExecutableByServerCodeLang)
     (reqKey : String) (aliases : List String) (reqDesc : String) : ToolParamsCodec ToolCommand :=
   (fun code timeout => .core (.execute lang code timeout))
     <$> req reqKey aliases ToolArgCodec.codeSlice reqDesc
     <*> defaultedStrict "timeout" [] ValidMinutesDuration.default1h ToolArgCodec.timeoutDuration timeoutDescription
 
 open ToolParamsCodec in
-private def grepPatternParams : ToolParamsCodec ToolCommand :=
+def grepPatternParams : ToolParamsCodec ToolCommand :=
   (fun pat target tail chk => .ailib (.rg [pat.toString, target] tail chk))
     <$> req "pattern" patternKeys ToolArgCodec.nonEmptyString "Regular expression pattern to search for."
     <*> defaulted "path" listPathKeys "." ToolArgCodec.string "File or directory to search (defaults to '.')."
@@ -275,14 +275,14 @@ private def grepPatternParams : ToolParamsCodec ToolCommand :=
     <*> defaulted "check" [] false ToolArgCodec.bool checkDescription
 
 open ToolParamsCodec in
-private def rgArgsParams : ToolParamsCodec ToolCommand :=
+def rgArgsParams : ToolParamsCodec ToolCommand :=
   (fun rargs tail chk => .ailib (.rg rargs tail chk))
     <$> req "args" [] (ToolArgCodec.list ToolArgCodec.string) argsDescription
     <*> defaulted "tail" [] 30 ToolArgCodec.nat tailDescription
     <*> defaulted "check" [] false ToolArgCodec.bool checkDescription
 
 open ToolParamsCodec in
-private def globPatternParams : ToolParamsCodec ToolCommand :=
+def globPatternParams : ToolParamsCodec ToolCommand :=
   (fun pat target tail chk => .ailib (.fd ["--glob", pat.toString, target] tail chk))
     <$> req "pattern" patternKeys ToolArgCodec.nonEmptyString "Glob pattern, e.g. '**/*.ts'."
     <*> defaulted "path" listPathKeys "." ToolArgCodec.string "Root directory (defaults to '.')."
@@ -290,7 +290,7 @@ private def globPatternParams : ToolParamsCodec ToolCommand :=
     <*> defaulted "check" [] false ToolArgCodec.bool checkDescription
 
 open ToolParamsCodec in
-private def fdArgsParams : ToolParamsCodec ToolCommand :=
+def fdArgsParams : ToolParamsCodec ToolCommand :=
   (fun fargs tail chk => .ailib (.fd fargs tail chk))
     <$> req "args" [] (ToolArgCodec.list ToolArgCodec.string) argsDescription
     <*> defaulted "tail" [] 30 ToolArgCodec.nat tailDescription

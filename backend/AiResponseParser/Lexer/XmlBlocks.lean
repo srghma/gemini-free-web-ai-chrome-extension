@@ -1,6 +1,5 @@
 module
 
--- ==== FILE: backend/AiResponseParser/Lexer/XmlBlocks.lean ====
 public import ParseIt
 public import AiResponseParser.ParseItExtra
 public import AiResponseParser.Lexer.Types
@@ -18,7 +17,7 @@ open ParseIt.Char
 open AiResponseParser
 open AiResponseParser.ParseItExtra
 
-private def pXmlOpenHeader (tagName : String.Slice) : CharP String.Slice := do
+def pXmlOpenHeader (tagName : String.Slice) : CharP String.Slice := do
   discard <| char '<'
   discard <| stringCISlice tagName
   match ← peekChar? with
@@ -31,17 +30,17 @@ private def pXmlOpenHeader (tagName : String.Slice) : CharP String.Slice := do
     else throwUnexpected
   | none => throwUnexpected
 
-private def pInterruptingXmlOpen : CharP Unit := lookAhead do
+def pInterruptingXmlOpen : CharP Unit := lookAhead do
   first [
     discard <| pXmlOpenHeader "EXECUTE".toSlice,
     discard <| pXmlOpenHeader "WRITE".toSlice,
     discard <| pXmlOpenHeader "CodeBlock".toSlice
   ]
 
-private def pXmlCloseTag (closeTag : String.Slice) : CharP Unit :=
+def pXmlCloseTag (closeTag : String.Slice) : CharP Unit :=
   discard <| stringCISlice closeTag
 
-private partial def scanXmlRawBody (closeTag : String.Slice) : CharP XmlTermination := do
+partial def scanXmlRawBody (closeTag : String.Slice) : CharP XmlTermination := do
   while true do
     if (← option? (lookAhead (pXmlCloseTag closeTag))).isSome then
       return .closed
@@ -52,7 +51,7 @@ private partial def scanXmlRawBody (closeTag : String.Slice) : CharP XmlTerminat
     | some _ => discard <| anyToken
   return .eof
 
-private partial def pXmlBodyAndClose (closeTag : String.Slice) : CharP (XmlBody × XmlTermination) := do
+partial def pXmlBodyAndClose (closeTag : String.Slice) : CharP (XmlBody × XmlTermination) := do
   let fenced? ← option? do
     ws
     let (info, code, closed) ← pFenceCore

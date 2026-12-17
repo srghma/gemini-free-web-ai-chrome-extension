@@ -16,7 +16,7 @@ open ApiTypes.Frontend.SetServerConfig
 structure PersistedDefaultSettings where
   autoExecute : Bool := true
   cwd : String
-  stopOnError : Bool := false
+  batchFailurePolicy : BatchFailurePolicy := .continueAll
   maxRpm : Nat := 15
   promptQueue : PromptQueueConfig := {}
   logRotation : LogRotationConfig := {}
@@ -25,28 +25,28 @@ structure PersistedDefaultSettings where
 structure PersistedDefaultSettingsPatch where
   autoExecute : Option Bool := none
   cwd : Option String := none
-  stopOnError : Option Bool := none
+  batchFailurePolicy : Option BatchFailurePolicy := none
   maxRpm : Option Nat := none
   promptQueue : Option PromptQueueConfigPatch := none
   logRotation : Option LogRotationConfigPatch := none
   deriving Repr, BEq, Inhabited
 
-def defaultSettings (fallbackCwd : String) (stopOnError : Bool := false) (maxRpm : Nat := 15) :
+def defaultSettings (fallbackCwd : String) (batchFailurePolicy : BatchFailurePolicy := .continueAll) (maxRpm : Nat := 15) :
     PersistedDefaultSettings :=
   { autoExecute := true
     cwd := fallbackCwd
-    stopOnError := stopOnError
+    batchFailurePolicy := batchFailurePolicy
     maxRpm := maxRpm
     promptQueue := {}
     logRotation := {} }
 
 def PersistedDefaultSettings.toServerConfigDto (s : PersistedDefaultSettings) : ServerConfigDto :=
-  { stopOnError := s.stopOnError
+  { batchFailurePolicy := s.batchFailurePolicy
     maxRpm := s.maxRpm
     promptQueue := s.promptQueue
     logRotation := s.logRotation }
 
-private def normalizePromptQueuePatch (patch? : Option PromptQueueConfigPatch)
+def normalizePromptQueuePatch (patch? : Option PromptQueueConfigPatch)
     (fallback : PromptQueueConfig) : PromptQueueConfig :=
   match patch? with
   | none => fallback
@@ -57,7 +57,7 @@ private def normalizePromptQueuePatch (patch? : Option PromptQueueConfigPatch)
       delayMs := p.delayMs.getD fallback.delayMs
       pauseOnError := p.pauseOnError.getD fallback.pauseOnError }
 
-private def normalizeLogRotationPatch (patch? : Option LogRotationConfigPatch)
+def normalizeLogRotationPatch (patch? : Option LogRotationConfigPatch)
     (fallback : LogRotationConfig) : LogRotationConfig :=
   match patch? with
   | none => fallback
@@ -76,24 +76,24 @@ def applySettingsPatch (current : PersistedDefaultSettings) (patch : PersistedDe
   return {
     autoExecute := patch.autoExecute.getD current.autoExecute
     cwd := nextCwd
-    stopOnError := patch.stopOnError.getD current.stopOnError
+    batchFailurePolicy := patch.batchFailurePolicy.getD current.batchFailurePolicy
     maxRpm := (patch.maxRpm.getD current.maxRpm) |> fun r => if r == 0 then 0 else min 30 r
     promptQueue := normalizePromptQueuePatch patch.promptQueue current.promptQueue
     logRotation := normalizeLogRotationPatch patch.logRotation current.logRotation
   }
 
-private def getOptBool (j : Json) (k : String) : Option Bool :=
+def getOptBool (j : Json) (k : String) : Option Bool :=
   (j.getObjValAs? Bool k).toOption
 
-private def getOptNat (j : Json) (k : String) : Option Nat :=
+def getOptNat (j : Json) (k : String) : Option Nat :=
   (j.getObjValAs? Nat k).toOption
 
-private def getOptString (j : Json) (k : String) : Option String :=
+def getOptString (j : Json) (k : String) : Option String :=
   (j.getObjValAs? String k).toOption
 
 def decodeSettings (j : Json) (fallbackCwd : String) (dirExists : String → IO Bool)
-    (defaultStopOnError : Bool := false) (defaultMaxRpm : Nat := 15) : IO PersistedDefaultSettings := do
-  let defaults := defaultSettings fallbackCwd defaultStopOnError defaultMaxRpm
+    (defaultBatchFailurePolicy : BatchFailurePolicy := .continueAll) (defaultMaxRpm : Nat := 15) : IO PersistedDefaultSettings := do
+  let defaults := defaultSettings fallbackCwd defaultBatchFailurePolicy defaultMaxRpm
   let pqPatch? : Option PromptQueueConfigPatch :=
     match j.getObjVal? "promptQueue" with
     | .ok pqJson => some {
@@ -115,7 +115,13 @@ def decodeSettings (j : Json) (fallbackCwd : String) (dirExists : String → IO 
   applySettingsPatch defaults {
     autoExecute := getOptBool j "autoExecute"
     cwd := getOptString j "cwd"
-    stopOnError := getOptBool j "stopOnError"
+    batchFailurePolicy :=
+      (match j.getObjValAs? String "batchFailurePolicy" with
+       | .ok "skipUnsafeScripts" => some .skipUnsafeScripts
+       | .ok "stopAll" => some .stopAll
+       | .ok "continueAll" => some .continueAll
+       | _ => none) <|>
+      ((getOptBool j "stopOnError").map fun stop => if stop then .stopAll else .continueAll)
     maxRpm := getOptNat j "maxRpm"
     promptQueue := pqPatch?
     logRotation := lrPatch?
@@ -125,7 +131,10 @@ def encodeSettings (s : PersistedDefaultSettings) : Json :=
   Json.mkObj [
     ("autoExecute", Json.bool s.autoExecute),
     ("cwd", Json.str s.cwd),
-    ("stopOnError", Json.bool s.stopOnError),
+    ("batchFailurePolicy", Json.str (match s.batchFailurePolicy with
+      | .continueAll => "continueAll"
+      | .skipUnsafeScripts => "skipUnsafeScripts"
+      | .stopAll => "stopAll")),
     ("maxRpm", Json.num (s.maxRpm : Int)),
     ("promptQueue", Codec.encodeRaw promptQueueConfigNamed.codec.codec s.promptQueue),
     ("logRotation", Codec.encodeRaw logRotationConfigNamed.codec.codec s.logRotation)
@@ -142,7 +151,7 @@ def resolveSettingsPath (cfg : ServerConfig) : IO System.FilePath := do
     | none => pure ((← IO.getEnv "HOME").getD "/tmp" ++ "/.config")
   return ⟨s!"{configHome}/gemini-bridge/settings.json"⟩
 
-private def checkDirExists (p : String) : IO Bool := do
+def checkDirExists (p : String) : IO Bool := do
   let fp : System.FilePath := ⟨p⟩
   if !(← fp.pathExists) then return false
   fp.isDir

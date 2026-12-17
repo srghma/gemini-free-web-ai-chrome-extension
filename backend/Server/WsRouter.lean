@@ -25,7 +25,7 @@ open ApiTypes.Extension.ExportChatJson
 open ApiTypes.Frontend.Envelope
 open ApiTypes.Frontend.GetState
 
-private def disconnectTab (rt : RuntimeState) (tabId : String) : IO Unit := do
+def disconnectTab (rt : RuntimeState) (tabId : String) : IO Unit := do
   cancelPromptQueueTimer rt tabId
   let removed ← rt.tabs.atomically do
     let list ← get
@@ -38,7 +38,7 @@ private def disconnectTab (rt : RuntimeState) (tabId : String) : IO Unit := do
     rt.broadcastChatRemoved tabId
     rt.addLog s!"Tab disconnected: [{tabId}]" .info
 
-private def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
+def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
     (boundTabId : IO.Ref (Option String)) (rawText : String) : IO Unit := do
   let curTabId := (← boundTabId.get).getD "unknown"
   let rot ← rt.getLogRotation
@@ -136,7 +136,7 @@ private def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
       return
     disconnectTab rt tabId
 
-private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit := do
+def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit := do
   let json ← match Json.parse rawText with
     | .ok j => pure j
     | .error err =>
@@ -326,13 +326,13 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
   | .setServerConfig inp =>
     let curSettings ← rt.settings.atomically get
     let nextSettings ← patchAndSaveSettings rt.config curSettings {
-      stopOnError := inp.stopOnError
+      batchFailurePolicy := inp.batchFailurePolicy
       maxRpm := inp.maxRpm
       promptQueue := inp.promptQueue
       logRotation := inp.logRotation
     }
     rt.settings.atomically (set nextSettings)
-    rt.stopOnError.set nextSettings.stopOnError
+    rt.batchFailurePolicy.set nextSettings.batchFailurePolicy
     rt.maxRpm.set nextSettings.maxRpm
     rt.broadcastSettingsUpdated
     rt.addLog "Updated server configuration" .info

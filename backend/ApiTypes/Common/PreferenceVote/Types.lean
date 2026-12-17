@@ -26,16 +26,16 @@ structure PreferenceVoteData where
   isSubmitDisabled : Bool
   deriving Repr, BEq, Inhabited
 
-private def relFile := "common/preference_vote/types.ts"
+def relFile_ApiTypes_Common_PreferenceVote_Types := "common/preference_vote/types.ts"
 
 def preferenceSideNamed : TsNamedCodec PreferenceSide :=
-  named relFile "PreferenceSide" <|
+  named relFile_ApiTypes_Common_PreferenceVote_Types "PreferenceSide" <|
     tsEnumCodec PreferenceSide
       | .left => "left"
       | .right => "right"
 
 def preferenceOptionNamed : TsNamedCodec PreferenceOption :=
-  named relFile "PreferenceOption" <|
+  named relFile_ApiTypes_Common_PreferenceVote_Types "PreferenceOption" <|
     object "PreferenceOption" <|
       PreferenceOption.mk
         <$> (·.index) ~: prop "index" nat
@@ -43,7 +43,7 @@ def preferenceOptionNamed : TsNamedCodec PreferenceOption :=
         <*> (·.text) ~: prop "text" string
 
 def preferenceVoteDataNamed : TsNamedCodec PreferenceVoteData :=
-  named relFile "PreferenceVoteData" <|
+  named relFile_ApiTypes_Common_PreferenceVote_Types "PreferenceVoteData" <|
     object "PreferenceVoteData" <|
       PreferenceVoteData.mk
         <$> (·.question) ~: prop "question" string

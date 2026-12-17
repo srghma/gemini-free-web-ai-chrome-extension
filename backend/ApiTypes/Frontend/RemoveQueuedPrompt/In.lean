@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.RemoveQueuedPrompt
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/remove_queued_prompt/in.ts"
+def relFile_ApiTypes_Frontend_RemoveQueuedPrompt_In := "frontend/remove_queued_prompt/in.ts"
 
 structure RemoveQueuedPromptIn where
   tabId : String
@@ -16,7 +16,7 @@ structure RemoveQueuedPromptIn where
   deriving Repr, BEq, Inhabited
 
 def removeQueuedPromptInNamed : TsNamedCodec RemoveQueuedPromptIn :=
-  named relFile "RemoveQueuedPromptIn" <|
+  named relFile_ApiTypes_Frontend_RemoveQueuedPrompt_In "RemoveQueuedPromptIn" <|
     object "RemoveQueuedPromptIn" <|
       RemoveQueuedPromptIn.mk
         <$> (·.tabId) ~: prop "tabId" string

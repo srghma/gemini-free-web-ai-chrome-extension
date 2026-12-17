@@ -18,7 +18,7 @@ open ParseIt.Char
 open AiResponseParser.ParseItExtra
 open AiResponseParser.Lexer
 
-private def tryStructuredAtChar (c : Char) (atLineStart : Bool) : CharP (Option (List ResponseToken)) :=
+def tryStructuredAtChar (c : Char) (atLineStart : Bool) : CharP (Option (List ResponseToken)) :=
   if c == '<' then
     option? (first [
       pEscapedBlockToks,
@@ -46,10 +46,10 @@ private def tryStructuredAtChar (c : Char) (atLineStart : Bool) : CharP (Option 
   else
     pure none
 
-@[inline, implicit_reducible] private def isSafeInlineProseChar (c : Char) : Bool :=
+@[inline, implicit_reducible] def isSafeInlineProseChar (c : Char) : Bool :=
   c != '\n' && c != '<' && c != '`' && c != 'W' && !c.isAlpha && c != '_'
 
-private def flushProse
+def flushProse
     (proseStart proseEnd : Nat)
     (proseRev : List String.Slice)
     (out : Array ResponseToken) : Array ResponseToken :=
@@ -60,7 +60,7 @@ private def flushProse
     let merged := "".toSlice.intercalate proseRev.reverse
     out.push (.prose merged.toSlice { startByte := proseStart, stopByte := proseEnd })
 
-private def appendProseChunk
+def appendProseChunk
     (proseStart : Nat)
     (proseRev : List String.Slice)
     (sl : String.Slice)
@@ -68,7 +68,7 @@ private def appendProseChunk
   let nextStart := if proseRev.isEmpty then st else proseStart
   (nextStart, en, sl :: proseRev)
 
-private partial def lexAllTokensGo
+partial def lexAllTokensGo
     (atLineStart : Bool)
     (proseStart proseEnd : Nat)
     (proseRev : List String.Slice)
@@ -101,7 +101,7 @@ private partial def lexAllTokensGo
           else false
         lexAllTokensGo nextAtLineStart ns ne nr out
 
-private def lexAllTokensP : CharP (Array ResponseToken) :=
+def lexAllTokensP : CharP (Array ResponseToken) :=
   lexAllTokensGo true 0 0 [] (#[]).markLinear
 
 def scanResponseTokens (rawText : String.Slice) : List ResponseToken :=

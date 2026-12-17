@@ -49,6 +49,14 @@ def cancelBatchPendingWithTasks (q : QueueState) (batchId : Nat) : QueueState ×
 def cancelBatchPending (q : QueueState) (batchId : Nat) : QueueState :=
   (cancelBatchPendingWithTasks q batchId).1
 
+def cancelBatchScriptsWithTasks (q : QueueState) (batchId : Nat) : QueueState × Array Task :=
+  let isScript : Task → Bool
+    | { cmd := .core (.execute ..), .. } => true
+    | { cmd := .ailib (.run ..), .. } => true
+    | _ => false
+  let (dropped, kept) := q.pending.partition (fun t => t.batchId == batchId && isScript t)
+  ({ q with pending := kept }, dropped)
+
 /-- Remove pending tasks matching `taskId?` or `blockId?`, returning the removed tasks. -/
 def cancelPendingMatching (q : QueueState) (taskId? : Option Nat) (blockId? : Option String) :
     QueueState × Array Task :=

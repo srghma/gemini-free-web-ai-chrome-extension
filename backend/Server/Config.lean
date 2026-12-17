@@ -30,7 +30,7 @@ structure ServerConfig where
   settingsPath : Option String := none
   deriving Repr, Inhabited
 
-private def stripPrefixVal (arg prefixStr : String) : String :=
+def stripPrefixVal (arg prefixStr : String) : String :=
   (arg.drop prefixStr.length).toString
 
 def parseCli (args : List String) : Except String CliArgs :=
@@ -84,7 +84,7 @@ def printUsage : IO Unit := do
   IO.println "  --settings-path <path>  Override settings JSON path"
   IO.println "  -h, --help              Show this help"
 
-private def resolveAbsStr (cwd : System.FilePath) (raw : String) : IO String := do
+def resolveAbsStr (cwd : System.FilePath) (raw : String) : IO String := do
   let fp ← Common.resolvePath cwd raw
   return LeanTea.Net.SafePath.normalise fp.toString
 

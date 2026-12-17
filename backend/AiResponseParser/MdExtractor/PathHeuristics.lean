@@ -1,19 +1,18 @@
 module
 
--- ==== FILE: backend/AiResponseParser/MdExtractor/PathHeuristics.lean ====
 public import AiResponseParser.StringUtils
 
 @[expose] public section
 
 namespace AiResponseParser
 
-@[inline, implicit_reducible] private def isCleanTrimChar (c : Char) : Bool :=
+@[inline, implicit_reducible] def isCleanTrimChar (c : Char) : Bool :=
   c.isWhitespace || (c matches '`' | '*' | ':' | '#')
 
 @[inline] def cleanTokenSlice (raw : String.Slice) : String.Slice :=
   (raw.dropWhile isCleanTrimChar).dropEndWhile isCleanTrimChar
 
-@[inline, implicit_reducible] private def isValidPathEnd (c : Char) : Bool :=
+@[inline, implicit_reducible] def isValidPathEnd (c : Char) : Bool :=
   c.isAlphanum || (c matches '_' | '-' | '[' | ']')
 
 def isLooksLikePathSlice (candidate : String.Slice) : Bool :=

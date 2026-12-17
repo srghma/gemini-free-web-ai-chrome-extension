@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.CancelTask
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/cancel_task/out.ts"
+def relFile_ApiTypes_Frontend_CancelTask_Out := "frontend/cancel_task/out.ts"
 
 structure CancelTaskOut where
   ok : Bool
@@ -16,7 +16,7 @@ structure CancelTaskOut where
   deriving Repr, BEq, Inhabited
 
 def cancelTaskOutNamed : TsNamedCodec CancelTaskOut :=
-  named relFile "CancelTaskOut" <|
+  named relFile_ApiTypes_Frontend_CancelTask_Out "CancelTaskOut" <|
     object "CancelTaskOut" <|
       CancelTaskOut.mk
         <$> (·.ok) ~: prop "ok" boolean

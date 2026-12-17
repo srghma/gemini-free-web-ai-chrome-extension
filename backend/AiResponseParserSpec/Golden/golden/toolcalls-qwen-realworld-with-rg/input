@@ -1,0 +1,37 @@
+Let me trace the flow to find where WRITE commands lose their action type:
+
+```tool_calls
+[
+  {
+    "name": "rg",
+    {
+      "pattern": "enqueueCommandBatch",
+      "path": "/home/srghma/projects/gemini-free-web-ai/backend/Server",
+      "type": "lean"
+    }
+  },
+  {
+    "name": "read_file",
+    {
+      "path": "/home/srghma/projects/gemini-free-web-ai/backend/Server/TabDispatch.lean",
+      "from_line": 120,
+      "to_line": 180
+    }
+  }
+]
+```
+
+Now I can see the issue. When `checkAndDispatchSettledTurns` auto-executes a turn, it always passes `.execute` as the action, even if the batch contains only WRITE commands. This causes the frontend to display the result as a command execution rather than a file write.
+
+```tool_calls
+[
+  {
+    "name": "edit_file",
+    {
+      "path": "/home/srghma/projects/gemini-free-web-ai/backend/Server/TabDispatch.lean",
+      "old_string": "/-- Enqueue a batch of `ToolCommand`s onto the global sequential queue. -/\ndef enqueueCommandBatch (rt : RuntimeState) (tabId : String) (cmds : Array ToolCommand)\n    (autoSubmit : Bool := true) (blockId? : Option String := none)\n    (action : CodeBlockAction := .execute) : IO (Option Nat) := do\n  if cmds.isEmpty then return none\n  let batchId ← rt.allocBatch\n  let tracker : BatchTracker := {\n    batchId := batchId\n    tabId := tabId\n    total := cmds.size\n    autoSubmit := autoSubmit\n    blockId? := blockId?\n    action := action\n  }\n  rt.batchTrackers.atomically (modify ((batchId, tracker) :: ·))\n  rt.addRunningBlock blockId?\n  rt.queue.atomically do\n    let mut q ← get\n    for cmd in cmds do\n      let (q', _) := enqueue q tabId cmd batchId blockId? action autoSubmit\n      q := q'\n    set q\n  rt.notifyWorker\n  rt.broadcastTaskUpdated\n  rt.broadcastChatUpdated tabId\n  rt.bumpVersion\n  return some batchId",
+      "new_string": "/-- Determine the appropriate `CodeBlockAction` for a batch of commands. -/\nprivate def determineBatchAction (cmds : Array ToolCommand) : CodeBlockAction :=\n  -- If all commands are WRITE operations, label the batch as .write\n  if cmds.all fun cmd =>\n    match cmd with\n    | .core (.write _ _ _) => true\n    | .ailib (.writeNewFile _ _ _) => true\n    | _ => false\n  then .write\n  else .execute\n\n/-- Enqueue a batch of `ToolCommand`s onto the global sequential queue. -/\ndef enqueueCommandBatch (rt : RuntimeState) (tabId : String) (cmds : Array ToolCommand)\n    (autoSubmit : Bool := true) (blockId? : Option String := none)\n    (action : CodeBlockAction := .execute) : IO (Option Nat) := do\n  if cmds.isEmpty then return none\n  -- Determine action based on command types if using default .execute\n  let effectiveAction := if action == .execute then determineBatchAction cmds else action\n  let batchId ← rt.allocBatch\n  let tracker : BatchTracker := {\n    batchId := batchId\n    tabId := tabId\n    total := cmds.size\n    autoSubmit := autoSubmit\n    blockId? := blockId?\n    action := effectiveAction\n  }\n  rt.batchTrackers.atomically (modify ((batchId, tracker) :: ·))\n  rt.addRunningBlock blockId?\n  rt.queue.atomically do\n    let mut q ← get\n    for cmd in cmds do\n      let (q', _) := enqueue q tabId cmd batchId blockId? effectiveAction autoSubmit\n      q := q'\n    set q\n  rt.notifyWorker\n  rt.broadcastTaskUpdated\n  rt.broadcastChatUpdated tabId\n  rt.bumpVersion\n  return some batchId"
+    }
+  }
+]
+```

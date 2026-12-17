@@ -1,2 +1,3 @@
--- ==== FILE: backend/NonEmptyExtra.lean ====
-import NonEmptyExtra.JsonCodec
+module
+
+public import NonEmptyExtra.JsonCodec

@@ -23,10 +23,10 @@ inductive ExtensionWsIn where
   | exportChatJson (payload : ExportChatJsonIn)
   deriving Inhabited
 
-private def relFile := "extension/envelope/in.ts"
+def relFile_ApiTypes_Extension_Envelope_In := "extension/envelope/in.ts"
 
 def extensionWsInNamed : TsNamedCodec ExtensionWsIn :=
-  named relFile "ExtensionWsIn" <|
+  named relFile_ApiTypes_Extension_Envelope_In "ExtensionWsIn" <|
     tsTaggedEventCodec "ExtensionWsIn" "event" ExtensionWsIn
       | .tabConnected "tab_connected" => tabConnectedInNamed.codec
       | .tabChatUpdate "tab_chat_update" => tabChatUpdateInNamed.codec

@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.SetCwd
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/set_cwd/out.ts"
+def relFile_ApiTypes_Frontend_SetCwd_Out := "frontend/set_cwd/out.ts"
 
 structure SetCwdOut where
   ok : Bool
@@ -18,7 +18,7 @@ structure SetCwdOut where
   deriving Repr, BEq, Inhabited
 
 def setCwdOutNamed : TsNamedCodec SetCwdOut :=
-  named relFile "SetCwdOut" <|
+  named relFile_ApiTypes_Frontend_SetCwd_Out "SetCwdOut" <|
     object "SetCwdOut" <|
       SetCwdOut.mk
         <$> (·.ok) ~: prop "ok" boolean

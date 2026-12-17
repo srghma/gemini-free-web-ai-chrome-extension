@@ -1,7 +1,8 @@
 module
 
-public import LenientJsonParser.Core
-public import LenientJsonParser.Spans
+public meta import Lean.Data.Json.Printer
+public meta import LenientJsonParser.Core
+public meta import LenientJsonParser.Spans
 
 @[expose] public section
 

@@ -8,7 +8,7 @@ namespace ApiTypes.Frontend.EditTurn
 
 open TsJsonCodecExtra
 
-private def relFile := "frontend/edit_turn/in.ts"
+def relFile_ApiTypes_Frontend_EditTurn_In := "frontend/edit_turn/in.ts"
 
 structure EditTurnIn where
   tabId : String
@@ -17,7 +17,7 @@ structure EditTurnIn where
   deriving Repr, BEq, Inhabited
 
 def editTurnInNamed : TsNamedCodec EditTurnIn :=
-  named relFile "EditTurnIn" <|
+  named relFile_ApiTypes_Frontend_EditTurn_In "EditTurnIn" <|
     object "EditTurnIn" <|
       EditTurnIn.mk
         <$> (·.tabId) ~: prop "tabId" string
