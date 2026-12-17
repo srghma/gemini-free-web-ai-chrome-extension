@@ -79,11 +79,8 @@ private def timeoutArgCodec : JsonCodec.JsonCodec ValidMinutesDuration :=
       | _ => .error (.typeMismatch "String"))
     (fun vd => .str (toString vd))
 
-private def nonEmptyStringArgCodec : JsonCodec.JsonCodec NonEmptyString :=
-  NonEmptyExtra.nonEmptyStringCodec
-
 private def maybeLangArgCodec : JsonCodec.JsonCodec MaybeLang :=
-  Codec.dimap (fun ml => ml.toSlice.copy) MaybeLang.ofSlice JsonCodec.string
+  Codec.dimap (fun ml => ml.toSlice) (fun sl => MaybeLang.ofSlice sl.trimAscii.copy.toLower) JsonCodec.string
 
 private def compressedJsonStringCodec : JsonCodec.JsonCodec String :=
   Codec.codec'
@@ -195,7 +192,7 @@ private def readToolDecoder : ToolArgsDecoder := fun args => do
 
 private def showMatchDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+  let pat ← (propAlias "pattern" patternKeys NonEmptyExtra.nonEmptyStringCodec).decode args
   let bef ← (propAliasDefaultTry "before" [] 2 JsonCodec.nat).decode args
   let aft ← (propAliasDefaultTry "after" [] 10 JsonCodec.nat).decode args
   let rx ← (propAliasDefaultTry "regex" [] false JsonCodec.boolean).decode args
@@ -204,13 +201,13 @@ private def showMatchDecoder : ToolArgsDecoder := fun args => do
 
 private def findLinesDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+  let pat ← (propAlias "pattern" patternKeys NonEmptyExtra.nonEmptyStringCodec).decode args
   let rx ← (propAliasDefaultTry "regex" [] false JsonCodec.boolean).decode args
   return .ailib (.findLines vp pat rx)
 
 private def findLineDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+  let pat ← (propAlias "pattern" patternKeys NonEmptyExtra.nonEmptyStringCodec).decode args
   let rx ← (propAliasDefaultTry "regex" [] false JsonCodec.boolean).decode args
   let uniq ← (propAliasDefaultTry "unique" [] true JsonCodec.boolean).decode args
   return .ailib (.findLine vp pat rx uniq)
@@ -238,15 +235,15 @@ private def rmDecoder : ToolArgsDecoder := fun args => do
 
 private def replaceBetweenDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let sa ← (propAlias "start_anchor" [] nonEmptyStringArgCodec).decode args
-  let ea ← (propAlias "end_anchor" [] nonEmptyStringArgCodec).decode args
+  let sa ← (propAlias "start_anchor" [] NonEmptyExtra.nonEmptyStringCodec).decode args
+  let ea ← (propAlias "end_anchor" [] NonEmptyExtra.nonEmptyStringCodec).decode args
   let nt ← (propAlias "new_text" ["new", "content"] JsonCodec.string).decode args
   let incl ← (propAliasDefaultTry "inclusive" [] true JsonCodec.boolean).decode args
   return .ailib (.replaceBetween vp sa ea nt incl)
 
 private def editToolDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let oldNes ← (propAlias "old" editOldKeys nonEmptyStringArgCodec).decode args
+  let oldNes ← (propAlias "old" editOldKeys NonEmptyExtra.nonEmptyStringCodec).decode args
   let newTxt ← (propAlias "new" editNewKeys JsonCodec.string).decode args
   let cnt? ← (propOptionalFirst ["count"] JsonCodec.nat).decode args
   let repAll ← (propAliasDefaultTry "replace_all" ["replaceAll"] false JsonCodec.boolean).decode args
@@ -255,28 +252,28 @@ private def editToolDecoder : ToolArgsDecoder := fun args => do
 
 private def ensureTextDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let oldNes ← (propAlias "old" editOldKeys nonEmptyStringArgCodec).decode args
+  let oldNes ← (propAlias "old" editOldKeys NonEmptyExtra.nonEmptyStringCodec).decode args
   let newTxt ← (propAlias "new" editNewKeys JsonCodec.string).decode args
   let cnt ← (propAliasDefaultTry "count" [] 1 JsonCodec.nat).decode args
   return .ailib (.ensureText vp oldNes newTxt cnt)
 
 private def replaceRegexDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let patNes ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+  let patNes ← (propAlias "pattern" patternKeys NonEmptyExtra.nonEmptyStringCodec).decode args
   let repl ← (propAlias "repl" ["new", "new_text"] JsonCodec.string).decode args
   let cnt ← (propAliasDefaultTry "count" [] 1 JsonCodec.nat).decode args
   return .ailib (.replaceRegex vp patNes repl cnt)
 
 private def insertBeforeDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let anc ← (propAlias "anchor" [] nonEmptyStringArgCodec).decode args
-  let txt ← (propAlias "text" ["content"] nonEmptyStringArgCodec).decode args
+  let anc ← (propAlias "anchor" [] NonEmptyExtra.nonEmptyStringCodec).decode args
+  let txt ← (propAlias "text" ["content"] NonEmptyExtra.nonEmptyStringCodec).decode args
   return .ailib (.insertBefore vp anc txt)
 
 private def insertAfterDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAlias "path" pathKeys validPathArgCodec).decode args
-  let anc ← (propAlias "anchor" [] nonEmptyStringArgCodec).decode args
-  let txt ← (propAlias "text" ["content"] nonEmptyStringArgCodec).decode args
+  let anc ← (propAlias "anchor" [] NonEmptyExtra.nonEmptyStringCodec).decode args
+  let txt ← (propAlias "text" ["content"] NonEmptyExtra.nonEmptyStringCodec).decode args
   return .ailib (.insertAfter vp anc txt)
 
 private def writeNewFileDecoder : ToolArgsDecoder := fun args => do
@@ -286,7 +283,7 @@ private def writeNewFileDecoder : ToolArgsDecoder := fun args => do
   return .ailib (.writeNewFile vp content skip)
 
 private def runDecoder : ToolArgsDecoder := fun args => do
-  let cmdNes ← (propAlias "cmd" ["command"] nonEmptyStringArgCodec).decode args
+  let cmdNes ← (propAlias "cmd" ["command"] NonEmptyExtra.nonEmptyStringCodec).decode args
   let tout ← (propAliasDefaultTry "timeout" [] 300 JsonCodec.nat).decode args
   let tail ← (propAliasDefaultTry "tail" [] 30 JsonCodec.nat).decode args
   let chk ← (propAliasDefaultTry "check" [] false JsonCodec.boolean).decode args
@@ -303,12 +300,12 @@ private def gitDecoder : ToolArgsDecoder := fun args => do
   return .ailib (.git gargs tail chk rtk quiet)
 
 private def gitRevDecoder : ToolArgsDecoder := fun args => do
-  let ref ← (propAliasDefaultTry "ref" [] (nesStr "HEAD") nonEmptyStringArgCodec).decode args
+  let ref ← (propAliasDefaultTry "ref" [] (nesStr "HEAD") NonEmptyExtra.nonEmptyStringCodec).decode args
   return .ailib (.gitRev ref)
 
 private def gitIsAncestorDecoder : ToolArgsDecoder := fun args => do
-  let anc ← (propAlias "ancestor" [] nonEmptyStringArgCodec).decode args
-  let desc ← (propAlias "descendant" [] nonEmptyStringArgCodec).decode args
+  let anc ← (propAlias "ancestor" [] NonEmptyExtra.nonEmptyStringCodec).decode args
+  let desc ← (propAlias "descendant" [] NonEmptyExtra.nonEmptyStringCodec).decode args
   return .ailib (.gitIsAncestor anc desc)
 
 private def grepDecoder : ToolArgsDecoder := fun args => do
@@ -317,7 +314,7 @@ private def grepDecoder : ToolArgsDecoder := fun args => do
   match ← (propOptionalFirst ["args"] (JsonCodec.list JsonCodec.string)).decode args with
   | some rargs => return .ailib (.rg rargs tail chk)
   | none =>
-    let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+    let pat ← (propAlias "pattern" patternKeys NonEmptyExtra.nonEmptyStringCodec).decode args
     let target ← (propAliasDefaultTry "path" listPathKeys "." JsonCodec.string).decode args
     return .ailib (.rg [pat.toString, target] tail chk)
 
@@ -327,7 +324,7 @@ private def globDecoder : ToolArgsDecoder := fun args => do
   match ← (propOptionalFirst ["args"] (JsonCodec.list JsonCodec.string)).decode args with
   | some fargs => return .ailib (.fd fargs tail chk)
   | none =>
-    let pat ← (propAlias "pattern" patternKeys nonEmptyStringArgCodec).decode args
+    let pat ← (propAlias "pattern" patternKeys NonEmptyExtra.nonEmptyStringCodec).decode args
     let target ← (propAliasDefaultTry "path" listPathKeys "." JsonCodec.string).decode args
     return .ailib (.fd ["--glob", pat.toString, target] tail chk)
 
@@ -390,20 +387,20 @@ private def leanBeamDecoder : ToolArgsDecoder := fun args => do
 
 private def leanLspDecoder : ToolArgsDecoder := fun args => do
   let vp ← (propAliasDefaultPath "root" ["path"] ".").decode args
-  let toolOpt ← (propOptionalFirst ["tool"] nonEmptyStringArgCodec).decode args
+  let toolOpt ← (propOptionalFirst ["tool"] NonEmptyExtra.nonEmptyStringCodec).decode args
   let argsJson ← (propOptionalFirst ["arguments"] compressedJsonStringCodec).decode args
   let tout ← (propAliasDefaultTry "timeout" [] 60 JsonCodec.nat).decode args
   return .ailib (.leanLsp toolOpt argsJson vp tout)
 
 private def groqChatDecoder : ToolArgsDecoder := fun args => do
-  let pr ← (propAlias "prompt" ["message", "text"] nonEmptyStringArgCodec).decode args
-  let modelOpt ← (propOptionalFirst ["model"] nonEmptyStringArgCodec).decode args
+  let pr ← (propAlias "prompt" ["message", "text"] NonEmptyExtra.nonEmptyStringCodec).decode args
+  let modelOpt ← (propOptionalFirst ["model"] NonEmptyExtra.nonEmptyStringCodec).decode args
   let maxTok ← (propAliasDefaultTry "max_tokens" [] 4096 JsonCodec.nat).decode args
   return .ailib (.groqChat pr modelOpt maxTok)
 
 private def groqAgentDecoder : ToolArgsDecoder := fun args => do
-  let tk ← (propAlias "task" ["prompt"] nonEmptyStringArgCodec).decode args
-  let modelOpt ← (propOptionalFirst ["model"] nonEmptyStringArgCodec).decode args
+  let tk ← (propAlias "task" ["prompt"] NonEmptyExtra.nonEmptyStringCodec).decode args
+  let modelOpt ← (propOptionalFirst ["model"] NonEmptyExtra.nonEmptyStringCodec).decode args
   let cwdOpt ← (propOptionalFirst ["cwd"] validPathArgCodec).decode args
   let steps ← (propAliasDefaultTry "max_steps" [] 20 JsonCodec.nat).decode args
   let ctout ← (propAliasDefaultTry "command_timeout" [] 300 JsonCodec.nat).decode args
@@ -487,7 +484,7 @@ def toolCallToEntry (call : ExtractedToolCall) : Except UnsupportedToolCommand T
     | .error err =>
       .error (decodeErrToUnsupported base rawName err)
     | .ok argsObj =>
-      match toolRegistry.get? (toLowerAscii rawName) with
+      match toolRegistry.get? rawName.copy.toLower with
       | none =>
         .error { path := base, name := rawName, reason := .unknownTool nameNes }
       | some decoder =>

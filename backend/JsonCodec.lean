@@ -6,4 +6,3 @@ import JsonCodec.Common
 import JsonCodec.Compat
 import JsonCodec.Migration
 import JsonCodec.Constructors
-import JsonCodec.Path

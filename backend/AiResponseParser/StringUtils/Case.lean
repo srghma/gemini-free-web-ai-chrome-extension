@@ -1,15 +1,6 @@
 -- ==== FILE: backend/AiResponseParser/StringUtils/Case.lean ====
 namespace AiResponseParser
 
-def toLowerAscii (s : String.Slice) : String :=
-  if s.any Char.isUpper then
-    s.foldl (fun acc c => acc.push c.toLower) ""
-  else
-    s.copy
-
-@[inline] def eqIgnoreCase (a b : String.Slice) : Bool :=
-  a.eqIgnoreAsciiCase b
-
 def matchPrefixCI? (s : String.Slice) (startPos : s.Pos) (pfx : String.Slice) : Option s.Pos := Id.run do
   let mut sp := startPos
   for pc in pfx.chars do

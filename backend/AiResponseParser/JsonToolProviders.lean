@@ -2,6 +2,7 @@ import Lean.Data.Json
 import NonEmpty.StringSlice.Basic
 import Codec
 import JsonCodec
+import JsonCodecExtra.PathCodec
 import NonEmptyExtra
 import AiResponseParser.Types
 import LenientJsonParser

@@ -52,6 +52,9 @@ instance : ToString UnsupportedToolReason where
 -- Local formatting helpers
 -- ============================================================
 
+
+@[inline] private def quoteStr (s : String) : String := s!"{repr s}"
+
 @[inline] private def formatLangSuffix (lang : MaybeLang) : String :=
   if isDefaultPlainLang lang then "" else s!", lang={lang}"
 
@@ -59,7 +62,7 @@ instance : ToString UnsupportedToolReason where
   if timeout == ValidMinutesDuration.default1h then "" else s!", timeout={timeout}"
 
 @[inline] private def formatExceptPath : Except String.Slice ValidFilePath → String
-  | .ok p => p.toString
+  | .ok p => quoteStr p.toString
   | .error raw => if raw.isEmpty then "missing_path" else s!"invalid({raw.copy})"
 
 @[inline] private def formatExceptTimeoutSuffix : Except ValidMinutesDuration String.Slice → String
@@ -75,6 +78,7 @@ instance : ToString UnsupportedToolReason where
 @[inline] private def formatErrorBlock (tag : String.Slice) (body : String := "") : String :=
   appendPipeBody defaultPipeIndent s!"! error({tag})" body
 
+
 -- ============================================================
 -- Pretty ToString formatting for golden `expected` files
 -- ============================================================
@@ -83,56 +87,56 @@ private def formatCommand (fmt : BlockFormat) : Command → String
   | .execute lang code timeout =>
       appendPipeBody fmt.pipeIndent s!"{fmt.bullet} execute({lang}{formatTimeoutSuffix timeout})" code.toString
   | .write path code lang =>
-      appendPipeBody fmt.pipeIndent s!"{fmt.bullet} write({path.toString}{formatLangSuffix lang})" code.toString
+      appendPipeBody fmt.pipeIndent s!"{fmt.bullet} write({repr path.toString}{formatLangSuffix lang})" code.toString
   | .cd path =>
-      s!"{fmt.bullet} cd {path.toString}"
+      s!"{fmt.bullet} cd {repr path.toString}"
   | .delete path =>
-      s!"{fmt.bullet} delete {path.toString}"
+      s!"{fmt.bullet} delete {repr path.toString}"
 
 instance : ToString Command where
   toString := formatCommand topLevelBlockFormat
 
 private def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
   | .showLines p fromL toL num =>
-      formatAilibCall fmt "show_lines" s!"{p.toString}, {fromL}, {toL}, numbered={num}"
+      formatAilibCall fmt "show_lines" s!"{repr p.toString}, {fromL}, {toL}, numbered={num}"
   | .showMatch p pat bef aft rx num =>
-      formatAilibCall fmt "show_match" s!"{p.toString}, {pat}, before={bef}, after={aft}, regex={rx}, numbered={num}"
+      formatAilibCall fmt "show_match" s!"{repr p.toString}, {repr pat.toString}, before={bef}, after={aft}, regex={rx}, numbered={num}"
   | .findLines p pat rx =>
-      formatAilibCall fmt "find_lines" s!"{p.toString}, {pat}, regex={rx}"
+      formatAilibCall fmt "find_lines" s!"{repr p.toString}, {repr pat.toString}, regex={rx}"
   | .findLine p pat rx uniq =>
-      formatAilibCall fmt "find_line" s!"{p.toString}, {pat}, regex={rx}, unique={uniq}"
+      formatAilibCall fmt "find_line" s!"{repr p.toString}, {repr pat.toString}, regex={rx}, unique={uniq}"
   | .replaceLines p fromL toL newTxt _ _ =>
-      formatAilibCallWithBody fmt "replace_lines" s!"{p.toString}, {fromL}, {toL}" newTxt
+      formatAilibCallWithBody fmt "replace_lines" s!"{repr p.toString}, {fromL}, {toL}" newTxt
   | .removeLines p fromL toL _ _ =>
-      formatAilibCall fmt "remove_lines" s!"{p.toString}, {fromL}, {toL}"
+      formatAilibCall fmt "remove_lines" s!"{repr p.toString}, {fromL}, {toL}"
   | .rm p =>
-      formatAilibCall fmt "rm" (p.toString)
+      formatAilibCall fmt "rm" (quoteStr p.toString)
   | .replaceBetween p sA eA newTxt incl =>
-      formatAilibCallWithBody fmt "replace_between" s!"{p.toString}, {repr sA}, {repr eA}, inclusive={incl}" newTxt
+      formatAilibCallWithBody fmt "replace_between" s!"{repr p.toString}, {repr sA.toString}, {repr eA.toString}, inclusive={incl}" newTxt
   | .replaceText p oldTxt newTxt cnt =>
-      formatAilibCallWithBody fmt "replace_text" s!"{p.toString}, {repr oldTxt}, count={cnt}" newTxt
+      formatAilibCallWithBody fmt "replace_text" s!"{repr p.toString}, {repr oldTxt.toString}, count={cnt}" newTxt
   | .ensureText p oldTxt newTxt cnt =>
-      formatAilibCallWithBody fmt "ensure_text" s!"{p.toString}, {repr oldTxt}, count={cnt}" newTxt
+      formatAilibCallWithBody fmt "ensure_text" s!"{repr p.toString}, {repr oldTxt.toString}, count={cnt}" newTxt
   | .replaceRegex p pat repl cnt =>
-      formatAilibCallWithBody fmt "replace_regex" s!"{p.toString}, {pat}, count={cnt}" repl
+      formatAilibCallWithBody fmt "replace_regex" s!"{repr p.toString}, {repr pat.toString}, count={cnt}" repl
   | .insertBefore p anc txt =>
-      formatAilibCallWithBody fmt "insert_before" s!"{p.toString}, {repr anc}" txt.toString
+      formatAilibCallWithBody fmt "insert_before" s!"{repr p.toString}, {repr anc.toString}" txt.toString
   | .insertAfter p anc txt =>
-      formatAilibCallWithBody fmt "insert_after" s!"{p.toString}, {repr anc}" txt.toString
+      formatAilibCallWithBody fmt "insert_after" s!"{repr p.toString}, {repr anc.toString}" txt.toString
   | .writeNewFile p content skip =>
-      formatAilibCallWithBody fmt "write_new_file" s!"{p.toString}, skip_if_exists={skip}" content
+      formatAilibCallWithBody fmt "write_new_file" s!"{repr p.toString}, skip_if_exists={skip}" content
   | .run cmd timeoutSec tail chk strip quiet =>
-      formatAilibCall fmt "run" s!"{repr cmd}, timeout={timeoutSec}, tail={tail}, check={chk}, strip_ansi={strip}, quiet={quiet}"
+      formatAilibCall fmt "run" s!"{repr cmd.toString}, timeout={timeoutSec}, tail={tail}, check={chk}, strip_ansi={strip}, quiet={quiet}"
   | .git args tail chk rtk quiet =>
       formatAilibCall fmt "git" s!"{repr args}, tail={tail}, check={chk}, rtk={repr rtk}, quiet={quiet}"
   | .gitBranch =>
       formatAilibCall fmt "git_branch"
   | .gitRev ref =>
-      formatAilibCall fmt "git_rev" ref.toString
+      formatAilibCall fmt "git_rev" (quoteStr ref.toString)
   | .gitIsClean =>
       formatAilibCall fmt "git_is_clean"
   | .gitIsAncestor a d =>
-      formatAilibCall fmt "git_is_ancestor" s!"{repr a}, {repr d}"
+      formatAilibCall fmt "git_is_ancestor" s!"{repr a.toString}, {repr d.toString}"
   | .rg args tail chk =>
       formatAilibCall fmt "rg" s!"{repr args}, tail={tail}, check={chk}"
   | .fd args tail chk =>
@@ -148,21 +152,21 @@ private def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
   | .cargoClippy pkgs extra =>
       formatAilibCall fmt "cargo_clippy" s!"packages={repr pkgs}, extra={repr extra}"
   | .rustfmtCheck paths =>
-      formatAilibCall fmt "rustfmt_check" s!"{paths}"
+      formatAilibCall fmt "rustfmt_check" s!"{repr (paths.map fun x => x.toString)}"
   | .patchelfGui bin =>
-      formatAilibCall fmt "patchelf_gui" (bin.toString)
+      formatAilibCall fmt "patchelf_gui" (quoteStr bin.toString)
   | .leanBeamEnsure root timeoutSec =>
-      formatAilibCall fmt "lean_beam_ensure" s!"{root.toString}, timeout={timeoutSec}"
+      formatAilibCall fmt "lean_beam_ensure" s!"{repr root.toString}, timeout={timeoutSec}"
   | .leanBeamStop root =>
-      formatAilibCall fmt "lean_beam_stop" (root.toString)
+      formatAilibCall fmt "lean_beam_stop" (quoteStr root.toString)
   | .leanBeam args root tail chk =>
-      formatAilibCall fmt "lean_beam" s!"{repr args}, root={root.toString}, tail={tail}, check={chk}"
+      formatAilibCall fmt "lean_beam" s!"{repr args}, root={repr root.toString}, tail={tail}, check={chk}"
   | .leanLsp tool argsJson root timeoutSec =>
-      formatAilibCall fmt "lean_lsp" s!"tool={repr tool}, args={repr argsJson}, root={root.toString}, timeout={timeoutSec}"
+      formatAilibCall fmt "lean_lsp" s!"tool={repr (tool.map fun x => x.toString)}, args={repr argsJson}, root={repr root.toString}, timeout={timeoutSec}"
   | .groqChat prompt model maxTok =>
-      formatAilibCall fmt "groq_chat" s!"{repr prompt}, model={repr model}, max_tokens={maxTok}"
+      formatAilibCall fmt "groq_chat" s!"{repr prompt.toString}, model={repr (model.map fun x => x.toString)}, max_tokens={maxTok}"
   | .groqAgent task model cwd maxSteps cmdTimeout =>
-      formatAilibCall fmt "groq_agent" s!"{repr task}, model={repr model}, cwd={repr cwd}, max_steps={maxSteps}, timeout={cmdTimeout}"
+      formatAilibCall fmt "groq_agent" s!"{repr task.toString}, model={repr (model.map fun x => x.toString)}, cwd={repr (cwd.map fun x => x.toString)}, max_steps={maxSteps}, timeout={cmdTimeout}"
 
 private def formatToolEntry : Except UnsupportedToolCommand ToolCommand → String
   | .ok (.core cmd) => formatCommand toolEntryBlockFormat cmd
@@ -175,7 +179,7 @@ private def formatSegment : Segment → String
   | .markdown text =>
       appendPipeBody defaultPipeIndent "- markdown" text.toString
   | .code lang code path =>
-      let pathStr := match path with | some p => s!", path={p.toString}" | none => ""
+      let pathStr := match path with | some p => s!", path={repr p.toString}" | none => ""
       appendPipeBody defaultPipeIndent s!"- code({lang}{pathStr})" code.toString
   | .command cmd =>
       formatCommand topLevelBlockFormat cmd
@@ -190,13 +194,13 @@ instance : ToString Segment where
 
 private def formatUnterminatedXmlTagOfCommand : UnterminatedXmlTagOfCommand → String
   | .execute lang body timeout =>
-      formatErrorBlock s!"unterminated_xml_tag_of_command(execute({lang}{formatExceptTimeoutSuffix timeout}))" body.copy
+      formatErrorBlock s!"unterminated_xml_tag_of_execute_command({lang}{formatExceptTimeoutSuffix timeout})" body.copy
   | .write path body lang =>
-      formatErrorBlock s!"unterminated_xml_tag_of_command(write({formatExceptPath path}{formatLangSuffix lang}))" body.copy
+      formatErrorBlock s!"unterminated_xml_tag_of_write_command({formatExceptPath path}{formatLangSuffix lang})" body.copy
   | .cd path =>
-      formatErrorBlock s!"unterminated_xml_tag_of_command(cd({formatExceptPath path}))"
+      formatErrorBlock s!"unterminated_xml_tag_of_cd_command({formatExceptPath path})"
   | .delete path =>
-      formatErrorBlock s!"unterminated_xml_tag_of_command(delete({formatExceptPath path}))"
+      formatErrorBlock s!"unterminated_xml_tag_of_delete_command({formatExceptPath path})"
 
 private def formatErroredSegment : ErroredSegment → String
   | .unterminatedFence fl body =>

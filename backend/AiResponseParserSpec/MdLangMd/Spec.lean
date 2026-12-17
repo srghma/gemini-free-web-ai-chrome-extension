@@ -7,8 +7,19 @@ open AiResponseParser.KnownCodeLanguages
 namespace AiResponseParserSpec.MdLangMd
 
 def testedRoundtripLangs : List KnownCodeLang := [
-  .lean, .python, .bash, .rust, .typescript, .javascript,
-  .lua, .nix, .cpp, .haskell, .ocaml, .toml, .java
+  .nonExecutable .lean,
+  .executable .python,
+  .executable .bash,
+  .nonExecutable .rust,
+  .executable .typescript,
+  .executable .javascript,
+  .nonExecutable .lua,
+  .nonExecutable .nix,
+  .nonExecutable .cpp,
+  .nonExecutable .haskell,
+  .nonExecutable .ocaml,
+  .nonExecutable .toml,
+  .nonExecutable .java
 ]
 
 def mdLangMdSpec : Spec :=

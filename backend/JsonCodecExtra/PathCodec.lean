@@ -2,6 +2,22 @@ import Lean.Data.Json
 import Codec
 import JsonCodec.Basic
 
+
+/-
+used in JsonToolProviders.lean
+
+generic, but downside is that needs to know which json path it is currently parsing
+
+alternative is to make several parsers per supported ai
+
+```lean
+def extractOpenAI : Json → Option (List ExtractedToolCall)
+def extractGemini : Json → Option (List ExtractedToolCall)
+def extractAnthropic : Json → Option (List ExtractedToolCall)
+def extractGeneric : Json → Option (List ExtractedToolCall)
+```
+-/
+
 namespace JsonCodec
 
 open Lean
@@ -13,7 +29,7 @@ inductive PathSeg where
 
 abbrev Path := List PathSeg
 abbrev PathM := ReaderT Path (Except JsonDecodeError)
-abbrev PathJsonCodec (α : Type) := Codec PathM Json Json α α
+abbrev PathJsonCodec (valIn : Type) (valOut : Type := valIn) := Codec PathM Json Json valIn valOut
 
 namespace PathJsonCodec
 
@@ -40,12 +56,10 @@ namespace PathJsonCodec
     | .error _ => ((c2 ()).decode j).run path
   encode := c1.encode
 
-def firstOf {α : Type} : List (Unit → PathJsonCodec α) → PathJsonCodec α
-  | [] =>
-    { decode := fun j _ => .error (.unexpectedValue j)
-      encode := fun a => (.null, a) }
-  | [c] => c ()
-  | c :: cs => orElseLazy (c ()) (fun _ => firstOf cs)
+def firstOf {α : Type} (fst : PathJsonCodec α) :
+    List (Unit → PathJsonCodec α) → PathJsonCodec α
+  | [] => fst
+  | c :: cs => orElseLazy fst (fun _ => firstOf (c ()) cs)
 
 @[inline] def guardNonEmpty {α : Type} (name : String) (c : PathJsonCodec (List α)) :
     PathJsonCodec (List α) where

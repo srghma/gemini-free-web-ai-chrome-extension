@@ -1,4 +1,3 @@
--- ==== FILE: backend/JsonCodec/Basic.lean ====
 import Lean.Data.Json
 import Codec
 import JsonCodec.Error

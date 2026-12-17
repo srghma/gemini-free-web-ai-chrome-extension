@@ -6,11 +6,11 @@ namespace AiResponseParser
 
 open KnownCodeLanguages
 
-def MaybeLang.ofSlice (raw : String) : MaybeLang :=
+def MaybeLang.ofSlice (raw : String.Slice) : MaybeLang :=
   match KnownCodeLang.fromFenceTag? raw with
   | some lang => .known lang
   | none =>
-    match normalizeLangTag raw with
+    match raw with
     | "" => .unknownOrEmpty ""
     | "tool_calls" | "toolcalls" => .unknownOrEmpty toolCallsLangStr
     | other => .unknownOrEmpty other

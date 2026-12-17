@@ -14,7 +14,7 @@ structure ValidFilePath where
 
 -- TODO: no need for Slice, waiting for Path
 @[inline] def ValidFilePath.fromString? (s : String) : Option ValidFilePath :=
-  let fp : System.FilePath := ⟨s⟩
+  let fp : System.FilePath := ⟨s⟩ -- TODO: can exec later thus accept Slice?
   if h1 : !fp.toString.isEmpty then
     if h2 : !(fp.toString.any (fun c => c == '\x00' || c == '\n' || c == '\r')) then
       some ⟨fp, h1, h2⟩

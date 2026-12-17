@@ -6,7 +6,7 @@ namespace AiResponseParser.KnownCodeLanguages
 open AiResponseParser
 
 def ExecutableByServerCodeLang.fromFenceTag? (raw : String.Slice) : Option ExecutableByServerCodeLang :=
-  match toLowerAscii raw.trimAscii with
+  match raw.trimAscii.copy.toLower with
   | "python" | "py" | "python3" => some .python
   | "bash" => some .bash
   | "sh" => some .sh
@@ -18,7 +18,7 @@ def ExecutableByServerCodeLang.fromFenceTag? (raw : String.Slice) : Option Execu
   | _ => none
 
 def NonExecutableByServerCodeLang.fromFenceTag? (raw : String.Slice) : Option NonExecutableByServerCodeLang :=
-  match toLowerAscii raw.trimAscii with
+  match raw.trimAscii.copy.toLower with
   | "jsx" => some .jsx
   | "tsx" => some .tsx
   | "lean" | "lean4" => some .lean

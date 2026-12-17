@@ -5,7 +5,7 @@ open AiResponseParser
 
 namespace AiResponseParserSpec.Golden
 
-def normalizeOutput (s : String) : String := trimAscii s
+def normalizeOutput (s : String) : String := (String.trimAscii s).copy
 
 def goldenRoot : FilePath := "AiResponseParserSpec/Golden/golden"
 

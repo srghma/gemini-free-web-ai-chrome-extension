@@ -13,9 +13,6 @@ def toolCallsLangStr : String := "tool_calls"
 def defaultPipeIndent : Nat := 2
 def toolPipeIndent : Nat := 4
 
-abbrev normalizeLangTag (raw : String.Slice) : String :=
-  toLowerAscii raw.trimAscii
-
 @[inline] def isDefaultPlainLang : MaybeLang → Bool
   | .unknownOrEmpty "" => true
   | .known (.nonExecutable .text) => true

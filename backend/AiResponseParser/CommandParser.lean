@@ -14,6 +14,8 @@ import AiResponseParser.Lexer
 import AiResponseParser.Types.ToString
 import NonEmpty.String.Basic
 import NonEmpty.ListCorrectByConstruction.Basic
+import NonEmpty.StringSlice.Basic
+import LenientJsonParser
 
 namespace AiResponseParser
 
@@ -21,6 +23,7 @@ open Lean
 open ParseIt
 open NonEmpty.String
 open NonEmpty.ListCorrectByConstruction
+open NonEmpty.StringSlice
 open AiResponseParser.Lexer
 open AiResponseParser.KnownCodeLanguages
 
@@ -28,40 +31,40 @@ open AiResponseParser.KnownCodeLanguages
 -- Language / timeout / attribute helpers
 -- ============================================================
 
-def resolveMaybeExecLang (raw : String) : MaybeExecLang :=
-  MaybeExecLang.ofString raw
-
-def resolveExecLang (raw : String) (default : ExecLang := .python) : ExecLang :=
-  let low := toLowerAscii (trimAscii raw)
-  if low.isEmpty then default
-  else (ExecLang.ofString? low).getD default
+def resolveMaybeExecLang (raw : String.Slice) : MaybeLang :=
+  MaybeLang.ofSlice raw.trimAscii.copy.toLower
 
 def resolveTimeout (raw : String) : ValidMinutesDuration :=
   (ValidMinutesDuration.parse? raw).getD ValidMinutesDuration.default1h
 
+
+private def firstSomeOpt {α : Type} : List (Option α) → Option α
+  | [] => none
+  | some x :: _ => some x
+  | none :: xs => firstSomeOpt xs
 
 
 private def stripEdgeNewlines (s : String) : String :=
   let s1 := if s.startsWith "\n" then (s.drop 1).toString else s
   if s1.endsWith "\n" then (s1.dropEnd 1).toString else s1
 
-private def xmlInvokesToCalls (invokes : List XmlToolInvoke) : List ExtractedToolCall :=
-  invokes.mapIdx fun idx inv =>
+private def xmlInvokesToCalls (invokes : Array XmlToolInvoke) : List ExtractedToolCall :=
+  invokes.toList.mapIdx fun idx inv =>
     let argsJson : Json :=
       match inv.rawArgsJson? with
       | some rawJson =>
-        match parseJsonLenient rawJson with
-        | some j => if isJsonObj j then j else Json.mkObj []
+        match LenientJsonParser.parseJsonLenient rawJson.copy with
+        | some j => if (match j with | .obj _ => true | _ => false) then j else Json.mkObj []
         | none => Json.mkObj []
       | none =>
-        let pairs := inv.params.map fun p =>
-          let rawVal := stripEdgeNewlines p.value
+        let pairs : List (String × Json) := inv.params.toList.map fun p =>
+          let rawVal : String := stripEdgeNewlines p.value.copy
           let jv : Json :=
-            match parseJsonSafe (trimAscii rawVal) with
+            match LenientJsonParser.parseJsonSafe rawVal.trimAscii.copy with
             | some (.obj o) => .obj o
             | some (.arr a) => .arr a
             | _ => .str rawVal
-          (p.name, jv)
+          (p.name.copy, jv)
         Json.mkObj pairs
     { name := inv.name
       args := argsJson
@@ -83,14 +86,14 @@ private structure FoldState where
   abandonedWritePath : Option ValidFilePath := none
   proseAcc : String := ""
 
-private def nes? (s : String) : Option NonEmptyString :=
-  NonEmptyString.fromString? s
+private def nes? (s : String.Slice) : Option NonEmptyStringSlice :=
+  NonEmptyStringSlice.fromSlice? s
 
 private def pushSeg (st : FoldState) (seg : Except ErroredSegment Segment) : FoldState :=
   { st with segmentsRev := st.segmentsRev.push seg }
 
 private def flushProse (st : FoldState) : FoldState :=
-  let trimmed := trimAscii st.proseAcc
+  let trimmed := st.proseAcc.trimAscii
   match nes? trimmed with
   | none => { st with proseAcc := "" }
   | some nesVal =>
@@ -98,35 +101,40 @@ private def flushProse (st : FoldState) : FoldState :=
       segmentsRev := st.segmentsRev.push (.ok (.markdown nesVal))
       proseAcc := "" }
 
-private def appendProse (st : FoldState) (txt : String) : FoldState :=
-  let cleared := if (trimAscii txt).isEmpty then st.abandonedWritePath else none
-  { st with proseAcc := st.proseAcc ++ txt, abandonedWritePath := cleared }
+private def appendProse (st : FoldState) (txt : String.Slice) : FoldState :=
+  let cleared := if txt.trimAscii.isEmpty then st.abandonedWritePath else none
+  { st with proseAcc := st.proseAcc ++ txt.copy, abandonedWritePath := cleared }
 
-private def mkInvalidPathErr (raw : String) : Except ErroredSegment Segment :=
-  let reason : NonEmptyString := ⟨"invalid_path", by decide⟩
-  let rawNes : NonEmptyString := (nes? raw).getD ⟨"?", by decide⟩
+private def mkInvalidPathErr (raw : String.Slice) : Except ErroredSegment Segment :=
+  let reason : NonEmptyStringSlice := ⟨"invalid_path".toSlice, by decide⟩
+  let rawNes : NonEmptyStringSlice := (nes? raw).getD ⟨"?".toSlice, by decide⟩
   .error (.invalidCommand reason rawNes)
 
-private def mkToolCallsSegment (codeTrimmed : String) : Except ErroredSegment Segment :=
-  if codeTrimmed.isEmpty || isEmptyToolCallJson codeTrimmed then
+private def mkToolCallsSegment (codeTrimmed : String.Slice) : Except ErroredSegment Segment :=
+  if codeTrimmed.isEmpty || isEmptyToolCallJson codeTrimmed.copy then
     .error .emptyToolCalls
   else
-    match coerceCalls codeTrimmed with
+    match coerceCalls codeTrimmed.copy with
     | some calls =>
       match toolCallsToEntries calls with
       | some nel => .ok (.toolCalls nel)
       | none => .error .emptyToolCalls
     | none =>
-      let err : UnsupportedToolCommand := { path := [], name := none, reason := .malformedArguments }
-      .ok (.toolCalls ⟨.inr err, []⟩)
+      let err : UnsupportedToolCommand := { path := [], name := "".toSlice, reason := .malformedArguments }
+      .ok (.toolCalls ⟨.error err, []⟩)
 
-private def extractXmlPayloadFromBody (body : XmlBody) : Option String × String :=
+private def extractXmlPayloadFromBody (body : XmlBody) : Option String.Slice × String.Slice :=
   match body with
   | .raw text => (none, text)
   | .fenced info code => (info.langToken?, code)
 
-private def resolveXmlExecLang (attrs : List TagAttr) (innerLang? : Option String)
-    (outerLang? : Option String) (code : String) : MaybeExecLang :=
+private def resolveToExec (lang : MaybeLang) (code : String.Slice) : ExecutableByServerCodeLang :=
+  match lang with
+  | .known (.executable el) => el
+  | _ => detectExecLangSlice code
+
+private def resolveXmlExecLang (attrs : List TagAttr) (innerLang? : Option String.Slice)
+    (outerLang? : Option String.Slice) (code : String.Slice) : MaybeLang :=
   let explicit? := firstSomeOpt [
     findTagAttr attrs ["language", "lang"],
     findBareTagAttr attrs
@@ -137,31 +145,44 @@ private def resolveXmlExecLang (attrs : List TagAttr) (innerLang? : Option Strin
     match innerLang? with
     | some l =>
       match resolveMaybeExecLang l with
-      | .inr "" => .inl (detectExecLang code)
+      | .unknownOrEmpty s =>
+        if s.isEmpty then .known (.executable (detectExecLangSlice code))
+        else .unknownOrEmpty s
       | other => other
     | none =>
       match outerLang? with
       | some l =>
         match resolveMaybeExecLang l with
-        | .inr "" => .inl (detectExecLang code)
+        | .unknownOrEmpty s =>
+          if s.isEmpty then .known (.executable (detectExecLangSlice code))
+          else .unknownOrEmpty s
         | other => other
-      | none => .inl (detectExecLang code)
+      | none => .known (.executable (detectExecLangSlice code))
 
-private def processXmlExecute (st : FoldState) (attrs : List TagAttr) (body : XmlBody)
-    (term : XmlTermination) (outerLang? : Option String := none) : FoldState :=
+private def processXmlExecute (st : FoldState) (attrsRaw : String.Slice) (body : XmlBody)
+    (term : XmlTermination) (outerLang? : Option String.Slice := none) : FoldState :=
+  let attrs := (parseTagAttrsSlice attrsRaw).toList
   let (innerLang?, codeRaw) := extractXmlPayloadFromBody body
-  let codeTrimmed := trimAscii codeRaw
+  let codeTrimmed := codeRaw.trimAscii
   let langResolved := resolveXmlExecLang attrs innerLang? outerLang? codeTrimmed
   match term with
   | .interrupted | .eof =>
-    pushSeg { st with pending := .none } (.error (.unterminatedXmlTagOfExecuteCommand langResolved codeTrimmed))
+    let timeout : Except ValidMinutesDuration String.Slice :=
+      match findTagAttr attrs ["timeout"] with
+      | some t =>
+        match ValidMinutesDuration.parse? t.copy with
+        | some v => .error v
+        | none => .ok t
+      | none => .ok "".toSlice
+    pushSeg { st with pending := .none } (.error (.unterminatedXmlTagOfCommand
+      (.execute langResolved codeTrimmed timeout)))
   | .closed =>
     match nes? codeTrimmed with
     | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
     | some codeNes =>
-      let execLang := match langResolved with | .inl el => el | .inr _ => detectExecLang codeTrimmed
+      let execLang := resolveToExec langResolved codeTrimmed
       let timeout := match findTagAttr attrs ["timeout"] with
-        | some t => resolveTimeout t
+        | some t => resolveTimeout t.copy
         | none => ValidMinutesDuration.default1h
       pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
 
@@ -174,59 +195,63 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
     let st := flushProse st
     match dir with
     | .cd p =>
-      match ValidFilePath.fromString? p with
+      match ValidFilePath.fromString? p.copy with
       | some vp => pushSeg { st with pending := .none } (.ok (.command (.cd vp)))
       | none => pushSeg { st with pending := .none } (mkInvalidPathErr p)
     | .delete p =>
-      match ValidFilePath.fromString? p with
+      match ValidFilePath.fromString? p.copy with
       | some vp => pushSeg { st with pending := .none } (.ok (.command (.delete vp)))
       | none => pushSeg { st with pending := .none } (mkInvalidPathErr p)
     | .write p =>
-      match ValidFilePath.fromString? p with
+      match ValidFilePath.fromString? p.copy with
       | some vp => { st with pending := .write vp }
       | none => pushSeg { st with pending := .none } (mkInvalidPathErr p)
     | .execute timeout? =>
-      { st with pending := .exec (resolveTimeout (timeout?.getD "1h")) }
+      { st with pending := .exec (resolveTimeout (timeout?.getD "1h".toSlice).copy) }
     | .ignorePrev =>
       let abandoned := match st.pending with | .write vp => some vp | _ => none
       pushSeg { st with pending := .none, abandonedWritePath := abandoned } (.ok .ignorePrev)
 
   | .fence info body closed _ _ =>
     let st := flushProse st
-    let langTag := info.langToken?.getD ""
+    let langTag := info.langToken?.getD "".toSlice
     let langResolved := resolveMaybeExecLang langTag
     if !closed then
-      let errLang := if langResolved == .inr "" && !(trimAscii body).isEmpty then .inl (detectExecLang body) else langResolved
+      let errLang :=
+        if langResolved == .unknownOrEmpty "".toSlice && !(body.trimAscii.isEmpty) then
+          .known (.executable (detectExecLangSlice body))
+        else langResolved
       pushSeg { st with pending := .none } (.error (.unterminatedFence errLang body))
     else
       let isDoc := (info.knownLang?.map (·.lexSpec.isDocFence)).getD false
-      -- Check for embedded `<EXECUTE>` / `<escape><EXECUTE>` inside non-doc fences
       match (if !isDoc && st.pending == .none then parseEmbeddedXmlCommand? body else none) with
       | some (.xmlBlock (.execute attrs) xBody term _ _) =>
         processXmlExecute st attrs xBody term info.langToken?
       | _ =>
-        let codeTrimmed := trimAscii body
+        let codeTrimmed := body.trimAscii
         match st.pending with
         | .write path =>
           match nes? codeTrimmed with
           | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
           | some codeNes =>
-            let finalLang := if langResolved == .inr "" then .inr "text" else langResolved
+            let finalLang :=
+              match langResolved with
+              | .unknownOrEmpty s => if s.isEmpty then .known (.nonExecutable .text) else langResolved
+              | other => other
             pushSeg { st with pending := .none } (.ok (.command (.write path codeNes finalLang)))
         | .exec timeout =>
           match nes? codeTrimmed with
           | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
           | some codeNes =>
-            let execLang := match langResolved with | .inl el => el | .inr _ => detectExecLang codeTrimmed
+            let execLang := resolveToExec langResolved codeTrimmed
             pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
         | .none =>
-          if langResolved == .inr "tool_calls" then
+          if langResolved == .unknownOrEmpty "tool_calls".toSlice then
             pushSeg st (mkToolCallsSegment codeTrimmed)
           else
             match nes? codeTrimmed with
             | none => pushSeg st (.error (.emptyCodeBlock langResolved))
             | some codeNes =>
-              -- Keep untagged fences as `.inr ""` until post-processing!
               pushSeg { st with abandonedWritePath := none } (.ok (.code langResolved codeNes st.abandonedWritePath))
 
   | .xmlBlock kind body term _ _ =>
@@ -236,15 +261,20 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
       processXmlExecute st attrs body term none
     | .write path =>
       let (innerLang?, codeRaw) := extractXmlPayloadFromBody body
-      let codeTrimmed := trimAscii codeRaw
+      let codeTrimmed := codeRaw.trimAscii
       let langResolved := match innerLang? with
         | some l => resolveMaybeExecLang l
-        | none => .inr "text"
+        | none => .known (.nonExecutable .text)
       match term with
       | .interrupted | .eof =>
-        pushSeg { st with pending := .none } (.error (.unterminatedXmlTag ⟨"WRITE", by decide⟩ codeTrimmed))
+        let pathResult : Except String.Slice ValidFilePath :=
+          match ValidFilePath.fromString? path.copy with
+          | some vp => .ok vp
+          | none => .error path
+        pushSeg { st with pending := .none } (.error (.unterminatedXmlTagOfCommand
+          (.write pathResult codeTrimmed langResolved)))
       | .closed =>
-        match ValidFilePath.fromString? path with
+        match ValidFilePath.fromString? path.copy with
         | none => pushSeg { st with pending := .none } (mkInvalidPathErr path)
         | some vp =>
           match nes? codeTrimmed with
@@ -253,11 +283,15 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
             pushSeg { st with pending := .none } (.ok (.command (.write vp codeNes langResolved)))
     | .codeBlock attrs =>
       let (_, codeRaw) := extractXmlPayloadFromBody body
-      let codeTrimmed := trimAscii codeRaw
-      let explicitLang := firstSomeOpt [findTagAttr attrs ["language", "lang"], findBareTagAttr attrs]
+      let codeTrimmed := codeRaw.trimAscii
+      let attrsList := (parseTagAttrsSlice attrs).toList
+      let explicitLang := firstSomeOpt [
+        findTagAttr attrsList ["language", "lang"],
+        findBareTagAttr attrsList
+      ]
       let langResolved := match explicitLang with
         | some l => resolveMaybeExecLang l
-        | none => .inl (detectExecLang codeTrimmed)
+        | none => .known (.executable (detectExecLangSlice codeTrimmed))
       match term with
       | .interrupted | .eof =>
         pushSeg { st with pending := .none } (.error (.unterminatedCodeBlock langResolved codeTrimmed))
@@ -265,11 +299,11 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
         match nes? codeTrimmed with
         | none => pushSeg { st with pending := .none } (.error (.emptyCodeBlock langResolved))
         | some codeNes =>
-          let pathOpt := findTagAttr attrs ["path", "file", "filename"]
-          match pathOpt.bind ValidFilePath.fromString? with
+          let pathOpt := findTagAttr attrsList ["path", "file", "filename"]
+          match pathOpt.bind (fun s => ValidFilePath.fromString? s.copy) with
           | some vp => pushSeg { st with pending := .none } (.ok (.command (.write vp codeNes langResolved)))
           | none =>
-            let execLang := match langResolved with | .inl el => el | .inr _ => detectExecLang codeTrimmed
+            let execLang := resolveToExec langResolved codeTrimmed
             let timeout := match st.pending with | .exec t => t | _ => ValidMinutesDuration.default1h
             pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
 
@@ -280,12 +314,12 @@ private def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldStat
     | none => pushSeg st (.error .emptyToolCalls)
 
   | .jsonCandidate explicitHeader jsonText raw _ =>
-    let trimmed := trimAscii jsonText
+    let trimmed := jsonText.trimAscii
     if explicitHeader then
       let st := flushProse st
       pushSeg st (mkToolCallsSegment trimmed)
     else
-      match coerceCalls trimmed with
+      match coerceCalls trimmed.copy with
       | some calls =>
         match toolCallsToEntries calls with
         | some nel =>
@@ -305,9 +339,9 @@ private def allTokensParser : TokP FoldState :=
   foldl processToken {} anyToken
 
 def parseResponseRaw (input : String) : ParseResult :=
-  if (trimAscii input).isEmpty then []
+  if input.trimAscii.isEmpty then []
   else
-    let tokens := scanResponseTokens input
+    let tokens := scanResponseTokens input.toSlice
     match allTokensParser.parseArray tokens.toArray with
     | .ok finalSt => (flushProse finalSt).segmentsRev.toList
     | .error _ => []
@@ -320,8 +354,8 @@ def attachDetectedPaths (result : ParseResult) : ParseResult :=
       .ok (.markdown txt) :: go (some txt.toString) rest
     | (.ok (.code lang code none)) :: rest =>
       let fromMd := prevMd.bind fun m => extractPathFromLines (m.split '\n')
-      let fromComment := detectCommentPath code.toString
-      let dp := (fromMd <|> fromComment).bind ValidFilePath.fromString?
+      let fromComment := detectCommentPathSlice code.toSlice
+      let dp := (fromMd <|> fromComment).bind (fun s => ValidFilePath.fromString? s.copy)
       .ok (.code lang code dp) :: go none rest
     | seg :: rest =>
       seg :: go none rest
@@ -336,24 +370,27 @@ def promoteSingleAilibPython (result : ParseResult) : ParseResult :=
     | _ => false
   if hasExplicitCmd then result
   else
-    let codeSegs : List (MaybeExecLang × NonEmptyString × Option ValidFilePath) := result.filterMap fun
+    let codeSegs : List (MaybeLang × NonEmptyStringSlice × Option ValidFilePath) := result.filterMap fun
       | .ok (.code lang code dp) => some (lang, code, dp)
       | _ => none
     match codeSegs with
-    | [(.inl .python, code, none)] =>
-      if containsWord code.toString "ailib" then
+    | [(.known (.executable .python), code, none)] =>
+      if containsWord code.toSlice "ailib".toSlice then
         result.map fun
-          | .ok (.code (.inl .python) c none) =>
+          | .ok (.code (.known (.executable .python)) c none) =>
             .ok (.command (.execute .python c ValidMinutesDuration.default1h))
           | other => other
       else result
     | _ => result
 
-/-- Pass 3: Resolve any remaining untagged `.code (.inr "") ...` via `detectExecLang`. -/
+/-- Pass 3: Resolve any remaining untagged `.code (.unknownOrEmpty "") ...` via `detectExecLang`. -/
 def resolveUntaggedCodeLangs (result : ParseResult) : ParseResult :=
   result.map fun
-    | .ok (.code (.inr "") code dp) =>
-      .ok (.code (.inl (detectExecLang code.toString)) code dp)
+    | .ok (.code (.unknownOrEmpty s) code dp) =>
+      if s.isEmpty then
+        .ok (.code (.known (.executable (detectExecLangSlice code.toSlice))) code dp)
+      else
+        .ok (.code (.unknownOrEmpty s) code dp)
     | other => other
 
 def parseResponse (input : String) : ParseResult :=
