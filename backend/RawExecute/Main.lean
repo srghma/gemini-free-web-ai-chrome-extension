@@ -75,11 +75,11 @@ def main (args : List String) : IO UInt32 := do
   for item in items do
     match item with
     | .parseError err =>
-      IO.eprintln s!"Parse error: {repr err}"
+      IO.eprintln s!"Parse error: {err}"
       lastExit := 1
       if cli.stopOnError then return 1
     | .unsupportedTool err =>
-      IO.eprintln s!"Unsupported tool: {repr err.name.copy}"
+      IO.eprintln s!"Unsupported tool: {err.name.copy} ({err.reason})" 
     | .command tc =>
       let cwd ← cwdRef.get
       let streamed := isStreamedCommand tc && !cli.dryRun

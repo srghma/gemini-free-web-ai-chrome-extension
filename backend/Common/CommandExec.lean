@@ -122,8 +122,8 @@ def runToolCommand (tc : ToolCommand) (cwd : System.FilePath)
   | .ailib (.run cmdStr timeoutSec _ _ _) =>
     if dryRun then
       return ({ exitCode := 0, timedOut := false, cancelled := false,
-                stdout := s!"[DRY-RUN] RUN {cmdStr.val}", stderr := "" }, none)
-    let r ← runCodeForLang .bash cmdStr.val cwd.toString (timeoutSec * 1000) cancelToken? onOut onErr
+                stdout := s!"[DRY-RUN] RUN {cmdStr.toString}", stderr := "" }, none)
+    let r ← runCodeForLang .bash cmdStr.toString cwd.toString (timeoutSec * 1000) cancelToken? onOut onErr
     return (r, none)
   | .ailib other =>
     return ({ exitCode := 1, timedOut := false, cancelled := false,

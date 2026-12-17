@@ -1,0 +1,63 @@
+import TsJsonCodecExtra
+
+namespace ApiTypes.Frontend.SetServerConfig
+
+open TsJsonCodecExtra
+
+structure PromptQueueConfigPatch where
+  autoSend : Option Bool := none
+  onlyIfNoCommands : Option Bool := none
+  combineAll : Option Bool := none
+  delayMs : Option Nat := none
+  pauseOnError : Option Bool := none
+  deriving Repr, BEq, Inhabited
+
+structure LogRotationConfigPatch where
+  maxLines : Option Nat := none
+  maxChars : Option Nat := none
+  maxBackups : Option Nat := none
+  deriving Repr, BEq, Inhabited
+
+structure SetServerConfigIn where
+  stopOnError : Option Bool := none
+  maxRpm : Option Nat := none
+  promptQueue : Option PromptQueueConfigPatch := none
+  logRotation : Option LogRotationConfigPatch := none
+  deriving Repr, BEq, Inhabited
+
+private def relFile := "frontend/set_server_config/in.ts"
+
+def promptQueueConfigPatchNamed : TsNamedCodec PromptQueueConfigPatch :=
+  named relFile "PromptQueueConfigPatch" <|
+    object "PromptQueueConfigPatch" <|
+      PromptQueueConfigPatch.mk
+        <$> (·.autoSend) ~: propOptional "autoSend" boolean
+        <*> (·.onlyIfNoCommands) ~: propOptional "onlyIfNoCommands" boolean
+        <*> (·.combineAll) ~: propOptional "combineAll" boolean
+        <*> (·.delayMs) ~: propOptional "delayMs" nat
+        <*> (·.pauseOnError) ~: propOptional "pauseOnError" boolean
+
+def logRotationConfigPatchNamed : TsNamedCodec LogRotationConfigPatch :=
+  named relFile "LogRotationConfigPatch" <|
+    object "LogRotationConfigPatch" <|
+      LogRotationConfigPatch.mk
+        <$> (·.maxLines) ~: propOptional "maxLines" nat
+        <*> (·.maxChars) ~: propOptional "maxChars" nat
+        <*> (·.maxBackups) ~: propOptional "maxBackups" nat
+
+def setServerConfigInNamed : TsNamedCodec SetServerConfigIn :=
+  named relFile "SetServerConfigIn" <|
+    object "SetServerConfigIn" <|
+      SetServerConfigIn.mk
+        <$> (·.stopOnError) ~: propOptional "stopOnError" boolean
+        <*> (·.maxRpm) ~: propOptional "maxRpm" nat
+        <*> (·.promptQueue) ~: propOptional "promptQueue" promptQueueConfigPatchNamed.codec
+        <*> (·.logRotation) ~: propOptional "logRotation" logRotationConfigPatchNamed.codec
+
+def inDecls : List TsDecl := [
+  promptQueueConfigPatchNamed.decl,
+  logRotationConfigPatchNamed.decl,
+  setServerConfigInNamed.decl
+]
+
+end ApiTypes.Frontend.SetServerConfig

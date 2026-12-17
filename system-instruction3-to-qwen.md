@@ -1,27 +1,99 @@
 You are in /home/srghma/projects/gemini-free-web-ai
 
- backend  lez . --only-files --recurse --color=never --icons=never --json --git-ignore --include-glob '*.lean' -I 'golden' | lez-compact
-./: AiResponseParser.lean, AiResponseParserSpec.lean, Codec.lean, Common.lean, GenerateGoogleAiFunctions.lean, JsonCodec.lean, NonEmptyExtra.lean, RawExecute.lean, Server.lean, ServerSpec.lean
-  AiResponseParser/: AilibCommand.lean, CommandParser.lean, JsonToolProviders.lean, LangDetect.lean, LenientJson.lean, Lexer.lean, MdExtractor.lean, MultilineCodeBlocks.lean, ParseItExtra.lean, StringUtils.lean, ToolCallMapper.lean, Types.lean, ValidFilePath.lean, ValidMinutesDuration.lean
-    AilibCommand/: JsonCodec.lean
-    KnownCodeLanguages/: FromFence.lean, JsonCodec.lean, LexSpec.lean, ToFence.lean, Types.lean
-    Lexer/: Attrs.lean, Directives.lean, Fences.lean, ToolCalls.lean, Types.lean, XmlBlocks.lean
-    MdExtractor/: Extract.lean, MatchDirectives.lean, PathHeuristics.lean
-    StringUtils/: Case.lean, CharIs.lean, Search.lean, TrimSplit.lean
-    Types/: FromString.lean, JsonCodec.lean, ToFromStringCommon.lean, ToString.lean, ToStringDoc.lean
-    ValidFilePath/: JsonCodec.lean
-    ValidMinutesDuration/: JsonCodec.lean
-  AiResponseParserSpec/: Main.lean
-    Golden/: Spec.lean, Utils.lean
-    MdLangMd/: Spec.lean, Utils.lean
-  Common/: Exec.lean
-  GenerateGoogleAiFunctions/: Elab.lean, Main.lean, ToJson.lean
-  JsonCodec/: Basic.lean, Common.lean, Compat.lean, Constructors.lean, Error.lean, Migration.lean, Sum.lean
-  NonEmptyExtra/: JsonCodec.lean
-  RawExecute/: Main.lean
-  Server/: Config.lean, Http.lean, Main.lean, PidLock.lean, Queue.lean, Runner.lean, State.lean, Task.lean, Worker.lean
-  ServerSpec/: Spec.lean
-    Runner/: Spec.lean, Utils.lean
+ gemini-free-web-ai  lez . --only-files --recurse --color=never --icons=never --json --git-ignore --include-glob '*.lean' --include-glob '*.ts' -I 'golden' | lez-compact
+./: Main.lean
+  backend/: AiResponseParser.lean, AiResponseParserSpec.lean, ApiTypes.lean, Codec.lean, Common.lean, JsonCodec.lean, JsonCodecExtra.lean, LenientJsonParser.lean, NonEmptyExtra.lean, RawExecute.lean, Server.lean, ServerSpec.lean, TsJsonCodecExtra.lean
+    AiResponseParser/: AilibCommand.lean, CommandParser.lean, JsonToolProviders.lean, LangDetect.lean, Lexer.lean, MdExtractor.lean, MultilineCodeBlocks.lean, ParseItExtra.lean, StringUtils.lean, ToolCallMapper.lean, Types.lean, ValidFilePath.lean, ValidMinutesDuration.lean
+      AilibCommand/: JsonCodec.lean
+      KnownCodeLanguages/: FromFence.lean, JsonCodec.lean, LexSpec.lean, ToFence.lean, Types.lean
+      Lexer/: Attrs.lean, Directives.lean, Fences.lean, ToolCalls.lean, Types.lean, XmlBlocks.lean
+      MdExtractor/: Extract.lean, MatchDirectives.lean, PathHeuristics.lean
+      StringUtils/: Case.lean, CharIs.lean, Search.lean, TrimSplit.lean
+      Types/: FromString.lean, JsonCodec.lean, ToFromStringCommon.lean, ToString.lean, ToStringDoc.lean
+      ValidFilePath/: JsonCodec.lean
+      ValidMinutesDuration/: JsonCodec.lean
+    AiResponseParserSpec/: Main.lean
+      Golden/: Spec.lean, Utils.lean
+      MdLangMd/: Spec.lean, Utils.lean
+    ApiTypes/
+      Common/
+        PreferenceVote/: Types.lean
+        Turn/: Types.lean
+      Extension/
+        Envelope/: In.lean
+        ExportChatJson/: In.lean
+        SelectVariant/: Out.lean
+        StatusRunning/: Out.lean
+        SubmitPrompt/: Out.lean
+        TabChatUpdate/: In.lean
+        TabConnected/: In.lean
+        TabDisconnected/: In.lean
+        TriggerExport/: Out.lean
+      Frontend/
+        ApplyExtract/: In.lean, Out.lean
+        CancelTask/: In.lean, Out.lean
+        ClearPromptQueue/: In.lean, Out.lean
+        EditTurn/: In.lean, Out.lean
+        EnqueuePrompt/: In.lean, Out.lean
+        ExecuteBlock/: In.lean, Out.lean
+        ExportTab/: In.lean, Out.lean
+        GetState/: In.lean, Out.lean
+        ListDirs/: In.lean, Out.lean
+        MoveQueuedPrompt/: In.lean, Out.lean
+        PlanExtract/: In.lean, Out.lean
+        RemoveQueuedPrompt/: In.lean, Out.lean
+        RunTurnCommands/: In.lean, Out.lean
+        SelectVariant/: In.lean, Out.lean
+        SendQueuedPromptNow/: In.lean, Out.lean
+        SetAutoExecute/: In.lean, Out.lean
+        SetCwd/: In.lean, Out.lean
+        SetServerConfig/: In.lean, Out.lean
+        SubmitPrompt/: In.lean, Out.lean
+        UpdateQueuedPrompt/: In.lean, Out.lean
+        WriteBlock/: In.lean, Out.lean
+    Common/: CommandExec.lean, Exec.lean, Formatter.lean
+    GenerateTs/: Main.lean
+    JsonCodec/: Basic.lean, Common.lean, Compat.lean, Constructors.lean, Error.lean, Migration.lean, Sum.lean
+    JsonCodecExtra/: PathCodec.lean
+    LenientJsonParser/: Core.lean, Spans.lean, Tests.lean
+    NonEmptyExtra/: JsonCodec.lean
+    RawExecute/: Main.lean
+    Server/: Config.lean, Http.lean, Main.lean, PidLock.lean, Queue.lean, Runner.lean, State.lean, Task.lean, Worker.lean
+    ServerSpec/: Spec.lean
+      Runner/: Spec.lean, Utils.lean
+    TsJsonCodecExtra/: Codec.lean, Constructors.lean, Schema.lean
+  core/: array_match.ts, array.ts, assertEqArrays.ts, asserts.ts, char.ts, confirmStable.ts, deepEqual.ts, delay.ts, entries.ts, enum.ts, iterator.ts, lazy.ts, LoadingOrErrorOrSuccess.ts, map-get-set-using-normalizer.ts, map.ts, memoize-async.ts, memoize.ts, nil.ts, non-empty-array.ts, non-empty-map.ts, non-empty-record.ts, non-empty-set.ts, non-empty-string-trimmed.ts, non-empty-string.ts, pluralize.ts, pojo.ts, record.ts, retry.ts, selectOption.ts, sets-get-set-using-normalizer.ts, sets.ts, sort.ts, string.ts, stringToUid.ts, these-named.ts, these.ts, toBoolean.ts, toHex.ts, toValidDate.ts, types.ts, undefined.ts, uuid.ts, withError.ts, zipStrictObjects.ts
+    number/: countDigitsBeforeAndAfterDot.ts, nOfDigitsAfterDot.ts, nOfDigitsBeforeDot.ts
+    toNumber/: test-data.ts, validInt.test.ts, validInt.ts, validNonNegativeInt.test.ts, validNonNegativeInt.ts, validNonNegativeNumber.test.ts, validNonNegativeNumber.ts, validNumber.test.ts, validNumber.ts, validPercent.test.ts, validPercent.ts
+  core-valibot/: non-empty-array-valibot.test.ts, non-empty-array-valibot.ts, non-empty-map-valibot.test.ts, non-empty-map-valibot.ts, non-empty-record-valibot.test.ts, non-empty-record-valibot.ts, non-empty-set-valibot.test.ts, non-empty-set-valibot.ts, non-empty-string-trimmed-valibot.test.ts, non-empty-string-trimmed-valibot.ts, non-empty-string-valibot.test.ts, non-empty-string-valibot.ts
+    toNumber/: validInt-valibot.test.ts, validInt-valibot.ts, validNonNegativeInt-valibot.test.ts, validNonNegativeInt-valibot.ts, validNonNegativeNumber-valibot.test.ts, validNonNegativeNumber-valibot.ts, validNumber-valibot.test.ts, validNumber-valibot.ts, validPercent-valibot.test.ts, validPercent-valibot.ts
+  extension/: vite.aistudio-defaults.config.ts, vite.config.ts
+    aistudio-select-system-instruction-on-enter-chrome-extension-src/: chrome-env.d.ts, content.ts, popup.ts
+    src/: config.ts, content.ts, injected.ts, types.ts, vite-env.d.ts
+      providers/: registry.ts, types.ts
+        aistudio/: angular.ts, index.ts, jsonExporter.ts, networkParser.ts, promptBox.ts, variantDetector.ts
+        chatgpt/: index.ts, networkParser.ts, promptBox.ts
+        deepseek/: index.ts, networkParser.ts, promptBox.ts
+        kimi/
+        qwen/: index.ts, networkParser.ts, promptBox.ts
+        shared/: composer.ts, markdown.ts, openaiSseTools.ts, sse.ts
+      ui/: autoScroll.ts, statusBadge.ts
+      utils/: dom.ts
+      ws/: client.ts
+    tests/: chatgptParser.test.ts, deepseekParser.test.ts, networkParser.test.ts, qwenParser.test.ts, variantDetector.test.ts
+  frontend/: vite.config.ts
+    server/
+    src/: app.d.ts, cli.ts
+      lib/: index.ts
+        assets/
+        components/
+        server/: env.ts, formatter.ts, fsOps.ts, httpStatic.ts, logger.ts, oomGuard.ts, orchestrator.ts, orchestratorDispatch.ts, orchestratorQueue.ts, orchestratorQueueState.ts, orchestratorTransport.ts, orchestratorVotes.ts, promptQueue.ts, runner.ts, settings.ts, state.ts, types.ts, wsHandlers.ts
+        ui/: bridge.svelte.ts, markdown.ts, uiConfig.svelte.ts
+      routes/
+    static/
+    tests/: fsOps.test.ts, logger.test.ts, promptQueue.test.ts, runner.test.ts, settings.test.ts, state.test.ts
+  shared/: commandParser.ts, langDetect.ts, mdExtractor.ts, responseBlocks.ts, toolCallMapper.ts, toolCalls.ts, toolCallSchemas.ts, types.ts, xmlProtocol.ts
+    toolCalls/: instructions.ts, jsonProviders.ts, jsonScan.ts, markup.ts, types.ts
 
 use this protocol to interact with project
 

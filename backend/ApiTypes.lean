@@ -1,0 +1,112 @@
+import ApiTypes.Common.PreferenceVote.Types
+import ApiTypes.Common.Turn.Types
+import ApiTypes.Extension.Envelope.In
+import ApiTypes.Extension.ExportChatJson.In
+import ApiTypes.Extension.SelectVariant.Out
+import ApiTypes.Extension.StatusRunning.Out
+import ApiTypes.Extension.SubmitPrompt.Out
+import ApiTypes.Extension.TabChatUpdate.In
+import ApiTypes.Extension.TabConnected.In
+import ApiTypes.Extension.TabDisconnected.In
+import ApiTypes.Extension.TriggerExport.Out
+import ApiTypes.Frontend.ApplyExtract.In
+import ApiTypes.Frontend.ApplyExtract.Out
+import ApiTypes.Frontend.CancelTask.In
+import ApiTypes.Frontend.CancelTask.Out
+import ApiTypes.Frontend.ClearPromptQueue.In
+import ApiTypes.Frontend.ClearPromptQueue.Out
+import ApiTypes.Frontend.EditTurn.In
+import ApiTypes.Frontend.EditTurn.Out
+import ApiTypes.Frontend.EnqueuePrompt.In
+import ApiTypes.Frontend.EnqueuePrompt.Out
+import ApiTypes.Frontend.ExecuteBlock.In
+import ApiTypes.Frontend.ExecuteBlock.Out
+import ApiTypes.Frontend.ExportTab.In
+import ApiTypes.Frontend.ExportTab.Out
+import ApiTypes.Frontend.GetState.In
+import ApiTypes.Frontend.GetState.Out
+import ApiTypes.Frontend.ListDirs.In
+import ApiTypes.Frontend.ListDirs.Out
+import ApiTypes.Frontend.MoveQueuedPrompt.In
+import ApiTypes.Frontend.MoveQueuedPrompt.Out
+import ApiTypes.Frontend.PlanExtract.In
+import ApiTypes.Frontend.PlanExtract.Out
+import ApiTypes.Frontend.RemoveQueuedPrompt.In
+import ApiTypes.Frontend.RemoveQueuedPrompt.Out
+import ApiTypes.Frontend.RunTurnCommands.In
+import ApiTypes.Frontend.RunTurnCommands.Out
+import ApiTypes.Frontend.SelectVariant.In
+import ApiTypes.Frontend.SelectVariant.Out
+import ApiTypes.Frontend.SendQueuedPromptNow.In
+import ApiTypes.Frontend.SendQueuedPromptNow.Out
+import ApiTypes.Frontend.SetAutoExecute.In
+import ApiTypes.Frontend.SetAutoExecute.Out
+import ApiTypes.Frontend.SetCwd.In
+import ApiTypes.Frontend.SetCwd.Out
+import ApiTypes.Frontend.SetServerConfig.In
+import ApiTypes.Frontend.SetServerConfig.Out
+import ApiTypes.Frontend.SubmitPrompt.In
+import ApiTypes.Frontend.SubmitPrompt.Out
+import ApiTypes.Frontend.UpdateQueuedPrompt.In
+import ApiTypes.Frontend.UpdateQueuedPrompt.Out
+import ApiTypes.Frontend.WriteBlock.In
+import ApiTypes.Frontend.WriteBlock.Out
+
+namespace ApiTypes
+
+def allTsDecls : List TsJsonCodecExtra.TsDecl :=
+  ApiTypes.Common.Turn.decls
+  ++ ApiTypes.Common.PreferenceVote.decls
+  ++ ApiTypes.Extension.TabConnected.decls
+  ++ ApiTypes.Extension.TabChatUpdate.decls
+  ++ ApiTypes.Extension.TabDisconnected.decls
+  ++ ApiTypes.Extension.ExportChatJson.decls
+  ++ ApiTypes.Extension.Envelope.decls
+  ++ ApiTypes.Extension.StatusRunning.decls
+  ++ ApiTypes.Extension.SubmitPrompt.decls
+  ++ ApiTypes.Extension.SelectVariant.decls
+  ++ ApiTypes.Extension.TriggerExport.decls
+  ++ ApiTypes.Frontend.GetState.inDecls
+  ++ ApiTypes.Frontend.GetState.outDecls
+  ++ ApiTypes.Frontend.SetCwd.inDecls
+  ++ ApiTypes.Frontend.SetCwd.outDecls
+  ++ ApiTypes.Frontend.SetAutoExecute.inDecls
+  ++ ApiTypes.Frontend.SetAutoExecute.outDecls
+  ++ ApiTypes.Frontend.ExecuteBlock.inDecls
+  ++ ApiTypes.Frontend.ExecuteBlock.outDecls
+  ++ ApiTypes.Frontend.WriteBlock.inDecls
+  ++ ApiTypes.Frontend.WriteBlock.outDecls
+  ++ ApiTypes.Frontend.RunTurnCommands.inDecls
+  ++ ApiTypes.Frontend.RunTurnCommands.outDecls
+  ++ ApiTypes.Frontend.EditTurn.inDecls
+  ++ ApiTypes.Frontend.EditTurn.outDecls
+  ++ ApiTypes.Frontend.SelectVariant.inDecls
+  ++ ApiTypes.Frontend.SelectVariant.outDecls
+  ++ ApiTypes.Frontend.SubmitPrompt.inDecls
+  ++ ApiTypes.Frontend.SubmitPrompt.outDecls
+  ++ ApiTypes.Frontend.ExportTab.inDecls
+  ++ ApiTypes.Frontend.ExportTab.outDecls
+  ++ ApiTypes.Frontend.CancelTask.inDecls
+  ++ ApiTypes.Frontend.CancelTask.outDecls
+  ++ ApiTypes.Frontend.ListDirs.inDecls
+  ++ ApiTypes.Frontend.ListDirs.outDecls
+  ++ ApiTypes.Frontend.PlanExtract.inDecls
+  ++ ApiTypes.Frontend.PlanExtract.outDecls
+  ++ ApiTypes.Frontend.ApplyExtract.inDecls
+  ++ ApiTypes.Frontend.ApplyExtract.outDecls
+  ++ ApiTypes.Frontend.EnqueuePrompt.inDecls
+  ++ ApiTypes.Frontend.EnqueuePrompt.outDecls
+  ++ ApiTypes.Frontend.RemoveQueuedPrompt.inDecls
+  ++ ApiTypes.Frontend.RemoveQueuedPrompt.outDecls
+  ++ ApiTypes.Frontend.UpdateQueuedPrompt.inDecls
+  ++ ApiTypes.Frontend.UpdateQueuedPrompt.outDecls
+  ++ ApiTypes.Frontend.ClearPromptQueue.inDecls
+  ++ ApiTypes.Frontend.ClearPromptQueue.outDecls
+  ++ ApiTypes.Frontend.MoveQueuedPrompt.inDecls
+  ++ ApiTypes.Frontend.MoveQueuedPrompt.outDecls
+  ++ ApiTypes.Frontend.SendQueuedPromptNow.inDecls
+  ++ ApiTypes.Frontend.SendQueuedPromptNow.outDecls
+  ++ ApiTypes.Frontend.SetServerConfig.inDecls
+  ++ ApiTypes.Frontend.SetServerConfig.outDecls
+
+end ApiTypes

@@ -1,0 +1,43 @@
+import TsJsonCodecExtra
+import ApiTypes.Common.Turn.Types
+import ApiTypes.Common.PreferenceVote.Types
+
+namespace ApiTypes.Extension.TabChatUpdate
+
+open TsJsonCodecExtra
+open ApiTypes.Common.Turn
+open ApiTypes.Common.PreferenceVote
+
+structure TabChatUpdateIn where
+  tabId : String
+  provider : Option String := none
+  title : Option String := none
+  isPrinting : Option Bool := none
+  isNetworkStreaming : Option Bool := none
+  buttonLabel : Option String := none
+  promptText : Option String := none
+  turns : Option (Array ExtractedTurn) := none
+  /-- Absent (`none`) = leave existing vote; explicit `null` (`some none`) = clear; `some (some v)` = set. -/
+  preferenceVote : Option (Option PreferenceVoteData) := none
+  deriving Repr, BEq, Inhabited
+
+private def relFile := "extension/tab_chat_update/in.ts"
+
+def tabChatUpdateInNamed : TsNamedCodec TabChatUpdateIn :=
+  named relFile "TabChatUpdateIn" <|
+    object "TabChatUpdateIn" <|
+      withTagField "event" "tab_chat_update" <|
+        TabChatUpdateIn.mk
+          <$> (·.tabId) ~: prop "tabId" string
+          <*> (·.provider) ~: propOptional "provider" string
+          <*> (·.title) ~: propOptional "title" string
+          <*> (·.isPrinting) ~: propOptional "isPrinting" boolean
+          <*> (·.isNetworkStreaming) ~: propOptional "isNetworkStreaming" boolean
+          <*> (·.buttonLabel) ~: propOptional "buttonLabel" string
+          <*> (·.promptText) ~: propOptional "promptText" string
+          <*> (·.turns) ~: propOptional "turns" (array extractedTurnNamed.codec)
+          <*> (·.preferenceVote) ~: propOptionalTri "preferenceVote" preferenceVoteDataNamed.codec
+
+def decls : List TsDecl := [tabChatUpdateInNamed.decl]
+
+end ApiTypes.Extension.TabChatUpdate

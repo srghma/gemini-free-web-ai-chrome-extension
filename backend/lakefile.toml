@@ -10,6 +10,12 @@ name = "JsonCodec"
 
 [[lean_lib]]
 name = "JsonCodecExtra"
+[[lean_lib]]
+name = "TsJsonCodecExtra"
+[[lean_lib]]
+name = "ApiTypes"
+
+
 
 [[lean_lib]]
 name = "Common"
@@ -43,6 +49,10 @@ root = "AiResponseParserSpec.Main"
 [[lean_exe]]
 name = "raw-execute"
 root = "RawExecute.Main"
+[[lean_exe]]
+name = "generate-ts"
+root = "GenerateTs.Main"
+
 
 [[lean_exe]]
 name = "server"

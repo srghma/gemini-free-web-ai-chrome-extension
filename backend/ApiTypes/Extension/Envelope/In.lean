@@ -1,0 +1,34 @@
+import TsJsonCodecExtra
+import ApiTypes.Extension.TabConnected.In
+import ApiTypes.Extension.TabChatUpdate.In
+import ApiTypes.Extension.TabDisconnected.In
+import ApiTypes.Extension.ExportChatJson.In
+
+namespace ApiTypes.Extension.Envelope
+
+open TsJsonCodecExtra
+open ApiTypes.Extension.TabConnected
+open ApiTypes.Extension.TabChatUpdate
+open ApiTypes.Extension.TabDisconnected
+open ApiTypes.Extension.ExportChatJson
+
+inductive ExtensionWsIn where
+  | tabConnected (payload : TabConnectedIn)
+  | tabChatUpdate (payload : TabChatUpdateIn)
+  | tabDisconnected (payload : TabDisconnectedIn)
+  | exportChatJson (payload : ExportChatJsonIn)
+  deriving Inhabited
+
+private def relFile := "extension/envelope/in.ts"
+
+def extensionWsInNamed : TsNamedCodec ExtensionWsIn :=
+  named relFile "ExtensionWsIn" <|
+    tsTaggedEventCodec "ExtensionWsIn" "event" ExtensionWsIn
+      | .tabConnected "tab_connected" => tabConnectedInNamed.codec
+      | .tabChatUpdate "tab_chat_update" => tabChatUpdateInNamed.codec
+      | .tabDisconnected "tab_disconnected" => tabDisconnectedInNamed.codec
+      | .exportChatJson "export_chat_json" => exportChatJsonInNamed.codec
+
+def decls : List TsDecl := [extensionWsInNamed.decl]
+
+end ApiTypes.Extension.Envelope

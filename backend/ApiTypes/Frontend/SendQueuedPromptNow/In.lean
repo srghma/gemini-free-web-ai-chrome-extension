@@ -1,0 +1,23 @@
+import TsJsonCodecExtra
+
+namespace ApiTypes.Frontend.SendQueuedPromptNow
+
+open TsJsonCodecExtra
+
+private def relFile := "frontend/send_queued_prompt_now/in.ts"
+
+structure SendQueuedPromptNowIn where
+  tabId : String
+  id : String
+  deriving Repr, BEq, Inhabited
+
+def sendQueuedPromptNowInNamed : TsNamedCodec SendQueuedPromptNowIn :=
+  named relFile "SendQueuedPromptNowIn" <|
+    object "SendQueuedPromptNowIn" <|
+      SendQueuedPromptNowIn.mk
+        <$> (·.tabId) ~: prop "tabId" string
+        <*> (·.id) ~: prop "id" string
+
+def inDecls : List TsDecl := [sendQueuedPromptNowInNamed.decl]
+
+end ApiTypes.Frontend.SendQueuedPromptNow
