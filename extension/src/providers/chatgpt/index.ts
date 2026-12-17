@@ -1,3 +1,4 @@
+import { Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
@@ -148,6 +149,6 @@ export const chatGptProvider: ChatProvider = {
   },
 
   extractDomTurns() {
-    return extractChatGptDomTurns();
+    return Except_ok(extractChatGptDomTurns());
   },
 };

@@ -1,3 +1,4 @@
+import { Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import type { ChatProvider } from "../types";
 import { buildExportJson } from "./jsonExporter";
@@ -109,6 +110,6 @@ export const aiStudioProvider: ChatProvider = {
   },
 
   extractDomTurns() {
-    return extractAiStudioDomTurns();
+    return Except_ok(extractAiStudioDomTurns());
   },
 };

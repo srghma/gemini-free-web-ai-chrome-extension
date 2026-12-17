@@ -1,3 +1,4 @@
+import { Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
@@ -96,6 +97,6 @@ export const kimiProvider: ChatProvider = {
   },
 
   extractDomTurns() {
-    return extractKimiDomTurns();
+    return Except_ok(extractKimiDomTurns());
   },
 };

@@ -20,6 +20,13 @@ interface BridgeGenerationErrorDetail {
 
 (() => {
   const provider = detectProvider();
+  const recordDiagnostic = (type: string, detail: unknown): void => {
+    window.dispatchEvent(
+      new CustomEvent("bridge_diagnostic", {
+        detail: JSON.stringify({ source: "content-script", type, detail }),
+      })
+    );
+  };
   const tabId = `${provider.id}_${Math.random().toString(36).substring(2, 7)}`;
   const statusBadge = new StatusBadgeManager(provider);
   const autoScroll = new AutoScrollManager(provider);
@@ -33,6 +40,16 @@ interface BridgeGenerationErrorDetail {
   let hydrationObserver: MutationObserver | null = null;
   let hydrationTimeout: ReturnType<typeof setTimeout> | null = null;
   let hydrationDebounce: ReturnType<typeof setTimeout> | null = null;
+  let hydrationErrorReported = false;
+
+  const reportHydrationError = (message: string): void => {
+    if (hydrationErrorReported) return;
+    hydrationErrorReported = true;
+    const error = new Error(`[Bridge] ${provider.displayName} history hydration failed: ${message}`);
+    console.error(error);
+    recordDiagnostic("history_hydration_error", { provider: provider.id, error: message });
+    statusBadge.setError(error.message);
+  };
 
   const stopDomHydration = (): void => {
     if (hydrationObserver) {
@@ -54,17 +71,31 @@ interface BridgeGenerationErrorDetail {
       stopDomHydration();
       return false;
     }
-    const domTurns = provider.extractDomTurns?.() ?? [];
+    const extracted = provider.extractDomTurns();
+    if (extracted.t === "error") {
+      stopDomHydration();
+      reportHydrationError(extracted.error);
+      return true;
+    }
+    const domTurns = extracted.v;
     if (domTurns.length === 0) return false;
 
     turnsHistory = domTurns;
     stopDomHydration();
-    sendChatUpdate({ isPrinting: false });
+    // A delayed DOM snapshot contains old turns. Register them as the server's
+    // handled baseline so a historical tool call is never auto-executed again.
+    if (!wsClient.sendCurrentSnapshot()) {
+      // A closed/connecting socket is transient: on reconnect, the initial data
+      // provider sends this now-populated history. Make the deferral observable.
+      console.warn(
+        `[Bridge] ${provider.displayName} history snapshot deferred because the WebSocket is not open; reconnect will send current history`
+      );
+    }
     return true;
   };
 
   const startDomHydration = (): void => {
-    if (!provider.extractDomTurns) return;
+    hydrationErrorReported = false;
     if (tryHydrateFromDom()) return;
     stopDomHydration();
     if (!document.body) return;
@@ -76,7 +107,30 @@ interface BridgeGenerationErrorDetail {
       }, 250);
     });
     hydrationObserver.observe(document.body, { childList: true, subtree: true });
-    hydrationTimeout = setTimeout(stopDomHydration, 20000);
+    hydrationTimeout = setTimeout(() => {
+      if (turnsHistory.length === 0) {
+        const conversationSelectors = [
+          "ms-chat-turn",
+          "[data-message-author-role]",
+          ".qwen-chat-message",
+          ".chat-messages-container",
+          '[class*="segment-content"]',
+          '[class*="message-content"]',
+        ];
+        const hasVisibleConversationText = conversationSelectors.some((selector) =>
+          Array.from(document.querySelectorAll<HTMLElement>(selector)).some((el) => {
+            const rect = el.getBoundingClientRect();
+            return (rect.width > 0 || rect.height > 0) && Boolean(el.textContent?.trim());
+          })
+        );
+        if (hasVisibleConversationText) {
+          reportHydrationError(
+            "visible conversation content remained, but the provider extracted no turns before the 20s hydration deadline"
+          );
+        }
+      }
+      stopDomHydration();
+    }, 20000);
   };
 
   const handleRouteChange = (): void => {
@@ -205,6 +259,12 @@ interface BridgeGenerationErrorDetail {
       candidates = provider.parseStreamCandidates(rawResponse);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      recordDiagnostic("stream_parse_error", {
+        provider: provider.id,
+        error: msg,
+        responseLength: rawResponse.length,
+        responseTail: rawResponse.slice(-8000),
+      });
       console.error("[Bridge] Stream parse error:", err, { tail: rawResponse.slice(-400) });
       statusBadge.setError(msg);
       sendChatUpdate({ isPrinting: false, isStreaming: false });
@@ -213,13 +273,28 @@ interface BridgeGenerationErrorDetail {
 
     const domVote = candidates.length === 0 ? (provider.detectPreferenceVote?.() ?? null) : null;
     if (candidates.length === 0 && !domVote) {
+      if (provider.isGenerationCancelled?.(rawResponse)) {
+        statusBadge.setReady("Generation stopped");
+        sendChatUpdate({ isPrinting: false, isStreaming: false });
+        return;
+      }
       const errMsg = `[Bridge] ${provider.id} parser returned 0 candidates (${rawResponse.length} chars)`;
+      recordDiagnostic("stream_no_candidates", {
+        provider: provider.id,
+        responseLength: rawResponse.length,
+        responseTail: rawResponse.slice(-8000),
+      });
       console.error(new Error(errMsg), { tail: rawResponse.slice(-400) });
       statusBadge.setError(errMsg);
       sendChatUpdate({ isPrinting: false, isStreaming: false });
       return;
     }
 
+    recordDiagnostic("stream_parse_complete", {
+      provider: provider.id,
+      candidateCount: candidates.length,
+      responseLength: rawResponse.length,
+    });
     const preferenceVote = commitCandidates(candidates);
     const promptStatus = provider.getPromptBoxStatus(false);
 
@@ -257,10 +332,14 @@ interface BridgeGenerationErrorDetail {
 
   wsClient.setInitialDataProvider(() => {
     if (turnsHistory.length === 0) {
-      const domTurns = provider.extractDomTurns?.() ?? [];
-      if (domTurns.length > 0) turnsHistory = domTurns;
+      const extracted = provider.extractDomTurns();
+      if (extracted.t === "error") {
+        reportHydrationError(extracted.error);
+      } else if (extracted.v.length > 0) {
+        turnsHistory = extracted.v;
+      }
     }
-    if (turnsHistory.length === 0) {
+    if (turnsHistory.length === 0 && !hydrationErrorReported) {
       setTimeout(startDomHydration, 0);
     }
 
@@ -281,14 +360,29 @@ interface BridgeGenerationErrorDetail {
     const text = typeof payload.text === "string" ? payload.text : "";
     if (text) {
       statusBadge.setWaiting("AI Rendering (Waiting to submit...)");
-      await provider.submitPrompt(
+      const result = await provider.submitPrompt(
         text,
         () => isNetworkStreaming,
         (msg) => {
           statusBadge.setWaiting(msg);
         }
       );
-      statusBadge.setReady("Daemon Ready");
+      if (result.t === "error") {
+        const msg = `[Bridge] ${provider.displayName} prompt submission failed: ${result.error}`;
+        recordDiagnostic("prompt_submission_error", {
+          provider: provider.id,
+          promptLength: text.length,
+          error: result.error,
+        });
+        console.error(msg);
+        statusBadge.setError(msg);
+      } else {
+        recordDiagnostic("prompt_submission_complete", {
+          provider: provider.id,
+          promptLength: text.length,
+        });
+        statusBadge.setReady("Daemon Ready");
+      }
     }
   });
 

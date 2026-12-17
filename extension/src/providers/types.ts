@@ -1,3 +1,4 @@
+import type { Except } from "@core/types";
 import type { ExtractedTurn, PreferenceVoteData, PromptBoxStatus, ProviderId } from "../types";
 
 export interface HeaderMount {
@@ -16,11 +17,13 @@ export interface ChatProvider {
   submitPrompt(
     text: string,
     isNetworkStreaming: () => boolean,
-    onProgress?: (msg: string) => void
-  ): Promise<boolean>;
+    onProgress: (msg: string) => void
+  ): Promise<Except<string, null>>;
   parseRequestTurns(payload: unknown): ExtractedTurn[];
   parseStreamCandidates(rawResponse: string): string[];
-  extractDomTurns?(): ExtractedTurn[];
+  /** True when the provider ended this stream because the user stopped generation. */
+  isGenerationCancelled?(rawResponse: string): boolean;
+  extractDomTurns(): Except<string, ExtractedTurn[]>;
   detectPreferenceVote?(): PreferenceVoteData | null;
   clickVariantChoice?(index: number): Promise<boolean>;
   buildExportJson?(turns: ExtractedTurn[], model: string, requestPayload: unknown): unknown;

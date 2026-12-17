@@ -1,5 +1,7 @@
+import { Except_error, Except_ok, type Except } from "@core/types";
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
+import { getActionButtonsNearInput } from "../shared/composer";
 import {
   isVisible,
   readComposerText,
@@ -34,7 +36,23 @@ export function getChatGptSendButton(): HTMLButtonElement | null {
       'button[data-testid="send-button"], button[aria-label*="Send prompt" i], form button[type="submit"]'
     )
   );
-  return candidates.find((btn) => isVisible(btn)) ?? null;
+  const explicit = candidates.find((btn) => isVisible(btn));
+  if (explicit) return explicit;
+
+  const input = getChatGptInput();
+  if (!input || readComposerText(input).trim().length === 0) return null;
+  const controls = getActionButtonsNearInput(input);
+  for (let i = controls.length - 1; i >= 0; i -= 1) {
+    const control = controls[i];
+    if (!(control instanceof HTMLButtonElement)) continue;
+    const aria = (control.getAttribute("aria-label") || "").toLowerCase();
+    if (aria.includes("send") || aria.includes("enviar")) return control;
+  }
+  return (
+    [...controls].reverse().find((control) =>
+      control instanceof HTMLButtonElement && control.querySelector(".icon-primary-action")
+    ) as HTMLButtonElement | undefined ?? null
+  );
 }
 
 export function isChatGptGenerating(): boolean {
@@ -64,29 +82,30 @@ export function getChatGptPromptStatus(isNetworkStreaming: boolean): PromptBoxSt
 export async function submitChatGptPrompt(
   text: string,
   isNetworkStreaming: () => boolean,
-  onProgress?: (msg: string) => void,
+  onProgress: (msg: string) => void,
   timeoutMs = 30000
-): Promise<boolean> {
+): Promise<Except<string, null>> {
+  const input = getChatGptInput();
+  if (!input) return Except_error("ChatGPT composer was not found");
+  const observeTarget =
+    input.closest<HTMLElement>("form") ??
+    input.parentElement?.parentElement?.parentElement ??
+    input;
+
   const ready = await waitForReadyToSubmit({
     minQuietMs: CONFIG.turnSettledMs,
     maxWaitMs: timeoutMs,
+    observeTarget,
     isNetworkStreaming,
     isUiGenerating: isChatGptGenerating,
     isInputEmpty: () => {
-      const el = getChatGptInput();
       const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
-      return !!el && readComposerText(el).trim().length === 0 && !hasAttachments;
+      return readComposerText(input).trim().length === 0 && !hasAttachments;
     },
     onProgress,
   });
 
-  if (!ready) {
-    console.warn("[Bridge] ChatGPT submitPrompt aborted: composer was not ready");
-    return false;
-  }
-
-  const input = getChatGptInput();
-  if (!input) return false;
+  if (ready.t === "error") return ready;
 
   setFormControlValue(input, text);
   await sleep(120);
@@ -101,14 +120,15 @@ export async function submitChatGptPrompt(
       return null;
     },
     30000,
-    200
+    200,
+    (elapsedMs) => onProgress(`Waiting for send button to enable... (${Math.ceil(elapsedMs / 1000)}s)`)
   );
 
   if (!sendBtn) {
     const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
     const inputText = readComposerText(input).trim();
-    throw new Error(
-      `[Bridge] ChatGPT submit failed: send button remained disabled after 30s. ` +
+    return Except_error(
+      `send button remained disabled after 30s. ` +
         `Input has ${inputText.length} chars and ${hasAttachments ? "" : "no "}attachments. ` +
         `This typically happens with very large pastes that ChatGPT is still processing.`
     );
@@ -121,14 +141,14 @@ export async function submitChatGptPrompt(
       isChatGptGenerating() || isNetworkStreaming()
       ? true
       : null;
-  }, 5000, 100);
+  }, 5000, 100, () => undefined);
 
   if (submitted) {
-    return true;
+    return Except_ok(null);
   }
 
-  throw new Error(
-    `[Bridge] ChatGPT submit failed: send was clicked but no submission was observed within 5s. ` +
+  return Except_error(
+    `send was clicked but no submission was observed within 5s. ` +
       `Input still has ${readComposerText(input).length} chars.`
   );
 }

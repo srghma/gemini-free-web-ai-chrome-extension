@@ -1,23 +1,15 @@
 // Runs in page's MAIN world to intercept XHR & fetch RPCs (non-streaming, strict transport checks)
 import type { ProviderId } from "./types";
+import {
+  createBridgeDiagnostics,
+  type BridgeTransport,
+} from "./bridgeDiagnostics";
 
 (() => {
-  type Transport = "xhr" | "fetch";
-
-  interface BridgeDebugState {
-    provider: ProviderId | null;
-    transport: Transport | null;
-    lastUrl: string;
-    lastRequestPayload: unknown;
-    lastResponseLength: number;
-    lastResponseTail: string;
-    lastFullResponse: string;
-    lastError: string | null;
-  }
+  type Transport = BridgeTransport;
 
   interface BridgeWindow extends Window {
-    __gemini_bridge_injected?: boolean;
-    __bridgeDebug?: BridgeDebugState;
+    __gemini_bridge_injected: boolean;
   }
 
   const win = window as unknown as BridgeWindow;
@@ -32,19 +24,9 @@ import type { ProviderId } from "./types";
     qwen: ["fetch"],
   };
 
-  const debugState: BridgeDebugState = {
-    provider: null,
-    transport: null,
-    lastUrl: "",
-    lastRequestPayload: null,
-    lastResponseLength: 0,
-    lastResponseTail: "",
-    lastFullResponse: "",
-    lastError: null,
-  };
-  win.__bridgeDebug = debugState;
+  const { debugState, record: recordDiagnostic } = createBridgeDiagnostics(win);
 
-  const dispatch = (name: string, detail?: unknown): void => {
+  const dispatch = (name: string, detail: unknown): void => {
     window.dispatchEvent(new CustomEvent(name, { detail }));
   };
 
@@ -149,6 +131,22 @@ import type { ProviderId } from "./types";
   ): void {
     const url = String(this._url || "");
     const method = String(this._method || "GET");
+    if (method.toUpperCase() === "POST" && /\/chat\/completions\/stop(?:\?|$)/i.test(url)) {
+      recordDiagnostic("stop_request", { transport: "xhr", phase: "start", method, url });
+      this.addEventListener(
+        "loadend",
+        () =>
+          recordDiagnostic("stop_request", {
+            transport: "xhr",
+            phase: "end",
+            method,
+            url,
+            status: this.status,
+            statusText: this.statusText,
+          }),
+        { once: true }
+      );
+    }
     const matched = detectNetworkProvider(url, method);
 
     if (matched) {
@@ -296,6 +294,31 @@ import type { ProviderId } from "./types";
     const method = (
       init?.method ?? (input instanceof Request ? input.method : "GET")
     ).toUpperCase();
+
+    if (method === "POST" && /\/chat\/completions\/stop(?:\?|$)/i.test(url)) {
+      recordDiagnostic("stop_request", { transport: "fetch", phase: "start", method, url });
+      try {
+        const response = await origFetch(input, init);
+        recordDiagnostic("stop_request", {
+          transport: "fetch",
+          phase: "end",
+          method,
+          url,
+          status: response.status,
+          statusText: response.statusText,
+        });
+        return response;
+      } catch (error) {
+        recordDiagnostic("stop_request", {
+          transport: "fetch",
+          phase: "error",
+          method,
+          url,
+          error: String(error),
+        });
+        throw error;
+      }
+    }
 
     const matched = detectNetworkProvider(url, method);
     if (!matched) {

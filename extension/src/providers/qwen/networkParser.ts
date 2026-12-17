@@ -57,6 +57,20 @@ export function parseQwenSse(raw: string): Except<QwenParseError, string> {
   );
 }
 
+export function isQwenGenerationCancelled(raw: string): boolean {
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) continue;
+    try {
+      const event: unknown = JSON.parse(trimmed.slice(5).trim());
+      if (event && typeof event === "object" && "response.stopped" in event) return true;
+    } catch {
+      // Ignore malformed/non-JSON SSE lines; parseQwenSse reports those separately.
+    }
+  }
+  return false;
+}
+
 export function parseQwenRequestTurns(payload: unknown): ExtractedTurn[] {
   if (!payload || typeof payload !== "object") return [];
   const obj = payload as Record<string, unknown>;

@@ -127,7 +127,11 @@ def findBackendDir : IO System.FilePath := do
 def withTestServer (workspace : String) (staticDir : String := workspace)
     (body : TestServer → IO Unit) : IO Unit := do
   let backendDir ← findBackendDir
-  let port : UInt16 := 18769
+  -- Use a process/time-derived port so this test cannot hit a developer's
+  -- already-running server (or another concurrent spec process).
+  let pid ← IO.Process.getPID
+  let nanos ← IO.monoNanosNow
+  let port := UInt16.ofNat (20000 + ((pid.toNat + nanos) % 40000))
   let args := #[
     "--host", "127.0.0.1",
     "--port", toString port.toNat,
@@ -150,6 +154,8 @@ def withTestServer (workspace : String) (staticDir : String := workspace)
   try
     let mut ready := false
     for _ in [:40] do
+      if let some exitCode ← child.tryWait then
+        throw <| IO.userError s!"Test server exited before becoming healthy (exit={exitCode}, port={port})"
       let ok ← try
         let (code, _) ← httpCall port "GET" "/health" none 1
         pure (code == 200)
@@ -569,7 +575,7 @@ def e2eServerSpec : Spec :=
           let writeFrame2 ← LeanTea.Net.WebSocket.recvText ws
           let writeReply := if writeFrame1.contains "submit_prompt" then writeFrame1 else writeFrame2
           check "write-only Auto-Exec submits success output" (writeReply.contains "submit_prompt" && writeReply.contains "OK (WRITE)" && writeReply.contains "CREATE:")
-          check "write-only Auto-Exec created file" ((← IO.FS.readFile (dir / "sub" / "only-write.txt")) == "created")
+          check "write-only Auto-Exec created file" ((← IO.FS.readFile (dir / "sub" / "only-write.txt")) == "created\n")
 
           -- 7. Malformed calls are reported to the AI; a subsequent turn still auto-executes.
           let invalidCallMsg := Json.mkObj [

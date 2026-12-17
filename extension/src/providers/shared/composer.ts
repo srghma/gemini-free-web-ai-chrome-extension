@@ -7,22 +7,32 @@ export interface ButtonHints {
   /** Class regex identifying a "send/submit" button. */
   sendClassRe: RegExp;
   /** Class tokens that mark a button as disabled (besides the HTML `disabled` attr). */
-  extraDisabledClasses?: string[];
+  extraDisabledClasses: string[];
   /** Icon selector used to detect the "stop generating" control. */
   stopIconSelector: string;
 }
 
-const DEFAULT_STOP_ICON = '[data-icon*="stop" i], [class*="stop" i]';
+export function getComposerControlsRoot(input: HTMLElement): HTMLElement {
+  const selector = 'button, div[role="button"]';
+  for (
+    let ancestor: HTMLElement | null = input;
+    ancestor && ancestor !== document.body;
+    ancestor = ancestor.parentElement
+  ) {
+    const controls = Array.from(ancestor.querySelectorAll<HTMLElement>(selector)).filter(isVisible);
+    if (controls.length > 0) return ancestor;
+  }
+  return input;
+}
 
 export function getActionButtonsNearInput(input: HTMLElement | null): HTMLElement[] {
-  const root = input?.closest("form") || input?.parentElement?.parentElement || document.body;
-  return Array.from(root.querySelectorAll<HTMLElement>('button, div[role="button"]')).filter((el) =>
-    isVisible(el)
-  );
+  if (!input) return [];
+  const root = getComposerControlsRoot(input);
+  return Array.from(root.querySelectorAll<HTMLElement>('button, div[role="button"]')).filter(isVisible);
 }
 
 export function isGenerating(input: HTMLElement | null, hints: ButtonHints): boolean {
-  const stopIcon = hints.stopIconSelector || DEFAULT_STOP_ICON;
+  const stopIcon = hints.stopIconSelector;
   for (const btn of getActionButtonsNearInput(input)) {
     const aria = (btn.getAttribute("aria-label") || "").toLowerCase();
     const text = (btn.textContent || "").trim().toLowerCase();

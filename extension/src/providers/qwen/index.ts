@@ -1,14 +1,21 @@
+import { Except_error, Except_ok, type Except } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
-import { parseQwenRequestTurns, parseQwenSse } from "./networkParser";
+import {
+  isQwenGenerationCancelled,
+  parseQwenRequestTurns,
+  parseQwenSse,
+} from "./networkParser";
 import { getQwenPromptStatus, isQwenGenerating, submitQwenPrompt } from "./promptBox";
 
 // Best-effort DOM extraction for cold-load history only (live replies come from
 // the SSE interception). Qwen renders assistant messages as markdown.
 const ASSISTANT_SELECTOR = ".markdown";
-const MESSAGE_SELECTOR = '[class*="message"], [class*="chat-item"]';
+// Qwen nests many unrelated elements with "message" in their class names,
+// including the container for the entire conversation. Match actual turns only.
+const MESSAGE_SELECTOR = ".qwen-chat-message";
 const BLOCK_TAGS = new Set(["p", "li", "blockquote"]);
 
 function isQwenBlock(el: HTMLElement, tag: string): boolean {
@@ -17,23 +24,35 @@ function isQwenBlock(el: HTMLElement, tag: string): boolean {
   return /paragraph/i.test(el.className);
 }
 
-function extractQwenDomTurns(): ExtractedTurn[] {
-  const containers = Array.from(
-    document.querySelectorAll<HTMLElement>(`${MESSAGE_SELECTOR}, ${ASSISTANT_SELECTOR}`)
-  ).filter((el) => {
-    if (!isVisible(el)) return false;
-    const parent = el.parentElement?.closest<HTMLElement>(
-      `${MESSAGE_SELECTOR}, ${ASSISTANT_SELECTOR}`
-    );
-    return !parent;
-  });
+function extractQwenDomTurns(): Except<string, ExtractedTurn[]> {
+  const containers = Array.from(document.querySelectorAll<HTMLElement>(MESSAGE_SELECTOR)).filter(
+    isVisible
+  );
+  if (containers.length === 0) {
+    const conversation = document.querySelector<HTMLElement>(".chat-messages-container");
+    if (conversation && conversation.innerText.trim()) {
+      return Except_error(
+        "Qwen conversation text is visible, but no .qwen-chat-message turn wrappers were found"
+      );
+    }
+    return Except_ok([]);
+  }
 
   const turns: ExtractedTurn[] = [];
   for (let i = 0; i < containers.length; i += 1) {
     const el = containers[i];
     if (!el) continue;
     const isAssistant =
-      el.matches(ASSISTANT_SELECTOR) || el.querySelector(ASSISTANT_SELECTOR) !== null;
+      el.classList.contains("qwen-chat-message-assistant") ||
+      el.querySelector(ASSISTANT_SELECTOR) !== null;
+    const isUser =
+      el.classList.contains("qwen-chat-message-user") ||
+      el.querySelector(".chat-user-message") !== null;
+    if (isAssistant === isUser) {
+      return Except_error(
+        `Unrecognized Qwen message role on .qwen-chat-message: ${String(el.className).slice(0, 160)}`
+      );
+    }
 
     if (isAssistant) {
       // Remove thinking/tool status blocks before extraction (confirmed by DOM inspection)
@@ -45,8 +64,32 @@ function extractQwenDomTurns(): ExtractedTurn[] {
         block.remove();
       }
 
-      const text = extractMarkdownFromDom(extractionRoot, { isBlockElement: isQwenBlock }).trim();
-      if (!text) continue;
+      for (const pre of Array.from(extractionRoot.querySelectorAll<HTMLElement>("pre"))) {
+        if (!pre.querySelector("code") && pre.querySelectorAll(".view-line").length === 0) {
+          return Except_error(
+            `Qwen code block has neither <code> content nor Monaco .view-line nodes (message ${i})`
+          );
+        }
+      }
+
+      const text = extractMarkdownFromDom(extractionRoot, {
+        isBlockElement: isQwenBlock,
+        detectCodeLang: (preEl, codeEl) => {
+          const codeClass = codeEl?.className || "";
+          const language = codeClass.match(/language-([a-z0-9_+-]+)/i)?.[1];
+          if (language) return language;
+          return preEl
+            .querySelector<HTMLElement>(".qwen-markdown-code-header > div:first-child")
+            ?.textContent?.trim() || "";
+        },
+      }).trim();
+      if (!text) {
+        const content = extractionRoot.querySelector<HTMLElement>(".response-message-content");
+        if (content?.textContent?.trim()) {
+          return Except_error(`Qwen assistant message ${i} has content that DOM extraction could not read`);
+        }
+        continue;
+      }
       turns.push({
         id: `qwen_dom_${i}`,
         type: "ai_chat",
@@ -54,7 +97,7 @@ function extractQwenDomTurns(): ExtractedTurn[] {
         chatContent: text,
         codeBlocks: [],
       });
-    } else {
+    } else if (isUser) {
       const text = (el.textContent || "").trim();
       if (!text) continue;
 
@@ -80,7 +123,7 @@ function extractQwenDomTurns(): ExtractedTurn[] {
       });
     }
   }
-  return turns;
+  return Except_ok(turns);
 }
 
 export const qwenProvider: ChatProvider = {
@@ -130,6 +173,10 @@ export const qwenProvider: ChatProvider = {
     }
     if (parsed.v.trim().length === 0) return [];
     return [parsed.v];
+  },
+
+  isGenerationCancelled(rawResponse) {
+    return isQwenGenerationCancelled(rawResponse);
   },
 
   extractDomTurns() {

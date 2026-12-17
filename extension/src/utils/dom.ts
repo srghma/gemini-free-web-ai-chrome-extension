@@ -1,3 +1,5 @@
+import { Except_error, Except_ok, type Except } from "@core/types";
+
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -12,12 +14,19 @@ export const isVisible = (el: Element | null | undefined): el is HTMLElement => 
 export const waitFor = async <T>(
   predicate: () => T | null | undefined,
   timeout = 7000,
-  step = 40
+  step = 40,
+  onWaiting: (elapsedMs: number) => void
 ): Promise<T | null> => {
   const start = Date.now();
+  let lastNotice = start;
   while (Date.now() - start < timeout) {
     const result = predicate();
     if (result) return result;
+    const now = Date.now();
+    if (now - lastNotice >= 1000) {
+      lastNotice = now;
+      onWaiting(now - start);
+    }
     await sleep(step);
   }
   return null;
@@ -129,14 +138,15 @@ export const setFormControlValue = (el: HTMLElement, val: string): void => {
 export interface WaitReadyOptions {
   minQuietMs: number;
   maxWaitMs?: number;
+  observeTarget: HTMLElement;
   isNetworkStreaming: () => boolean;
   isUiGenerating: () => boolean;
   isInputEmpty: () => boolean;
+  onProgress: (msg: string) => void;
   onBeforeCheck?: () => void;
-  onProgress?: (msg: string) => void;
 }
 
-export const waitForReadyToSubmit = (opts: WaitReadyOptions): Promise<boolean> =>
+export const waitForReadyToSubmit = (opts: WaitReadyOptions): Promise<Except<string, null>> =>
   new Promise((resolve) => {
     const maxWaitMs = opts.maxWaitMs ?? 30000;
     opts.onBeforeCheck?.();
@@ -155,7 +165,7 @@ export const waitForReadyToSubmit = (opts: WaitReadyOptions): Promise<boolean> =
       }
     });
 
-    observer.observe(document.body, {
+    observer.observe(opts.observeTarget, {
       childList: true,
       subtree: true,
       characterData: true,
@@ -171,32 +181,39 @@ export const waitForReadyToSubmit = (opts: WaitReadyOptions): Promise<boolean> =
       const empty = opts.isInputEmpty();
       const quiet = now - lastMutation >= opts.minQuietMs;
 
+      if (!empty && !streaming && !uiBusy) {
+        clearInterval(interval);
+        observer.disconnect();
+        resolve(Except_error("composer already contains text or attachments; refusing to overwrite it"));
+        return;
+      }
+
       if (!streaming && !uiBusy && empty && quiet) {
         clearInterval(interval);
         observer.disconnect();
-        resolve(true);
+        resolve(Except_ok(null));
         return;
       }
 
       if (now - start >= maxWaitMs) {
         clearInterval(interval);
         observer.disconnect();
-        console.warn("[Bridge] waitForReadyToSubmit timeout exceeded", {
+        const details = {
           streaming,
           uiBusy,
           empty,
           quiet,
-        });
-        resolve(false);
+        };
+        const message = `composer did not become ready within ${maxWaitMs}ms (${JSON.stringify(details)})`;
+        console.warn(`[Bridge] waitForReadyToSubmit timeout exceeded: ${message}`);
+        resolve(Except_error(message));
         return;
       }
 
       if (streaming || uiBusy) {
-        opts.onProgress?.("Waiting for AI response to finish...");
+        opts.onProgress("Waiting for AI response to finish...");
       } else if (!quiet) {
-        opts.onProgress?.("Waiting for UI animation / rendering to settle...");
-      } else if (!empty) {
-        opts.onProgress?.("Waiting for prompt input to clear...");
+        opts.onProgress("Waiting for UI animation / rendering to settle...");
       }
     }, 100);
   });

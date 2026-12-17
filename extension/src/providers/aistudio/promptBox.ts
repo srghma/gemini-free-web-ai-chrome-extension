@@ -1,3 +1,4 @@
+import { Except_error, Except_ok, type Except } from "@core/types";
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
 import { isVisible, waitForReadyToSubmit } from "../../utils/dom";
@@ -69,23 +70,23 @@ export const findPendingFunctionResponseBox = (): PendingFnResponseBox | null =>
 const submitFunctionResponse = async (
   box: PendingFnResponseBox,
   text: string
-): Promise<boolean> => {
+): Promise<Except<string, null>> => {
   const candidates = [JSON.stringify({ output: text }), text];
   for (const val of candidates) {
     setAngularInputValue(box.input, val);
     const enabled = await waitFor(
       () => (isButtonEnabled(box.sendBtn) ? box.sendBtn : null),
       1500,
-      40
+      40,
+      () => undefined
     );
     if (enabled) {
       enabled.click();
       await sleep(150);
-      return true;
+      return Except_ok(null);
     }
   }
-  console.warn("[Bridge] AI Studio function response Send button stayed disabled");
-  return false;
+  return Except_error("function response Send button stayed disabled");
 };
 
 export const getSubmitButton = (): HTMLButtonElement | null => {
@@ -160,12 +161,20 @@ export const getPromptBoxStatus = (isNetworkStreaming = false): PromptBoxStatus 
 export const submitPrompt = async (
   text: string,
   isNetworkStreaming: () => boolean,
-  onProgress?: (msg: string) => void,
+  onProgress: (msg: string) => void,
   timeoutMs = 30000
-): Promise<boolean> => {
+): Promise<Except<string, null>> => {
+  const pendingResponse = findPendingFunctionResponseBox();
+  const promptTextarea = getPromptTextarea();
+  const observeInput = pendingResponse?.input ?? promptTextarea;
+  if (!observeInput) return Except_error("AI Studio composer was not found");
+  const observeTarget =
+    observeInput.closest<HTMLElement>("form, ms-function-call-chunk, ms-chat-turn, ms-prompt-box") ??
+    observeInput;
   const isReady = await waitForReadyToSubmit({
     minQuietMs: CONFIG.turnSettledMs,
     maxWaitMs: timeoutMs,
+    observeTarget,
     isNetworkStreaming,
     isUiGenerating: () => isRunButtonLoading(),
     isInputEmpty: () => {
@@ -180,10 +189,7 @@ export const submitPrompt = async (
     onProgress,
   });
 
-  if (!isReady) {
-    console.warn("[Bridge] AI Studio submitPrompt aborted: prompt box was not ready");
-    return false;
-  }
+  if (isReady.t === "error") return isReady;
 
   const fnBox = findPendingFunctionResponseBox();
   if (fnBox) {
@@ -191,7 +197,7 @@ export const submitPrompt = async (
   }
 
   const promptInput = getPromptTextarea();
-  if (!promptInput) return false;
+  if (!promptInput) return Except_error("AI Studio composer was not found");
 
   setAngularValue(promptInput, text);
 
@@ -210,7 +216,8 @@ export const submitPrompt = async (
         return null;
       },
       1200,
-      50
+      50,
+      () => undefined
     )) || getSubmitButton();
 
   if (
@@ -221,7 +228,7 @@ export const submitPrompt = async (
   ) {
     runBtn.click();
     await sleep(150);
-    if (!promptInput.value || promptInput.value !== text) return true;
+    if (!promptInput.value || promptInput.value !== text) return Except_ok(null);
   }
 
   promptInput.dispatchEvent(
@@ -235,5 +242,5 @@ export const submitPrompt = async (
       cancelable: true,
     })
   );
-  return true;
+  return Except_error("send button was unavailable and Enter did not submit the prompt");
 };

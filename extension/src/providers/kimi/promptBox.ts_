@@ -1,3 +1,4 @@
+import { Except_error, Except_ok, type Except } from "@core/types";
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
 import {
@@ -10,6 +11,7 @@ import {
 } from "../../utils/dom";
 import {
   type ButtonHints,
+  getComposerControlsRoot,
   getSendButton,
   isButtonDisabled,
   isGenerating,
@@ -58,27 +60,22 @@ export function getKimiPromptStatus(isNetworkStreaming: boolean): PromptBoxStatu
 export async function submitKimiPrompt(
   text: string,
   isNetworkStreaming: () => boolean,
-  onProgress?: (msg: string) => void,
+  onProgress: (msg: string) => void,
   timeoutMs = 30000
-): Promise<boolean> {
+): Promise<Except<string, null>> {
+  const input = getKimiTextarea();
+  if (!input) return Except_error("Kimi composer was not found");
+
   const ready = await waitForReadyToSubmit({
     minQuietMs: CONFIG.turnSettledMs,
     maxWaitMs: timeoutMs,
+    observeTarget: getComposerControlsRoot(input),
     isNetworkStreaming,
-    isUiGenerating: () => isGenerating(getKimiTextarea(), KIMI_HINTS),
-    isInputEmpty: () => {
-      const el = getKimiTextarea();
-      return !!el && readComposerText(el).trim().length === 0;
-    },
+    isUiGenerating: () => isGenerating(input, KIMI_HINTS),
+    isInputEmpty: () => readComposerText(input).trim().length === 0,
     onProgress,
   });
-  if (!ready) {
-    console.warn("[Bridge] Kimi submitPrompt aborted: input was not ready");
-    return false;
-  }
-  const input = getKimiTextarea();
-  if (!input) return false;
-
+  if (ready.t === "error") return ready;
   setFormControlValue(input, text);
   await sleep(120);
 
@@ -89,13 +86,14 @@ export async function submitKimiPrompt(
         return btn && !isButtonDisabled(btn, KIMI_HINTS) ? btn : null;
       },
       1500,
-      50
+      50,
+      () => undefined
     )) || getSendButton(input, KIMI_HINTS);
 
   if (sendBtn && !isButtonDisabled(sendBtn, KIMI_HINTS)) {
     sendBtn.click();
     await sleep(150);
-    if (readComposerText(input).trim().length === 0) return true;
+    if (readComposerText(input).trim().length === 0) return Except_ok(null);
   }
 
   input.dispatchEvent(
@@ -108,5 +106,15 @@ export async function submitKimiPrompt(
       cancelable: true,
     })
   );
-  return true;
+  const submitted = await waitFor(
+    () => readComposerText(input).trim().length === 0 || isGenerating(input, KIMI_HINTS) || isNetworkStreaming()
+      ? true
+      : null,
+    5000,
+    100,
+    () => undefined
+  );
+  return submitted
+    ? Except_ok(null)
+    : Except_error(`Enter did not submit the prompt; input still has ${readComposerText(input).length} chars`);
 }

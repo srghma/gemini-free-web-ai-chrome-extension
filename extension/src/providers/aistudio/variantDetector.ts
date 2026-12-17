@@ -59,7 +59,8 @@ export const clickVariantChoice = async (index: number): Promise<boolean> => {
       return null;
     },
     2000,
-    50
+    50,
+    () => undefined
   );
 
   if (submitBtn) {

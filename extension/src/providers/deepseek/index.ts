@@ -1,3 +1,4 @@
+import { Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
@@ -188,6 +189,6 @@ export const deepSeekProvider: ChatProvider = {
   },
 
   extractDomTurns() {
-    return extractDeepSeekDomTurns();
+    return Except_ok(extractDeepSeekDomTurns());
   },
 };

@@ -49,6 +49,24 @@ export class BridgeWebSocket {
     this.initialDataProvider = provider;
   }
 
+  /** Refresh the server's existing-turn baseline after late DOM hydration. */
+  public sendCurrentSnapshot(): boolean {
+    if (!this.initialDataProvider) {
+      throw new Error("[Bridge] initialDataProvider must be set before sending a tab snapshot");
+    }
+    const initData = this.initialDataProvider();
+    return this.send({
+      event: "tab_connected",
+      tabId: this.tabId,
+      provider: this.providerId,
+      title: initData.title,
+      turns: initData.turns,
+      promptText: initData.prompt.promptText,
+      buttonLabel: initData.prompt.buttonLabel,
+      preferenceVote: initData.preferenceVote,
+    });
+  }
+
   public onCommand(command: string, handler: CommandHandler): void {
     this.commandHandlers.set(command, handler);
   }
@@ -90,20 +108,9 @@ export class BridgeWebSocket {
       this.retryDelayMs = 2000;
       this.statusBadge.setReady("Daemon Ready");
 
-      if (!this.initialDataProvider) {
-        throw new Error("[Bridge] initialDataProvider must be set before connecting");
+      if (!this.sendCurrentSnapshot()) {
+        throw new Error("[Bridge] failed to send initial tab snapshot after WebSocket connected");
       }
-      const initData = this.initialDataProvider();
-      this.send({
-        event: "tab_connected",
-        tabId: this.tabId,
-        provider: this.providerId,
-        title: initData.title,
-        turns: initData.turns,
-        promptText: initData.prompt.promptText,
-        buttonLabel: initData.prompt.buttonLabel,
-        preferenceVote: initData.preferenceVote,
-      });
     };
 
     this.socket.onmessage = async (event: MessageEvent) => {
@@ -111,11 +118,21 @@ export class BridgeWebSocket {
         const data = JSON.parse(event.data) as ExtensionWsOut;
 
         if ("status" in data && data.status === "running") {
+          window.dispatchEvent(
+            new CustomEvent("bridge_diagnostic", {
+              detail: JSON.stringify({ source: "daemon", type: "status", detail: data }),
+            })
+          );
           this.statusBadge.setRunning(data.type, String(data.timeout));
           return;
         }
 
         if ("command" in data) {
+          window.dispatchEvent(
+            new CustomEvent("bridge_diagnostic", {
+              detail: JSON.stringify({ source: "daemon", type: "command_received", detail: data }),
+            })
+          );
           const handler = this.commandHandlers.get(data.command);
           if (!handler) {
             console.error(`[Bridge] Unhandled daemon command: ${data.command}`, data);

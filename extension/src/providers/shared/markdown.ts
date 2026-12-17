@@ -47,7 +47,19 @@ export function extractMarkdownFromDom(
     if (tag === "pre") {
       const codeEl = el.querySelector("code");
       const lang = detectLang(el, codeEl);
-      const codeText = (codeEl?.textContent ?? el.textContent ?? "").replace(/\n+$/, "");
+      // Monaco-based renderers (including Qwen) expose code as one .view-line
+      // element per visible line, with no <code> element. Avoid textContent on
+      // the whole <pre>: it also includes toolbar labels and line numbers.
+      const monacoLines = Array.from(el.querySelectorAll<HTMLElement>(".view-line"));
+      const monacoText = monacoLines.length
+        ? monacoLines.map((line) => (line.textContent || "").replace(/\u00a0/g, " ")).join("\n")
+        : null;
+      const codeElementText = codeEl?.textContent;
+      const codeText = (
+        codeElementText?.trim()
+          ? codeElementText
+          : (monacoText ?? codeElementText ?? el.textContent ?? "")
+      ).replace(/\n+$/, "");
       parts.push(`\n\`\`\`${lang}\n${codeText}\n\`\`\`\n\n`);
       return;
     }
