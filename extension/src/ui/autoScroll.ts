@@ -95,7 +95,7 @@ export class AutoScrollManager {
       wrapper.id = AUTOSCROLL_WRAPPER_ID;
       wrapper.title = "Automatically scroll chat to bottom every 5 seconds";
       wrapper.style.cssText =
-        "display:inline-flex;align-items:center;gap:5px;margin-right:8px;padding:3px 8px;border-radius:8px;border:1px solid rgba(128,128,128,0.35);font-size:12px;font-family:inherit;font-weight:500;cursor:pointer;user-select:none;color:inherit;";
+        "display:inline-flex;align-items:center;gap:5px;margin-right:8px;padding:3px 8px;border-radius:8px;border:1px solid rgba(128,128,128,0.35);font-size:12px;font-family:inherit;font-weight:500;cursor:pointer;user-select:none;color:inherit;pointer-events:auto;";
 
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";

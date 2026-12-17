@@ -162,7 +162,7 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
 
   | .executeBlock inp =>
     let some _ ← rt.getTab? inp.tabId | return
-    match ← dispatchCodeBlockExecution rt inp.tabId inp.blockId inp.lang inp.code inp.autoSubmit with
+    match ← dispatchCodeBlockExecution rt inp.tabId inp.turnId inp.blockId inp.autoSubmit with
     | .ok () => pure ()
     | .error err =>
       rt.upsertCodeResult {
@@ -174,7 +174,7 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
         timedOut := false
         cancelled := false
         output := err
-        lang := inp.lang
+        lang := ""
         path := ""
         formattedReply := none
       }

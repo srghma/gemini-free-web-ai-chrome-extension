@@ -1,15 +1,18 @@
-// Runs in page's MAIN world to intercept XHR & fetch streaming RPCs
+// Runs in page's MAIN world to intercept XHR & fetch RPCs (non-streaming, strict transport checks)
 import type { ProviderId } from "./types";
 
 (() => {
+  type Transport = "xhr" | "fetch";
+
   interface BridgeDebugState {
     provider: ProviderId | null;
-    transport: "xhr" | "fetch" | null;
+    transport: Transport | null;
     lastUrl: string;
     lastRequestPayload: unknown;
     lastResponseLength: number;
     lastResponseTail: string;
     lastFullResponse: string;
+    lastError: string | null;
   }
 
   interface BridgeWindow extends Window {
@@ -21,6 +24,14 @@ import type { ProviderId } from "./types";
   if (win.__gemini_bridge_injected) return;
   win.__gemini_bridge_injected = true;
 
+  const EXPECTED_TRANSPORT: Record<ProviderId, Transport> = {
+    aistudio: "xhr",
+    chatgpt: "fetch",
+    deepseek: "fetch",
+    kimi: "fetch",
+    qwen: "fetch",
+  };
+
   const debugState: BridgeDebugState = {
     provider: null,
     transport: null,
@@ -29,11 +40,24 @@ import type { ProviderId } from "./types";
     lastResponseLength: 0,
     lastResponseTail: "",
     lastFullResponse: "",
+    lastError: null,
   };
   win.__bridgeDebug = debugState;
 
-  const dispatch = (name: string, detail?: unknown) => {
+  const dispatch = (name: string, detail?: unknown): void => {
     window.dispatchEvent(new CustomEvent(name, { detail }));
+  };
+
+  const reportError = (
+    provider: ProviderId,
+    transport: Transport,
+    url: string,
+    message: string
+  ): void => {
+    const fullMsg = `[Bridge] (${provider}/${transport}) ${message} [${url}]`;
+    debugState.lastError = fullMsg;
+    console.error(new Error(fullMsg));
+    dispatch("bridge_generation_error", { provider, transport, url, error: fullMsg });
   };
 
   const detectNetworkProvider = (
@@ -62,9 +86,6 @@ import type { ProviderId } from "./types";
     ) {
       return { provider: "deepseek", model: "deepseek-chat" };
     }
-    // if ((host === "kimi.com" || host.endsWith(".kimi.com")) && /ChatService\/Chat/i.test(url)) {
-    //   return { provider: "kimi", model: "kimi" };
-    // }
     if (
       (host === "qwen.ai" || host.endsWith(".qwen.ai")) &&
       /\/api\/(?:v2\/)?chat\/completions/i.test(url)
@@ -86,7 +107,10 @@ import type { ProviderId } from "./types";
     return fallbackModel || provider;
   };
 
-  // --- 1. XHR Interception (AI Studio Closure RPC + XHR-based providers) ---
+  const isSseStreamComplete = (raw: string): boolean =>
+    /(?:^|\n)data:\s*(?:\[DONE\]|\{"type":"message_stream_complete")/.test(raw);
+
+  // --- 1. XHR Interception (AI Studio Closure RPC; errors on fetch-only providers) ---
   const origOpen = XMLHttpRequest.prototype.open;
   const origSend = XMLHttpRequest.prototype.send;
 
@@ -128,6 +152,22 @@ import type { ProviderId } from "./types";
     const matched = detectNetworkProvider(url, method);
 
     if (matched) {
+      debugState.provider = matched.provider;
+      debugState.transport = "xhr";
+      debugState.lastUrl = url;
+      debugState.lastError = null;
+
+      if (EXPECTED_TRANSPORT[matched.provider] !== "xhr") {
+        reportError(
+          matched.provider,
+          "xhr",
+          url,
+          `Unexpected XHR transport (expected ${EXPECTED_TRANSPORT[matched.provider]})`
+        );
+        origSend.call(this, body);
+        return;
+      }
+
       const sendId = (this._sendId ?? 0) + 1;
       this._sendId = sendId;
       const ac = new AbortController();
@@ -142,9 +182,6 @@ import type { ProviderId } from "./types";
       } catch {}
 
       const reqModel = extractModel(matched.provider, parsedBody, matched.model);
-      debugState.provider = matched.provider;
-      debugState.transport = "xhr";
-      debugState.lastUrl = url;
       debugState.lastRequestPayload = parsedBody;
 
       dispatch("bridge_generation_start", {
@@ -161,7 +198,7 @@ import type { ProviderId } from "./types";
         }
       };
 
-      const cacheChunk = () => {
+      const cacheChunk = (): void => {
         if (finished || this._sendId !== sendId) return;
         const text = readResponseText();
         if (text && text.length > lastText.length) {
@@ -169,23 +206,28 @@ import type { ProviderId } from "./types";
           debugState.lastResponseLength = lastText.length;
           debugState.lastResponseTail = lastText.slice(-400);
           debugState.lastFullResponse = lastText;
-          if (matched.provider !== "aistudio") {
-            dispatch("bridge_generation_chunk", {
-              provider: matched.provider,
-              model: reqModel,
-              rawResponse: lastText,
-              requestPayload: parsedBody,
-            });
-          }
         }
       };
 
-      const notifyFinished = () => {
+      const notifyFinished = (reason: string): void => {
         if (finished || this._sendId !== sendId) return;
         const text = readResponseText();
         if (text && text.length > lastText.length) {
           lastText = text;
         }
+
+        if (this.status >= 400) {
+          finished = true;
+          ac.abort();
+          reportError(
+            matched.provider,
+            "xhr",
+            url,
+            `HTTP ${this.status} ${this.statusText || ""} (${reason})`
+          );
+          return;
+        }
+
         if (lastText.length > 0) {
           finished = true;
           ac.abort();
@@ -198,6 +240,18 @@ import type { ProviderId } from "./types";
             fullResponse: lastText,
             requestPayload: parsedBody,
           });
+          return;
+        }
+
+        if (this.readyState === 4 || reason === "loadend" || reason === "abort") {
+          finished = true;
+          ac.abort();
+          reportError(
+            matched.provider,
+            "xhr",
+            url,
+            `XHR ended (${reason}) with empty response (status=${this.status})`
+          );
         }
       };
 
@@ -209,19 +263,20 @@ import type { ProviderId } from "./types";
           if (this._sendId !== sendId) return;
           if (this.readyState === 3) cacheChunk();
           if (this.readyState === 4 || (this.readyState === 0 && lastText.length > 0)) {
-            notifyFinished();
+            notifyFinished("readystatechange");
           }
         },
         { signal }
       );
-      this.addEventListener("abort", notifyFinished, { signal });
-      this.addEventListener("loadend", notifyFinished, { signal });
+      this.addEventListener("abort", () => notifyFinished("abort"), { signal });
+      this.addEventListener("loadend", () => notifyFinished("loadend"), { signal });
       this.addEventListener(
         "error",
         () => {
-          if (this._sendId !== sendId) return;
+          if (this._sendId !== sendId || finished) return;
+          finished = true;
           ac.abort();
-          dispatch("bridge_generation_error", { provider: matched.provider });
+          reportError(matched.provider, "xhr", url, "XHR network error event");
         },
         { signal }
       );
@@ -230,7 +285,7 @@ import type { ProviderId } from "./types";
     origSend.call(this, body);
   };
 
-  // --- 2. Fetch SSE Interception (ChatGPT & DeepSeek) ---
+  // --- 2. Fetch SSE Interception (ChatGPT, DeepSeek, Qwen; buffered until complete) ---
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url =
@@ -241,6 +296,21 @@ import type { ProviderId } from "./types";
 
     const matched = detectNetworkProvider(url, method);
     if (!matched) {
+      return origFetch(input, init);
+    }
+
+    debugState.provider = matched.provider;
+    debugState.transport = "fetch";
+    debugState.lastUrl = url;
+    debugState.lastError = null;
+
+    if (EXPECTED_TRANSPORT[matched.provider] !== "fetch") {
+      reportError(
+        matched.provider,
+        "fetch",
+        url,
+        `Unexpected fetch transport (expected ${EXPECTED_TRANSPORT[matched.provider]})`
+      );
       return origFetch(input, init);
     }
 
@@ -256,10 +326,6 @@ import type { ProviderId } from "./types";
     } catch {}
 
     const reqModel = extractModel(matched.provider, requestPayload, matched.model);
-
-    debugState.provider = matched.provider;
-    debugState.transport = "fetch";
-    debugState.lastUrl = url;
     debugState.lastRequestPayload = requestPayload;
 
     dispatch("bridge_generation_start", {
@@ -272,50 +338,52 @@ import type { ProviderId } from "./types";
     try {
       res = await origFetch(input, init);
     } catch (err) {
-      dispatch("bridge_generation_error", { provider: matched.provider, error: String(err) });
+      reportError(matched.provider, "fetch", url, `Fetch rejected: ${String(err)}`);
       throw err;
     }
 
     if (!res.ok || !res.body) {
-      dispatch("bridge_generation_error", { provider: matched.provider, status: res.status });
+      reportError(
+        matched.provider,
+        "fetch",
+        url,
+        `HTTP ${res.status} ${res.statusText || ""} (body=${res.body ? "present" : "null"})`
+      );
       return res;
     }
 
-    // Read a clone; return the ORIGINAL response untouched. Reconstructing a
-    // new Response breaks providers (e.g. ChatGPT) whose AbortController is
-    // bound to the original response object, throwing AbortError in the spy.
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("text/event-stream")) {
+      reportError(
+        matched.provider,
+        "fetch",
+        url,
+        `Unexpected content-type "${contentType || "(missing)"}" (expected text/event-stream)`
+      );
+      return res;
+    }
+
+    // Read a clone incrementally; return the ORIGINAL response untouched.
+    // ChatGPT aborts its AbortController even after sending [DONE], which rejects .text().
     const spyStream = res.clone().body;
-    if (!spyStream) return res;
+    if (!spyStream) {
+      reportError(matched.provider, "fetch", url, "Cloned response had no readable stream");
+      return res;
+    }
 
     void (async () => {
       const reader = spyStream.getReader();
-      // const isKimi = false; // provider "kimi" is no longer wired (see registry.ts)
       const decoder = new TextDecoder();
       let fullResponse = "";
-      // Kimi base64 helpers — provider no longer wired, kept for reference.
-      // const byteChunks: Uint8Array[] = [];
-      // const encodeBase64 = (bytes: Uint8Array): string => {
-      //   let bin = "";
-      //   const CH = 0x8000;
-      //   for (let i = 0; i < bytes.length; i += CH) {
-      //     bin += String.fromCharCode(...bytes.subarray(i, i + CH));
-      //   }
-      //   return btoa(bin);
-      // };
 
-      // Single exit for both the clean and the aborted stream. The page may
-      // abort the request AFTER the answer is fully streamed (e.g. ChatGPT
-      // swaps a speculative request); if any bytes arrived, treat them as a
-      // normal end instead of discarding the whole reply. Only report an
-      // error when the stream aborted AND nothing was salvaged.
       const finish = (abortErr?: unknown): void => {
-        // if (!isKimi) {
-        //   const tail = decoder.decode();
-        //   if (tail) fullResponse += tail;
-        // }
         const tail = decoder.decode();
         if (tail) fullResponse += tail;
-        if (fullResponse.length > 0 || abortErr === undefined) {
+
+        const completedNormally =
+          abortErr === undefined ? fullResponse.length > 0 : isSseStreamComplete(fullResponse);
+
+        if (completedNormally) {
           debugState.lastResponseLength = fullResponse.length;
           debugState.lastResponseTail = fullResponse.slice(-400);
           debugState.lastFullResponse = fullResponse;
@@ -327,51 +395,35 @@ import type { ProviderId } from "./types";
           });
           return;
         }
-        dispatch("bridge_generation_error", {
-          provider: matched.provider,
-          error: String(abortErr),
-        });
+
+        const reason =
+          abortErr !== undefined
+            ? `Stream aborted before completion (${fullResponse.length} chars): ${String(abortErr)}`
+            : "Stream ended with empty response";
+        reportError(matched.provider, "fetch", url, reason);
       };
 
       try {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          // Kimi used a base64 byte accumulator; provider is no longer wired.
-          // if (isKimi) {
-          //   if (value) byteChunks.push(value);
-          //   const total = byteChunks.reduce((n, c) => n + c.length, 0);
-          //   const merged = new Uint8Array(total);
-          //   let off = 0;
-          //   for (const c of byteChunks) {
-          //     merged.set(c, off);
-          //     off += c.length;
-          //   }
-          //   fullResponse = encodeBase64(merged);
-          // } else {
-          //   const chunk = decoder.decode(value, { stream: true });
-          //   if (chunk) fullResponse += chunk;
-          // }
           if (value) {
             const chunk = decoder.decode(value, { stream: true });
-            if (chunk) fullResponse += chunk;
-          }
-          if (fullResponse) {
-            debugState.lastResponseLength = fullResponse.length;
-            debugState.lastResponseTail = fullResponse.slice(-400);
-            debugState.lastFullResponse = fullResponse;
-            dispatch("bridge_generation_chunk", {
-              provider: matched.provider,
-              model: reqModel,
-              rawResponse: fullResponse,
-              requestPayload,
-            });
+            if (chunk) {
+              fullResponse += chunk;
+              debugState.lastResponseLength = fullResponse.length;
+              debugState.lastResponseTail = fullResponse.slice(-400);
+              debugState.lastFullResponse = fullResponse;
+            }
           }
         }
       } catch (err) {
-        // Page aborted the request mid-stream: salvage whatever arrived.
         finish(err);
         return;
+      } finally {
+        try {
+          reader.releaseLock();
+        } catch {}
       }
       finish();
     })();

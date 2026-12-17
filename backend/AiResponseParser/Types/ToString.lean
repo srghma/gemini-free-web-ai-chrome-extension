@@ -175,6 +175,11 @@ private def formatToolEntry : Except UnsupportedToolCommand ToolCommand → Stri
       let nStr := if err.name.isEmpty then "" else s!", name={repr err.name.copy}"
       s!"  ! unsupported(path={err.path}{nStr}, reason={err.reason})"
 
+def formatToolEntriesLines (cmds : NonEmptyList (Except UnsupportedToolCommand ToolCommand)) : String :=
+  let lines := (cmds.head :: cmds.tail).map fun entry =>
+    (formatToolEntry entry).trimAsciiStart.copy
+  joinLines lines
+
 private def formatSegment : Segment → String
   | .markdown text =>
       appendPipeBody defaultPipeIndent "- markdown" text.toString

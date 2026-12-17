@@ -133,9 +133,10 @@ private def withTestServer (workspace : String) (staticDir : String := workspace
     "--exports-dir", s!"{workspace}/exports",
     "--settings-path", s!"{workspace}/settings.json"
   ]
+  let binPath := backendDir / ".lake" / "build" / "bin" / "server"
   let child ← IO.Process.spawn {
-    cmd := "lake"
-    args := #["exe", "server"] ++ args
+    cmd := binPath.toString
+    args := args
     cwd := some backendDir
     setsid := true
     stdin := .null
@@ -506,16 +507,41 @@ def e2eServerSpec : Spec :=
           check "1 task completed via /ui subscription" (tu1.tasksCompleted == 1)
 
           -- 6. /ui executeBlock + cancelTask preserves stdout & suppresses AI reply
+          let cancelTurnMsg := Json.mkObj [
+            ("event", .str "tab_chat_update"),
+            ("tabId", .str "tab_e2e"),
+            ("isPrinting", .bool false),
+            ("turns", .arr #[
+              Json.mkObj [
+                ("id", .str "hist_1"),
+                ("type", .str "ai_chat"),
+                ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```\n\nWRITE sub/new.txt\n```txt\nabc\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "turn_cancel"),
+                ("type", .str "ai_chat"),
+                ("status", .str "completed"),
+                ("chatContent", .str "```bash\necho before_stop; sleep 30; echo after_stop\n```"),
+                ("codeBlocks", .arr #[])
+              ]
+            ])
+          ]
+          LeanTea.Net.WebSocket.sendText ws cancelTurnMsg.compress
+          let _ ← recvUiUntil uiWs fun
+            | .chatUpdated c => if c.turns.any (·.id == "turn_cancel") then some c else none
+            | _ => none
           sendUi uiWs (.executeBlock {
-            tabId := "tab_e2e", blockId := "blk_cancel", lang := "bash",
-            code := "echo before_stop; sleep 30; echo after_stop", autoSubmit := true
+            tabId := "tab_e2e", turnId := "turn_cancel", blockId := "turn_cancel_seg_0",
+            autoSubmit := true
           })
           let _ ← LeanTea.Net.WebSocket.recvText ws -- status running frame
           Std.Async.Async.block (Std.Async.sleep (.ofNat 250))
 
-          sendUi uiWs (.cancelTask { blockId := some "blk_cancel" })
+          sendUi uiWs (.cancelTask { blockId := some "turn_cancel_seg_0" })
           let cr ← recvUiUntil uiWs fun
-            | .codeResultUpdated r => if r.blockId == "blk_cancel" then some r else none
+            | .codeResultUpdated r => if r.blockId == "turn_cancel_seg_0" then some r else none
             | _ => none
           check "cancelled flag true" cr.cancelled
           check "captured partial stdout" (cr.output.contains "before_stop" && !cr.output.contains "after_stop")
@@ -572,5 +598,18 @@ def e2eServerSpec : Spec :=
           LeanTea.Net.WebSocket.close ws
       finally
         rmDirRec dir)
+    it "formats tool_calls cleanly and extracts typed commands by segment id" (show IO Unit from do
+      let turn : ApiTypes.Common.Turn.ExtractedTurn := {
+        id := "t_tc"
+        type := .aiChat
+        status := .completed
+        chatContent := some "```tool_calls\n[{\"name\":\"git\",\"arguments\":{\"args\":[\"status\",\"--short\"]}},{\"name\":\"read_file\",\"arguments\":{\"path\":\"justfile\",\"numbered\":true}}]\n```"
+      }
+      let dto := Server.parseTurnToDto turn
+      check "parsed 1 tool_calls segment" (dto.segments.size == 1 && dto.segments[0]!.kind == .toolCalls)
+      let seg := dto.segments[0]!
+      check "formats ailib.git and ailib.show_lines cleanly" (seg.text.contains "ailib.git" && seg.text.contains "ailib.show_lines" && !seg.text.contains "ailib tool command")
+      let cmds? := Server.extractTurnSegmentCommands turn seg.id
+      check "extracts 2 typed ToolCommands without re-parsing display text" (match cmds? with | some arr => arr.size == 2 | none => false))
 
 end ServerSpec

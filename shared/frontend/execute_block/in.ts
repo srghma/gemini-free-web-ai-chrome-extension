@@ -2,8 +2,7 @@
 
 export interface ExecuteBlockIn {
   tabId: string;
+  turnId: string;
   blockId: string;
-  lang: string;
-  code: string;
   autoSubmit?: boolean;
 }

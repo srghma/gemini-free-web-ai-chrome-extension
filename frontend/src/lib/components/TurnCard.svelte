@@ -26,13 +26,13 @@
 		autoExecute: boolean;
 		runningBlocks: Record<string, boolean>;
 		codeResults: Record<string, CodeBlockResultDto>;
-		onExecuteBlock: (blockId: string, lang: string, code: string) => void;
+		onExecuteBlock: (turnId: string, blockId: string) => void;
 		onWriteBlock: (blockId: string, path: string, code: string) => void;
 		onExtractMessage: (tabId: string, turnId: string) => void;
 		onRunTurnCommands: (
 			tabId: string,
 			turnId: string,
-			selectedBlocks?: Array<{ blockId: string; lang: string; code: string }>
+			selectedBlocks?: Array<{ blockId: string }>
 		) => void;
 		onSendResult: (tabId: string, result: CodeBlockResultDto) => void;
 		onSendBatchResults: (tabId: string, results: CodeBlockResultDto[]) => void;
@@ -265,13 +265,7 @@
 							onRunTurnCommands(
 								tabId,
 								turn.id,
-								hasSelection
-									? selectedSegments.map((seg) => ({
-											blockId: seg.id,
-											lang: seg.execLang ?? seg.language,
-											code: seg.text
-										}))
-									: undefined
+								hasSelection ? selectedSegments.map((seg) => ({ blockId: seg.id })) : undefined
 							)}
 						class="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
 					>
@@ -413,7 +407,7 @@
 							}}
 							running={Boolean(runningBlocks[seg.id])}
 							result={codeResults[seg.id]}
-							onExecute={onExecuteBlock}
+							onExecute={(bId) => onExecuteBlock(turn.id, bId)}
 							onWrite={onWriteBlock}
 							onCancel={onCancelBlock}
 							onSendResult={(res) => onSendResult(tabId, res)}

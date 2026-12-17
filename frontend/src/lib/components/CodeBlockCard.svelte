@@ -26,7 +26,7 @@
 		onToggleSelect?: (blockId: string) => void;
 		running: boolean;
 		result: CodeBlockResultDto | undefined;
-		onExecute: (blockId: string, lang: string, code: string) => void;
+		onExecute: (blockId: string) => void;
 		onWrite: (blockId: string, path: string, code: string) => void;
 		onCancel?: (blockId: string) => void;
 		onSendResult?: (result: CodeBlockResultDto) => void;
@@ -165,7 +165,7 @@
 				<button
 					type="button"
 					disabled={running}
-					onclick={() => onExecute(blockId, execLang, code)}
+					onclick={() => onExecute(blockId)}
 					class="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
 					title="Execute {execLang} in current pwd"
 				>
@@ -180,7 +180,7 @@
 				<button
 					type="button"
 					disabled={running}
-					onclick={() => onExecute(blockId, 'tool_calls', code)}
+					onclick={() => onExecute(blockId)}
 					class="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
 					title="Execute {toolCommandCount} tool call(s) in current pwd"
 				>

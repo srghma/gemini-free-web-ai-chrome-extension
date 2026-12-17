@@ -119,6 +119,13 @@ export class StatusBadgeManager {
     this.render();
   }
 
+  public setError(msg = "Bridge Error"): void {
+    if (this.isUserDisabled) return;
+    this.state.status = "error";
+    this.state.label = msg;
+    this.render();
+  }
+
   public setOffline(msg = "Daemon Offline"): void {
     if (this.isUserDisabled) return;
     this.state.status = "offline";
@@ -148,7 +155,7 @@ export class StatusBadgeManager {
       const floatingCss = isFloating
         ? "position:fixed;top:10px;right:14px;z-index:2147483647;backdrop-filter:blur(8px);"
         : "margin-right:8px;";
-      badge.style.cssText = `display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:12px;font-size:11px;font-family:monospace;font-weight:600;user-select:none;flex-shrink:0;${floatingCss}`;
+      badge.style.cssText = `display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:12px;font-size:11px;font-family:monospace;font-weight:600;user-select:none;flex-shrink:0;pointer-events:auto;${floatingCss}`;
       container.prepend(badge);
     }
 
@@ -158,6 +165,7 @@ export class StatusBadgeManager {
     badge.style.background = style.bg;
     badge.style.color = style.fg;
     badge.style.border = `1px solid ${style.border}`;
+    badge.title = this.isUserDisabled ? "Bridge Disabled" : this.state.label;
 
     let textSpan = badge.querySelector<HTMLSpanElement>("#gemini-bridge-text");
     if (!textSpan) {
@@ -165,7 +173,12 @@ export class StatusBadgeManager {
       textSpan.id = "gemini-bridge-text";
       badge.appendChild(textSpan);
     }
-    textSpan.textContent = `${style.icon} ${this.isUserDisabled ? "Bridge Disabled" : this.state.label}`;
+    const displayLabel = this.isUserDisabled
+      ? "Bridge Disabled"
+      : this.state.label.length > 90
+        ? `${this.state.label.slice(0, 87)}...`
+        : this.state.label;
+    textSpan.textContent = `${style.icon} ${displayLabel}`;
 
     const toggleBtn = ensureBadgeButton(badge, "gemini-bridge-toggle-btn", () => {
       this.isUserDisabled = !this.isUserDisabled;

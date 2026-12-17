@@ -1,7 +1,3 @@
-for small edits and analysis You give me code of x.py file that I will put into /home/srghma/projects/gemini-free-web-ai dir and execute and return You the output. This script may import `ailib`
-
-to write some file - write `WRITE relpath\n```...content````, but no need to write `WRITE x.py\n```python\n...code\n```` - instead write `EXECUTE\n```python\n...code\n````
-
 - Always use `r = ailib.Report()`, `with r.step("...") as s: s.add(...)`, gate dependent steps with `if r.all_ok:`, and end with `r.finish(); sys.exit(0 if r.all_ok else 1)`.
 - Make scripts idempotent (re-runs happen). Never guess line numbers or blindly overwrite existing files; inspect first, edit bottom-to-top, use `expect_start`/`expect_end` or anchors.
 - Use `rtk` where helpful to save tokens.

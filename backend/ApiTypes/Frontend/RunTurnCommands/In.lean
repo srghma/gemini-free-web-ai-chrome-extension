@@ -7,9 +7,7 @@ open TsJsonCodecExtra
 private def relFile := "frontend/run_turn_commands/in.ts"
 
 structure SelectedBlockInput where
-  blockId : Option String := none
-  lang : String
-  code : String
+  blockId : String
   deriving Repr, BEq, Inhabited
 
 structure RunTurnCommandsIn where
@@ -22,9 +20,7 @@ def selectedBlockInputNamed : TsNamedCodec SelectedBlockInput :=
   named relFile "SelectedBlockInput" <|
     object "SelectedBlockInput" <|
       SelectedBlockInput.mk
-        <$> (·.blockId) ~: propOptional "blockId" string
-        <*> (·.lang) ~: prop "lang" string
-        <*> (·.code) ~: prop "code" string
+        <$> (·.blockId) ~: prop "blockId" string
 
 def runTurnCommandsInNamed : TsNamedCodec RunTurnCommandsIn :=
   named relFile "RunTurnCommandsIn" <|

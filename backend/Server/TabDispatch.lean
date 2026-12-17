@@ -70,37 +70,6 @@ private def extractCommandsFromParseResult (res : ParseResult) : Array ToolComma
 def extractTurnAutoCommands (turn : ExtractedTurn) : Array ToolCommand :=
   extractCommandsFromParseResult (AiResponseParser.parseResponse (turnFullMarkdown turn))
 
-/-- Extract commands from a single standalone code block (`tool_calls`, executable language, or empty). -/
-def extractSingleBlockCommands (lang code : String) : Except String (Array ToolCommand) :=
-  let trimmed := code.trimAscii.copy
-  if trimmed.isEmpty then
-    .error "Code block is empty"
-  else
-    let norm := lang.trimAscii.copy.toLower
-    if norm == "tool_calls" || norm == "tool_call" || norm == "toolcalls" then
-      let cmds := extractCommandsFromParseResult (AiResponseParser.parseResponse s!"```tool_calls\n{trimmed}\n```")
-      if cmds.isEmpty then .error "No valid tool calls found in block"
-      else .ok cmds
-    else
-      match ExecutableByServerCodeLang.fromFenceTag? norm.toSlice with
-      | some execLang =>
-        match NonEmptyStringSlice.fromString? trimmed with
-        | some codeNes => .ok #[.core (.execute execLang codeNes ValidMinutesDuration.default1h)]
-        | none => .error "Code block is empty"
-      | none =>
-        if norm == "json" || norm.isEmpty then
-          let cmds := extractCommandsFromParseResult (AiResponseParser.parseResponse s!"```tool_calls\n{trimmed}\n```")
-          if !cmds.isEmpty then
-            .ok cmds
-          else if norm.isEmpty then
-            match NonEmptyStringSlice.fromString? trimmed with
-            | some codeNes => .ok #[.core (.execute .python codeNes ValidMinutesDuration.default1h)]
-            | none => .error "Code block is empty"
-          else
-            .error s!"Unsupported code block language: {lang}"
-        else
-          .error s!"Unsupported code block language: {lang}"
-
 /-- Extract manual commands from a turn (explicit commands if present, else runnable code blocks). -/
 def extractTurnManualCommands (turn : ExtractedTurn) : Array ToolCommand :=
   let res := AiResponseParser.parseResponse (turnFullMarkdown turn)
@@ -160,18 +129,17 @@ def checkAndDispatchSettledTurns (rt : RuntimeState) (tabId : String) : IO Unit 
   rt.addLog s!"Found {cmds.size} command(s) in turn {suffix6 latest.id} for [{tabId}]" .info
   discard <| enqueueCommandBatch rt tabId cmds true none .execute
 
-def dispatchCodeBlockExecution (rt : RuntimeState) (tabId blockId lang code : String)
+def dispatchCodeBlockExecution (rt : RuntimeState) (tabId turnId blockId : String)
     (autoSubmit : Bool := false) : IO (Except String Unit) := do
-  match extractSingleBlockCommands lang code with
-  | .error msg => return .error msg
-  | .ok cmds =>
-    let norm := lang.trimAscii.copy.toLower
-    if norm == "tool_calls" || norm == "tool_call" || norm == "toolcalls" then
-      rt.addLog s!"Queued {cmds.size} tool call(s) for [{tabId}]" .info
-    else
-      rt.addLog s!"Queued {norm.toUpper} code block for [{tabId}]" .info
-    discard <| enqueueCommandBatch rt tabId cmds autoSubmit (some blockId) .execute
-    return .ok ()
+  let some t ← rt.getTab? tabId | return .error "Tab not found"
+  let some turn := t.turns.find? (·.id == turnId) | return .error s!"Turn not found: {turnId}"
+  let some cmds := extractTurnSegmentCommands turn blockId
+    | return .error s!"Segment not found in turn {turnId}: {blockId}"
+  if cmds.isEmpty then
+    return .error s!"Segment {blockId} has no executable commands"
+  rt.addLog s!"Queued {cmds.size} command(s) from {blockId} for [{tabId}]" .info
+  discard <| enqueueCommandBatch rt tabId cmds autoSubmit (some blockId) .execute
+  return .ok ()
 
 def dispatchCodeBlockWrite (rt : RuntimeState) (tabId blockId path code : String) :
     IO (Except String Unit) := do
@@ -187,22 +155,23 @@ def dispatchCodeBlockWrite (rt : RuntimeState) (tabId blockId path code : String
 def dispatchTurnManualCommands (rt : RuntimeState) (tabId turnId : String)
     (selectedBlocks? : Option (Array SelectedBlockInput)) : IO (Except String Unit) := do
   let some t ← rt.getTab? tabId | return .error "Tab not found"
+  let some turn := t.turns.find? (·.id == turnId) | return .error "Turn not found"
   match selectedBlocks? with
   | some blocks =>
     if !blocks.isEmpty then
       let mut allCmds : Array ToolCommand := #[]
       for b in blocks do
-        if let .ok cmds := extractSingleBlockCommands b.lang b.code then
-          allCmds := allCmds ++ cmds
+        match extractTurnSegmentCommands turn b.blockId with
+        | some cmds => allCmds := allCmds ++ cmds
+        | none => return .error s!"Segment not found in turn {turnId}: {b.blockId}"
       if allCmds.isEmpty then
         return .error "No executable commands in selected block(s)"
-      let singleBlockId? := if blocks.size == 1 then blocks[0]!.blockId else none
+      let singleBlockId? := if blocks.size == 1 then some blocks[0]!.blockId else none
       rt.addLog s!"Manually dispatched {allCmds.size} selected command(s) for [{tabId}]" .info
       discard <| enqueueCommandBatch rt tabId allCmds true singleBlockId? .execute
       return .ok ()
   | none => pure ()
 
-  let some turn := t.turns.find? (·.id == turnId) | return .error "Turn not found"
   let cmds := extractTurnManualCommands turn
   if cmds.isEmpty then
     return .error "No executable commands found in turn"

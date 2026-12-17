@@ -8,10 +8,7 @@ import type { ExtractedTurn, PreferenceVoteData, PromptBoxStatus, ProviderId } f
 import type { StatusBadgeManager } from "../ui/statusBadge";
 
 export type ExtensionWsOut =
-  | StatusRunningOut
-  | SubmitPromptOut
-  | SelectVariantOut
-  | TriggerExportOut;
+  StatusRunningOut | SubmitPromptOut | SelectVariantOut | TriggerExportOut;
 
 export interface InitialDataPayload {
   title: string;

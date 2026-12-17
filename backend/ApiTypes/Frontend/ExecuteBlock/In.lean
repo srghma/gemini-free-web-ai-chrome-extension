@@ -8,9 +8,8 @@ private def relFile := "frontend/execute_block/in.ts"
 
 structure ExecuteBlockIn where
   tabId : String
+  turnId : String
   blockId : String
-  lang : String
-  code : String
   autoSubmit : Bool := false
   deriving Repr, BEq, Inhabited
 
@@ -19,9 +18,8 @@ def executeBlockInNamed : TsNamedCodec ExecuteBlockIn :=
     object "ExecuteBlockIn" <|
       ExecuteBlockIn.mk
         <$> (·.tabId) ~: prop "tabId" string
+        <*> (·.turnId) ~: prop "turnId" string
         <*> (·.blockId) ~: prop "blockId" string
-        <*> (·.lang) ~: prop "lang" string
-        <*> (·.code) ~: prop "code" string
         <*> (·.autoSubmit) ~: propDefault "autoSubmit" false boolean
 
 def inDecls : List TsDecl := [executeBlockInNamed.decl]

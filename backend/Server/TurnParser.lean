@@ -62,19 +62,6 @@ private def commandToSegment (id : String) (cmd : Command) : ParsedTurnSegmentDt
       detectedPath := some path.toString
       isBatchExecutable := true }
 
-private def formatToolCommandLine : ToolCommand → String
-  | .core (.execute lang code _) => s!"[{lang.toFenceTag}] {code.toString}"
-  | .core (.write path code _) => s!"WRITE {path.toString} ({code.toString.length} chars)"
-  | .core (.cd path) => s!"CD {path.toString}"
-  | .core (.delete path) => s!"DELETE {path.toString}"
-  | .ailib (.writeNewFile path content _) => s!"WRITE {path.toString} ({content.length} chars)"
-  | .ailib (.replaceText path _ _ _) => s!"REPLACE {path.toString}"
-  | .ailib (.replaceLines path _ _ _ _ _) => s!"REPLACE_LINES {path.toString}"
-  | .ailib (.rm path) => s!"DELETE {path.toString}"
-  | .ailib (.run cmd _ _ _ _ _) => s!"RUN {cmd.toString}"
-  | .ailib (.git args _ _ _ _) => s!"GIT {String.intercalate " " args}"
-  | .ailib _ => "ailib tool command"
-
 private def isWriteToolCommand : ToolCommand → Option ApplyExtractFileInput
   | .core (.write path code _) => some { relativePath := path.toString, content := code.toString }
   | .ailib (.writeNewFile path content _) => some { relativePath := path.toString, content := content }
@@ -122,7 +109,7 @@ def parseTurnToDto (turn : ExtractedTurn) : ParsedTurnDto :=
         for tc in validCmds do
           if (isWriteToolCommand tc).isSome then
             fileCount := fileCount + 1
-        let summaryText := String.intercalate "\n" (validCmds.map formatToolCommandLine)
+        let summaryText := AiResponseParser.formatToolEntriesLines cmds
         segments := segments.push {
           id := segId
           kind := .toolCalls
@@ -149,6 +136,25 @@ def parseTurnToDto (turn : ExtractedTurn) : ParsedTurnDto :=
       batchCommandCount := batchCount
       extractableFileCount := fileCount
     }
+
+/-- Extract typed `ToolCommand`s for a specific parsed segment ID (`"{turn.id}_seg_{idx}"`) without re-parsing display text. -/
+def extractTurnSegmentCommands (turn : ExtractedTurn) (segmentId : String) : Option (Array ToolCommand) :=
+  let res := AiResponseParser.parseResponse (turnFullMarkdown turn)
+  Id.run do
+    let mut idx : Nat := 0
+    for segRes in res do
+      let segId := s!"{turn.id}_seg_{idx}"
+      idx := idx + 1
+      if segId == segmentId then
+        match segRes with
+        | .ok (.command cmd) => return some #[.core cmd]
+        | .ok (.toolCalls cmds) =>
+          let validCmds := cmds.toList.filterMap (fun x => match x with | .ok tc => some tc | .error _ => none)
+          return some validCmds.toArray
+        | .ok (.code (.known (.executable execLang)) codeNes _) =>
+          return some #[.core (.execute execLang codeNes ValidMinutesDuration.default1h)]
+        | _ => return some #[]
+    return none
 
 /-- Extract writable file items from a turn for `planExtract`. -/
 def extractTurnFilesForPlan (turn : ExtractedTurn) : Array ApplyExtractFileInput :=

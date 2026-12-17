@@ -73,4 +73,40 @@ describe("ChatGPT SSE & Request Parser", () => {
       expect(res.error.type).toBe("all-lines-unparsable");
     }
   });
+
+  it("preserves initial parts in assistant v.message snapshot before append patches (real v1 stream)", () => {
+    const sse = [
+      'event: delta_encoding',
+      'data: "v1"',
+      'event: delta',
+      'data: {"p":"","o":"add","v":{"message":{"id":"u1","author":{"role":"user"},"content":{"content_type":"text","parts":["hi"]}}}}',
+      'event: delta',
+      'data: {"v":{"message":{"id":"a0","author":{"role":"assistant"},"content":{"content_type":"model_editable_context","model_set_context":""},"metadata":{"is_visually_hidden_from_conversation":true}}}}',
+      'event: delta',
+      'data: {"v":{"message":{"id":"a1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Hi"]},"status":"in_progress"},"channel":"final"}}',
+      'event: delta',
+      'data: {"o":"patch","v":[{"p":"/message/content/parts/0","o":"append","v":"! 👋 What are we working on today?"},{"p":"/message/metadata/model_dil_v2/fallbackMarkdown","o":"append","v":"\\\\!"}]}',
+      'event: delta',
+      'data: {"v":[{"p":"/message/status","o":"replace","v":"finished_successfully"},{"p":"/message/end_turn","o":"replace","v":true}]}',
+      'data: {"type":"message_stream_complete"}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(parseChatGptSse(sse)).toEqual({
+      t: "ok",
+      v: "Hi! 👋 What are we working on today?",
+    });
+  });
+
+  it("errors loudly on unhandled remove patch instead of silently ignoring", () => {
+    const sse = [
+      'data: {"v":{"message":{"id":"a1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Hi"]}}}}',
+      'data: {"p":"/message/content/parts/0","o":"remove","v":null}',
+      "data: [DONE]",
+    ].join("\n");
+    const res = parseChatGptSse(sse);
+    expect(res.t).toBe("error");
+    if (res.t === "error") {
+      expect(res.error.type).toBe("unparsable-event");
+    }
+  });
 });

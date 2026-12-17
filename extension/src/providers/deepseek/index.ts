@@ -162,7 +162,10 @@ export const deepSeekProvider: ChatProvider = {
 
   parseStreamCandidates(rawResponse) {
     const parsed = parseDeepSeekSse(rawResponse);
-    if (parsed.t !== "ok" || parsed.v.trim().length === 0) return [];
+    if (parsed.t !== "ok") {
+      throw new Error(`[DeepSeek SSE Error] ${JSON.stringify(parsed.error)}`);
+    }
+    if (parsed.v.trim().length === 0) return [];
     return [parsed.v];
   },
 

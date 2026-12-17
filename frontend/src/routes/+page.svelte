@@ -107,8 +107,8 @@
 								autoExecute={bridge.selectedTab.autoExecute}
 								runningBlocks={bridge.runningBlocks}
 								codeResults={bridge.codeResults}
-								onExecuteBlock={(bId, lang, code) =>
-									bridge.executeBlock(bridge.selectedTab!.tabId, bId, lang, code)}
+								onExecuteBlock={(turnId, bId) =>
+									bridge.executeBlock(bridge.selectedTab!.tabId, turnId, bId, false)}
 								onWriteBlock={(bId, path, code) =>
 									bridge.writeBlock(bridge.selectedTab!.tabId, bId, path, code)}
 								onExtractMessage={(tId, turnId) => bridge.openExtractModal(tId, turnId)}

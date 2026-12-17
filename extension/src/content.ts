@@ -1,14 +1,22 @@
 import { detectProvider } from "./providers/registry";
 import type {
-  BridgeGenerationChunkDetail,
   BridgeGenerationEndDetail,
   BridgeGenerationStartDetail,
   ExtractedTurn,
   PreferenceVoteData,
+  ProviderId,
 } from "./types";
 import { AutoScrollManager } from "./ui/autoScroll";
 import { StatusBadgeManager } from "./ui/statusBadge";
 import { BridgeWebSocket } from "./ws/client";
+
+interface BridgeGenerationErrorDetail {
+  provider?: ProviderId;
+  transport?: string;
+  url?: string;
+  error?: string;
+  status?: number;
+}
 
 (() => {
   const provider = detectProvider();
@@ -21,7 +29,6 @@ import { BridgeWebSocket } from "./ws/client";
   let lastNetworkReqPayload: unknown = null;
   let turnsHistory: ExtractedTurn[] = [];
   let isNetworkStreaming = false;
-  let lastChunkBroadcastAt = 0;
   let lastHref = location.href;
   let hydrationObserver: MutationObserver | null = null;
   let hydrationTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -78,7 +85,7 @@ import { BridgeWebSocket } from "./ws/client";
     const nextPath = location.pathname;
     lastHref = location.href;
 
-    // If navigating from root "/" into a newly created chat while streaming/just-started, keep turnsHistory
+    // If navigating from root "/" into a newly created chat while generating/just-started, keep turnsHistory
     const isNewChatTransition = prevPath === "/" && (isNetworkStreaming || turnsHistory.length > 0);
     if (!isNewChatTransition && !isNetworkStreaming && prevPath !== nextPath) {
       turnsHistory = [];
@@ -151,9 +158,15 @@ import { BridgeWebSocket } from "./ws/client";
 
   window.addEventListener("bridge_generation_start", ((e: Event) => {
     const ce = e as CustomEvent<BridgeGenerationStartDetail>;
+    if (!ce.detail) {
+      const errMsg = "[Bridge] bridge_generation_start missing event detail";
+      console.error(new Error(errMsg));
+      statusBadge.setError(errMsg);
+      return;
+    }
     isNetworkStreaming = true;
-    currentModel = ce.detail?.model || currentModel;
-    lastNetworkReqPayload = ce.detail?.payload ?? lastNetworkReqPayload;
+    currentModel = ce.detail.model || currentModel;
+    lastNetworkReqPayload = ce.detail.payload ?? lastNetworkReqPayload;
 
     if (lastNetworkReqPayload) {
       const parsedTurns = provider.parseRequestTurns(lastNetworkReqPayload);
@@ -173,30 +186,40 @@ import { BridgeWebSocket } from "./ws/client";
     autoScroll.scrollToBottom();
   }) as EventListener);
 
-  window.addEventListener("bridge_generation_chunk", ((e: Event) => {
-    const ce = e as CustomEvent<BridgeGenerationChunkDetail>;
-    if (!isNetworkStreaming) return;
-    const now = Date.now();
-    if (now - lastChunkBroadcastAt < 400) return;
-    lastChunkBroadcastAt = now;
-
-    const candidates = provider.parseStreamCandidates(ce.detail?.rawResponse || "");
-    const partial = candidates[0];
-    if (!partial) return;
-
-    const previewTurns = [...turnsHistory, createAiTurn(partial, "streaming")];
-    sendChatUpdate({ isPrinting: true, isStreaming: true, turns: previewTurns });
-    autoScroll.scrollToBottom();
-  }) as EventListener);
-
   window.addEventListener("bridge_generation_end", ((e: Event) => {
     const ce = e as CustomEvent<BridgeGenerationEndDetail>;
     isNetworkStreaming = false;
-    currentModel = ce.detail?.model || currentModel;
-    lastNetworkReqPayload = ce.detail?.requestPayload ?? lastNetworkReqPayload;
+    if (!ce.detail || typeof ce.detail.fullResponse !== "string") {
+      const errMsg = "[Bridge] bridge_generation_end missing fullResponse in event detail";
+      console.error(new Error(errMsg), ce.detail);
+      statusBadge.setError(errMsg);
+      sendChatUpdate({ isPrinting: false, isStreaming: false });
+      return;
+    }
+    currentModel = ce.detail.model || currentModel;
+    lastNetworkReqPayload = ce.detail.requestPayload ?? lastNetworkReqPayload;
 
-    const rawResponse = ce.detail?.fullResponse || "";
-    const candidates = provider.parseStreamCandidates(rawResponse);
+    const rawResponse = ce.detail.fullResponse;
+    let candidates: string[];
+    try {
+      candidates = provider.parseStreamCandidates(rawResponse);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[Bridge] Stream parse error:", err, { tail: rawResponse.slice(-400) });
+      statusBadge.setError(msg);
+      sendChatUpdate({ isPrinting: false, isStreaming: false });
+      return;
+    }
+
+    const domVote = candidates.length === 0 ? (provider.detectPreferenceVote?.() ?? null) : null;
+    if (candidates.length === 0 && !domVote) {
+      const errMsg = `[Bridge] ${provider.id} parser returned 0 candidates (${rawResponse.length} chars)`;
+      console.error(new Error(errMsg), { tail: rawResponse.slice(-400) });
+      statusBadge.setError(errMsg);
+      sendChatUpdate({ isPrinting: false, isStreaming: false });
+      return;
+    }
+
     const preferenceVote = commitCandidates(candidates);
     const promptStatus = provider.getPromptBoxStatus(false);
 
@@ -215,11 +238,22 @@ import { BridgeWebSocket } from "./ws/client";
     autoScroll.scrollToBottom();
   }) as EventListener);
 
-  window.addEventListener("bridge_generation_error", () => {
+  window.addEventListener("bridge_generation_error", ((e: Event) => {
+    const ce = e as CustomEvent<BridgeGenerationErrorDetail>;
     isNetworkStreaming = false;
-    statusBadge.setReady("Generation Error");
+    if (!ce.detail) {
+      const errMsg = "[Bridge] bridge_generation_error missing event detail";
+      console.error(new Error(errMsg));
+      statusBadge.setError(errMsg);
+      sendChatUpdate({ isPrinting: false, isStreaming: false });
+      return;
+    }
+    const msg =
+      ce.detail.error || (ce.detail.status ? `HTTP ${ce.detail.status}` : "Generation Error");
+    console.error("[Bridge] Generation error:", msg, ce.detail);
+    statusBadge.setError(msg);
     sendChatUpdate({ isPrinting: false, isStreaming: false });
-  });
+  }) as EventListener);
 
   wsClient.setInitialDataProvider(() => {
     if (turnsHistory.length === 0) {

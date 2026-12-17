@@ -72,7 +72,9 @@ backend-exe-server:
 
 backend-test:
     cd backend && lake exe ai-response-parser-spec
-    cd backend && lake exe server-spec
+    # Build the `server` binary first: `server-spec` spawns `.lake/build/bin/server` directly
+    # so it avoids `lake exe` startup/job-check overhead and fails loudly if missing.
+    cd backend && lake build server && lake exe server-spec
 
 backend-check:
     python3 backend/check-modules.py

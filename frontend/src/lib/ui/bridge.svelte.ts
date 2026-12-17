@@ -307,17 +307,16 @@ class BridgeUiStore {
     this.send({ tag: "setAutoExecute", value: { tabId, autoExecute } });
   }
 
-  executeBlock(
-    tabId: string,
-    blockId: string,
-    lang: string,
-    code: string,
-    autoSubmit = false,
-  ): void {
+  executeBlock(tabId: string, turnId: string, blockId: string, autoSubmit = false): void {
     this.runningBlocks = { ...this.runningBlocks, [blockId]: true };
     this.send({
       tag: "executeBlock",
-      value: { tabId, blockId, lang, code, autoSubmit },
+      value: {
+        tabId,
+        turnId,
+        blockId,
+        autoSubmit,
+      },
     });
   }
 
