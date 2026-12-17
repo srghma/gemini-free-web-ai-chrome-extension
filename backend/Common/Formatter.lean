@@ -1,8 +1,12 @@
 module
 
+public import NonEmpty.String.Basic
+
 @[expose] public section
 
 namespace Common
+
+open NonEmpty.String
 
 /-- Strip ANSI CSI escape sequences (`ESC [ ... finalByte`). -/
 def stripAnsi (s : String) : String := Id.run do
@@ -34,9 +38,6 @@ def truncateOutput (s : String) (maxChars : Nat := 12000) : String :=
     let omitted := s.length - (head.length + tail.length)
     s!"{head}\n... [truncated {omitted} chars] ...\n{tail}"
 
-def isSilentOnSuccess (langUpper : String) : Bool :=
-  langUpper == "CD" || langUpper == "WRITE_FILE" || langUpper == "WRITE" || langUpper == "DELETE_FILE" || langUpper == "DELETE"
-
 /-- Combine stdout and stderr cleanly into a single output string. -/
 def combineStdoutStderr (stdout stderr : String) : String :=
   let out := stdout.trimAsciiEnd.copy
@@ -45,20 +46,18 @@ def combineStdoutStderr (stdout stderr : String) : String :=
   else if err.isEmpty then out
   else out ++ "\n" ++ err
 
-/-- Format execution output into the AI reply block (`PREVIOUS_<LANG>_OUTPUT` / `ERROR` / `TIMEOUT`). -/
+/-- Format a concise execution result for the AI, preserving status and captured output. -/
 def formatExecutionReply (lang : String) (exitCode : UInt32) (timedOut : Bool) (rawOutput : String)
-    (maxChars : Nat := 12000) : String :=
+    (maxChars : Nat := 12000) : NonEmptyString :=
   let langUpper := (if lang.trimAscii.isEmpty then "PYTHON" else lang.trimAscii.copy).toUpper
   let clean := stripAnsi rawOutput
   let output := (truncateOutput clean maxChars).trimAscii.copy
-  if timedOut then
-    (s!"PREVIOUS_{langUpper}_TIMEOUT\n{output}").trimAscii.copy
-  else if exitCode != 0 then
-    (s!"PREVIOUS_{langUpper}_ERROR (status={exitCode})\n{output}").trimAscii.copy
-  else if isSilentOnSuccess langUpper then
-    ""
-  else
-    (s!"PREVIOUS_{langUpper}_OUTPUT\n{output}").trimAscii.copy
+  let result :=
+    if timedOut then s!"TIMEOUT ({langUpper})\n{output}"
+    else if exitCode != 0 then s!"ERROR ({langUpper}, exit={exitCode})\n{output}"
+    else s!"OK ({langUpper})\n{output}"
+  (NonEmptyString.fromString? result.trimAscii.copy).getD
+    ⟨"OK (no output)", by decide⟩
 
 /-- Join non-empty execution replies with blank lines. -/
 def groupReplies (replies : List String) : String :=

@@ -61,7 +61,16 @@ def sendAutoReplyWithRateLimit (rt : RuntimeState) (tabId composite : String) : 
 def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
   removeBatchTracker rt tr.batchId
   rt.removeRunningBlock tr.blockId?
-  let composite := Common.groupReplies tr.replies.toList
+  let replies := Common.groupReplies tr.replies.toList
+  let writeOutput :=
+    if tr.total > 1 then String.intercalate "\n\n" tr.batchOutputs.toList else tr.lastOutput
+  let fallback : NonEmpty.String.NonEmptyString :=
+    ⟨"Command batch completed without output.", by decide⟩
+  let fallback :=
+    if tr.action == .write && !writeOutput.isEmpty then
+      (NonEmpty.String.NonEmptyString.fromString? s!"OK (WRITE)\n{writeOutput}").getD fallback
+    else fallback
+  let autoComposite := (NonEmpty.String.NonEmptyString.fromString? replies).getD fallback
   if tr.cancelled then
     -- Preserve captured output in codeResults (with cancelled = true) and never submit to AI.
     if let some bid := tr.blockId? then
@@ -78,7 +87,7 @@ def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
         output := combinedOut
         lang := if multi then "tool_calls" else tr.lastLang
         path := tr.lastPath
-        formattedReply := if composite.isEmpty then none else some composite
+        formattedReply := if replies.isEmpty then none else some replies
       }
     rt.addLog s!"Cancelled batch for [{tr.tabId}] (suppressed AI reply)" .warn
     rt.broadcastTaskUpdated
@@ -101,18 +110,15 @@ def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
         output := combinedOut
         lang := if multi then "tool_calls" else tr.lastLang
         path := tr.lastPath
-        formattedReply := if composite.isEmpty then none else some composite
+        formattedReply := if replies.isEmpty then none else some replies
       }
   else
     let mut replySubmitted := false
-    if !composite.isEmpty then
-      if ← sendAutoReplyWithRateLimit rt tr.tabId composite then
-        replySubmitted := true
-        rt.addLog s!"Dispatched grouped replies ({tr.total} cmds) to prompt box [{tr.tabId}]" .success
-      else
-        rt.addLog s!"Failed to dispatch replies to [{tr.tabId}] (extension offline)" .warn
+    if ← sendAutoReplyWithRateLimit rt tr.tabId autoComposite.toString then
+      replySubmitted := true
+      rt.addLog s!"Dispatched grouped replies ({tr.total} cmds) to prompt box [{tr.tabId}]" .success
     else
-      rt.addLog s!"Batch completed with no reply output for [{tr.tabId}]" .info
+      rt.addLog s!"Failed to dispatch replies to [{tr.tabId}] (extension offline)" .warn
     if !replySubmitted then
       if !(← hasActiveOrQueuedCommandBatch rt tr.tabId) then
         schedulePromptQueueDrain rt tr.tabId
@@ -120,7 +126,7 @@ def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
   rt.broadcastChatUpdated tr.tabId
   rt.bumpVersion
 
-def formatTaskOutputReply (task : Task) (r : TaskResult) (rawCombined : String) : IO String := do
+def formatTaskOutputReply (task : Task) (r : TaskResult) (rawCombined : String) : IO NonEmpty.String.NonEmptyString := do
   let truncatedForPrompt ← saveAndTruncateOutput task.langLabel rawCombined task.tabId
   return Common.formatExecutionReply task.langLabel r.exitCode r.timedOut truncatedForPrompt
 
@@ -199,7 +205,7 @@ def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Opt
 
   let tr? ← updateBatchTracker rt task.batchId fun tr =>
     let nextCompleted := tr.completedCount + 1 + droppedTasks.size
-    let nextReplies := if reply.isEmpty then tr.replies else tr.replies.push reply
+    let nextReplies := tr.replies.push reply.toString
     let nextOutputs :=
       if tr.total > 1 then
         tr.batchOutputs.push (s!"[{tr.completedCount + 1}/{tr.total}] {task.langLabel.toUpper} (exit {r'.exitCode})\n{combinedOut}".trimAscii.copy)

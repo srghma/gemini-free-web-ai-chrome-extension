@@ -478,6 +478,7 @@ def e2eServerSpec : Spec :=
             | .chatsStateSnapshot s => some s
             | _ => none
           check "initial snapshot empty tabs" (snap.tabs.isEmpty)
+          let baselineTasksCompleted := snap.tasksCompleted
 
           -- 3. WebSocket /ws tab_connected pushes chatCreated with server-parsed turns
           let ws ← LeanTea.Net.WebSocket.connect s!"ws://127.0.0.1:{srv.port.toNat}/ws"
@@ -536,11 +537,103 @@ def e2eServerSpec : Spec :=
           check "WS received status running" (f1.contains "\"status\":\"running\"")
           check "WS received submit_prompt with live_ws_ok" (f2.contains "\"command\":\"submit_prompt\"" && f2.contains "live_ws_ok")
           let tu1 ← recvUiUntil uiWs fun
-            | .taskUpdated t => if t.queueDepth == 0 && t.tasksCompleted >= 1 then some t else none
+            | .taskUpdated t => if t.queueDepth == 0 then some t else none
             | _ => none
-          check "1 task completed via /ui subscription" (tu1.tasksCompleted == 1)
+          check "exactly one new task completed via /ui subscription"
+            (tu1.tasksCompleted == baselineTasksCompleted + 1)
 
-          -- 6. /ui executeBlock + cancelTask preserves stdout & suppresses AI reply
+          -- 6. Auto-executed WRITE-only batches report their result to the AI.
+          let writeOnlyMsg := Json.mkObj [
+            ("event", .str "tab_chat_update"),
+            ("tabId", .str "tab_e2e"),
+            ("isPrinting", .bool false),
+            ("turns", .arr #[
+              Json.mkObj [
+                ("id", .str "hist_1"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```\n\nWRITE sub/new.txt\n```txt\nabc\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "live_2"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho live_ws_ok\n```"), ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "write_only"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "```tool_calls\n[{\"name\":\"write_new_file\",\"arguments\":{\"path\":\"sub/only-write.txt\",\"content\":\"created\"}}]\n```"),
+                ("codeBlocks", .arr #[])
+              ]
+            ])
+          ]
+          LeanTea.Net.WebSocket.sendText ws writeOnlyMsg.compress
+          let writeFrame1 ← LeanTea.Net.WebSocket.recvText ws
+          let writeFrame2 ← LeanTea.Net.WebSocket.recvText ws
+          let writeReply := if writeFrame1.contains "submit_prompt" then writeFrame1 else writeFrame2
+          check "write-only Auto-Exec submits success output" (writeReply.contains "submit_prompt" && writeReply.contains "OK (WRITE)" && writeReply.contains "CREATE:")
+          check "write-only Auto-Exec created file" ((← IO.FS.readFile (dir / "sub" / "only-write.txt")) == "created")
+
+          -- 7. Malformed calls are reported to the AI; a subsequent turn still auto-executes.
+          let invalidCallMsg := Json.mkObj [
+            ("event", .str "tab_chat_update"), ("tabId", .str "tab_e2e"), ("isPrinting", .bool false),
+            ("turns", .arr #[
+              Json.mkObj [
+                ("id", .str "hist_1"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```\n\nWRITE sub/new.txt\n```txt\nabc\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "live_2"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho live_ws_ok\n```"), ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "write_only"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "```tool_calls\n[{\"name\":\"write_new_file\",\"arguments\":{\"path\":\"sub/only-write.txt\",\"content\":\"created\"}}]\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "invalid_call"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "```tool_calls\n[{\"name\":\"edit_file\", {\"path\":\"f.txt\",\"old_string\":\"before\",\"new_string\":\"after\"}}]\n```"),
+                ("codeBlocks", .arr #[])
+              ]
+            ])
+          ]
+          LeanTea.Net.WebSocket.sendText ws invalidCallMsg.compress
+          let invalidReply ← LeanTea.Net.WebSocket.recvText ws
+          check "invalid tool call is reported" (invalidReply.contains "submit_prompt" && invalidReply.contains "Malformed tool_calls JSON")
+
+          let afterInvalidMsg := Json.mkObj [
+            ("event", .str "tab_chat_update"), ("tabId", .str "tab_e2e"), ("isPrinting", .bool false),
+            ("turns", .arr #[
+              Json.mkObj [
+                ("id", .str "hist_1"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```\n\nWRITE sub/new.txt\n```txt\nabc\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "live_2"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho live_ws_ok\n```"), ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "write_only"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "```tool_calls\n[{\"name\":\"write_new_file\",\"arguments\":{\"path\":\"sub/only-write.txt\",\"content\":\"created\"}}]\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "invalid_call"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "```tool_calls\n[{\"name\":\"edit_file\", {\"path\":\"f.txt\",\"old_string\":\"before\",\"new_string\":\"after\"}}]\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "after_invalid"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho continued_after_invalid\n```"), ("codeBlocks", .arr #[])
+              ]
+            ])
+          ]
+          LeanTea.Net.WebSocket.sendText ws afterInvalidMsg.compress
+          let continuedFrame1 ← LeanTea.Net.WebSocket.recvText ws
+          let continuedFrame2 ← LeanTea.Net.WebSocket.recvText ws
+          check "Auto-Exec continues on the next AI turn" ((continuedFrame1 ++ continuedFrame2).contains "continued_after_invalid")
+
+          -- 8. /ui executeBlock + cancelTask preserves stdout & suppresses AI reply
           let cancelTurnMsg := Json.mkObj [
             ("event", .str "tab_chat_update"),
             ("tabId", .str "tab_e2e"),
