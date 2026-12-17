@@ -3,7 +3,7 @@ import TsJsonCodecExtra
 
 open TsJsonCodecExtra
 
-private def cleanTsDir (dir : System.FilePath) : IO Unit := do
+private partial def cleanTsDir (dir : System.FilePath) : IO Unit := do
   if ← dir.pathExists then
     for entry in ← dir.readDir do
       let p := entry.path

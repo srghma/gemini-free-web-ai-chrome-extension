@@ -99,7 +99,7 @@ def main() -> int:
 
     all_lean = {
         p for p in BACKEND_DIR.rglob("*.lean")
-        if ".lake" not in p.parts
+        if not any(part.startswith(".") for part in p.relative_to(BACKEND_DIR).parts)
     }
     # Top-level barrels for exe-only dirs are also considered entrypoints if present
     for d in DIRS:

@@ -236,12 +236,16 @@ macro_rules
     let tsList ← `([$casesExprs,*])
     `({ codec := Codec.codec'
           (fun (j : Lean.Json) =>
-            JsonCodec.mapDecodeErr (.named $name) do
-              let _obj ← JsonCodec.jobject.decode j
-              let _tag ← (JsonCodec.prop $tagKey JsonCodec.string).decode _obj
-              match _tag with
-              $decAlts:matchAlt*
-              | _ => .error (.atKey $tagKey (.unexpectedValue (.str _tag))))
+            JsonCodec.mapDecodeErr (.named $name)
+              (match JsonCodec.jobject.decode j with
+                | .error _e => .error _e
+                | .ok _obj =>
+                  match (JsonCodec.prop $tagKey JsonCodec.string).decode _obj with
+                  | .error _e => .error _e
+                  | .ok _tag =>
+                    match _tag with
+                    $decAlts:matchAlt*
+                    | _ => .error (.atKey $tagKey (.unexpectedValue (.str _tag)))))
           (fun (v : $ty) =>
             match v with
             $encAlts:matchAlt*)
