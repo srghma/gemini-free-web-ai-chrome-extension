@@ -251,6 +251,12 @@ def sendQueuedPromptNow (rt : RuntimeState) (tabId itemId : String) : IO Bool :=
   | none => return false
   | some idx =>
     let some item := t.promptQueue[idx]? | return false
+    match ← tryConsumeRateLimit rt tabId with
+    | .error waitMs =>
+      let maxRpm ← rt.maxRpm.get
+      rt.addLog s!"[{tabId}] Rate limited ({maxRpm} RPM); wait {waitMs}ms before sending queued prompt" .warn
+      return false
+    | .ok () => pure ()
     if ← rt.sendSubmitPrompt tabId item.text then
       discard <| rt.modifyTab tabId fun cur =>
         let filtered := cur.promptQueue.filter (·.id != item.id)

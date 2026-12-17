@@ -6,7 +6,7 @@
 
 - Logging: `log_section(t)`, `log_ok(m)`, `log_warn(m)`, `log_err(m)`
 - Files (1-indexed):
-  - `show_lines(path, from_line, to_line, numbered=False)`
+  - `show_lines(path, from_line, to_line, numbered=5)`
   - `show_match(path, pattern, before=2, after=10, regex=False, numbered=False)`
   - `find_lines(path, pattern, regex=False) -> list[int]`, `find_line(path, pattern, regex=False, unique=True) -> int`
   - `replace_lines(path, from_line, to_line, new_text, expect_start=None, expect_end=None)`
@@ -18,7 +18,7 @@
   - `replace_regex(path, pattern, repl, count=1)`, `insert_before(path, anchor, text)`, `insert_after(path, anchor, text)`
   - `write_new_file(path, content, skip_if_exists=False)`
 - Commands (strip ANSI, `tail=0` for full output):
-  - `run(cmd, timeout=300, tail=30, env=None, check=False, strip_ansi=True, quiet=False) -> (rc, out)`
+  - `run(cmd, timeout=300, tail=30, env=None, check=False, strip_ansi=True, quiet=False, cwd=None) -> (rc, out)`
   - `git(*args, tail=30, check=False, rtk=None, quiet=False)` (`rtk=None` auto-uses `rtk` for status/log/diff/commit/push/pull/fetch)
   - `git_branch()`, `git_rev(ref="HEAD")`, `git_is_clean()`, `git_is_ancestor(ancestor, descendant)`, `temp_checkout(ref)` (ctx mgr)
   - `rg(*args, tail=30, check=False)`, `fd(*args, tail=30, check=False)`

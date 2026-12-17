@@ -32,6 +32,16 @@ export class BridgeWebSocket {
     private tabId: string,
     private providerId: ProviderId = "aistudio"
   ) {
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", () => {
+        if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+          try {
+            this.send({ event: "tab_disconnected", tabId: this.tabId });
+            this.socket.close(1000, "Page closed");
+          } catch {}
+        }
+      });
+    }
     this.connect();
   }
 
@@ -80,16 +90,19 @@ export class BridgeWebSocket {
       this.retryDelayMs = 2000;
       this.statusBadge.setReady("Daemon Ready");
 
-      const initData = this.initialDataProvider?.();
+      if (!this.initialDataProvider) {
+        throw new Error("[Bridge] initialDataProvider must be set before connecting");
+      }
+      const initData = this.initialDataProvider();
       this.send({
         event: "tab_connected",
         tabId: this.tabId,
         provider: this.providerId,
-        title: initData?.title || "Chat Tab",
-        turns: initData?.turns ?? [],
-        promptText: initData?.prompt.promptText ?? "",
-        buttonLabel: initData?.prompt.buttonLabel ?? "Run",
-        preferenceVote: initData?.preferenceVote ?? null,
+        title: initData.title,
+        turns: initData.turns,
+        promptText: initData.prompt.promptText,
+        buttonLabel: initData.prompt.buttonLabel,
+        preferenceVote: initData.preferenceVote,
       });
     };
 
@@ -102,9 +115,13 @@ export class BridgeWebSocket {
           return;
         }
 
-        if ("command" in data && this.commandHandlers.has(data.command)) {
+        if ("command" in data) {
           const handler = this.commandHandlers.get(data.command);
-          await handler?.(data as unknown as Record<string, unknown>);
+          if (!handler) {
+            console.error(`[Bridge] Unhandled daemon command: ${data.command}`, data);
+            return;
+          }
+          await handler(data as unknown as Record<string, unknown>);
         }
       } catch (err) {
         console.error("[Bridge] Failed parsing daemon message:", err);

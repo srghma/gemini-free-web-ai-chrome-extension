@@ -15,7 +15,7 @@ def main (args : List String) : IO UInt32 := do
     IO.eprintln s!"Error: {err}"
     return 1
   | .ok declarations =>
-    let jsonStr := (Lean.Json.arr declarations).pretty ++ "\n"
+    let jsonStr := (Lean.Json.arr declarations).compress ++ "\n"
     IO.FS.writeFile outPath jsonStr
     IO.println s!"Wrote {declarations.size} declarations to {outPath}"
     return 0

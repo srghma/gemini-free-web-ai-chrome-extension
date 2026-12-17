@@ -244,6 +244,36 @@ def commonExecSpec : Spec :=
       finally
         rmDirRec dir
 
+    it "executes native showLines (including toLine=0 EOF), replaceText, insertAfter, and dry-run git" do
+      let dir ← mkTmpDir "ailib_native"
+      try
+        IO.FS.writeFile (dir / "demo.txt") "alpha\nbeta\ngamma\n"
+        let some vp := AiResponseParser.ValidFilePath.fromString? "demo.txt"
+          | throw <| IO.userError "invalid demo.txt path"
+        let (rShow, _) ← Common.runToolCommand (.ailib (.showLines vp 1 0 true)) dir
+        check "showLines exit 0" (rShow.exitCode == 0)
+        check "showLines numbered EOF" (rShow.stdout.contains "1: alpha" && rShow.stdout.contains "3: gamma")
+
+        let some pat := NonEmpty.String.NonEmptyString.fromString? "beta"
+          | throw <| IO.userError "invalid pat"
+        let (rRep, _) ← Common.runToolCommand (.ailib (.replaceText vp pat "BETA" 1)) dir
+        check "replaceText exit 0" (rRep.exitCode == 0)
+
+        let some anc := NonEmpty.String.NonEmptyString.fromString? "BETA"
+          | throw <| IO.userError "invalid anc"
+        let some ins := NonEmpty.String.NonEmptyString.fromString? "\ndelta"
+          | throw <| IO.userError "invalid ins"
+        let (rIns, _) ← Common.runToolCommand (.ailib (.insertAfter vp anc ins)) dir
+        check "insertAfter exit 0" (rIns.exitCode == 0)
+
+        let (rShow2, _) ← Common.runToolCommand (.ailib (.showLines vp 1 0 false)) dir
+        check "updated content" (rShow2.stdout.contains "BETA\ndelta\ngamma")
+
+        let (rGit, _) ← Common.runToolCommand (.ailib (.git ["status", "--short"])) dir none true
+        check "git dry-run exit 0" (rGit.exitCode == 0 && rGit.stdout == "[DRY-RUN] git")
+      finally
+        rmDirRec dir
+
 def phase2ModulesSpec : Spec :=
   describe "server-phase2-modules" do
     it "rejects settings-file flags in parseCli and parses turns on server" do

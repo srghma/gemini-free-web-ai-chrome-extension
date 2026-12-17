@@ -143,6 +143,7 @@ def dispatchCodeBlockExecution (rt : RuntimeState) (tabId turnId blockId : Strin
 
 def dispatchCodeBlockWrite (rt : RuntimeState) (tabId blockId path code : String) :
     IO (Except String Unit) := do
+  let some _ ← rt.getTab? tabId | return .error s!"Tab not found: {tabId}"
   let cleaned := path.trimAscii.copy
   match ValidFilePath.fromString? cleaned with
   | none => return .error "File path is invalid or empty"

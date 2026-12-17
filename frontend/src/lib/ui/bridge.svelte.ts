@@ -86,6 +86,7 @@ class BridgeUiStore {
   cwdError = $state<string>("");
   codeResults = $state<Record<string, CodeBlockResultDto>>({});
   runningBlocks = $state<Record<string, boolean>>({});
+  hiddenFinishedBlockIds = $state<Record<string, boolean>>({});
   extractModal = $state<ExtractModalState>({
     open: false,
     tabId: "",
@@ -122,8 +123,8 @@ class BridgeUiStore {
       try {
         const msg = JSON.parse(ev.data) as FrontendWsOut;
         this.applyEvent(msg);
-      } catch {
-        // Ignore malformed frames
+      } catch (err) {
+        console.error("[BridgeUI] Failed to handle WS message:", err, ev.data);
       }
     };
 
@@ -205,6 +206,9 @@ class BridgeUiStore {
           ? this.tabs.map((t) => (t.tabId === msg.value.tabId ? msg.value : t))
           : [...this.tabs, msg.value];
         this.tabs = sortTabsByCreatedAt(next);
+        if (msg.value.isPrinting) {
+          this.clearFinishedForTab(msg.value.tabId);
+        }
         this.reconcileSelectedTab();
         return;
       }
@@ -242,6 +246,9 @@ class BridgeUiStore {
         const nextRunning = { ...this.runningBlocks };
         delete nextRunning[msg.value.blockId];
         this.runningBlocks = nextRunning;
+        const nextHidden = { ...this.hiddenFinishedBlockIds };
+        delete nextHidden[msg.value.blockId];
+        this.hiddenFinishedBlockIds = nextHidden;
         this.codeResults = { ...this.codeResults, [msg.value.blockId]: msg.value };
         return;
       }
@@ -351,10 +358,12 @@ class BridgeUiStore {
   }
 
   openExtractModal(tabId: string, turnId: string): void {
+    const tab = this.tabs.find((t) => t.tabId === tabId);
+    if (!tab) throw new Error(`Tab not found: ${tabId}`);
     this.extractModal = {
       open: true,
       tabId,
-      cwd: this.selectedTab?.cwd ?? "",
+      cwd: tab.cwd,
       loading: true,
       applying: false,
       planned: [],
@@ -415,7 +424,22 @@ class BridgeUiStore {
     this.submitPrompt(tabId, composite);
   }
 
+  private clearFinishedForTab(tabId: string): void {
+    const nextHidden = { ...this.hiddenFinishedBlockIds };
+    let changed = false;
+    for (const r of Object.values(this.codeResults)) {
+      if (r.tabId === tabId && !nextHidden[r.blockId]) {
+        nextHidden[r.blockId] = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.hiddenFinishedBlockIds = nextHidden;
+    }
+  }
+
   submitPrompt(tabId: string, text: string): void {
+    this.clearFinishedForTab(tabId);
     this.send({ tag: "submitPrompt", value: { tabId, text } });
   }
 

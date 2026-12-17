@@ -191,6 +191,21 @@ function applyPatchItem(
     );
   }
 
+  if (currentPath === "/message/content/text") {
+    if (typeof val !== "string") {
+      return Except_error(
+        `Expected string for "${currentPath}" (op="${op}"): ${JSON.stringify(item)}`
+      );
+    }
+    if (!canAcceptTextPatch(state)) {
+      return Except_ok({ ...state, currentPath, currentOp: op });
+    }
+    const nextParts = [...state.parts];
+    const existing = nextParts[0] ?? "";
+    nextParts[0] = op === "replace" || op === "set" ? val : existing + val;
+    return Except_ok({ ...state, currentPath, currentOp: op, parts: nextParts });
+  }
+
   if (currentPath === "/message/content/parts") {
     if (!Array.isArray(val)) {
       return Except_error(`Expected array for "${currentPath}": ${JSON.stringify(item)}`);
@@ -246,10 +261,11 @@ function stepChatGptEvent(
       return Except_ok(state);
     }
     const idx = matchPartIndex(state.currentPath);
-    if (idx !== null) {
+    if (idx !== null || state.currentPath === "/message/content/text") {
       if (!canAcceptTextPatch(state)) return Except_ok(state);
+      const targetIdx = idx ?? 0;
       const nextParts = [...state.parts];
-      nextParts[idx] = (nextParts[idx] ?? "") + parsed;
+      nextParts[targetIdx] = (nextParts[targetIdx] ?? "") + parsed;
       return Except_ok({ ...state, parts: nextParts });
     }
     return Except_error(
@@ -280,7 +296,10 @@ function stepChatGptEvent(
     if (typeof obj.p === "string" || typeof obj.o === "string") {
       return applyPatchItem(state, obj);
     }
-    if (typeof obj.v === "string" && matchPartIndex(state.currentPath) !== null) {
+    if (
+      typeof obj.v === "string" &&
+      (matchPartIndex(state.currentPath) !== null || state.currentPath === "/message/content/text")
+    ) {
       return applyPatchItem(state, obj);
     }
     if (obj.v && typeof obj.v === "object") {

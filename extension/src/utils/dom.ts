@@ -31,11 +31,30 @@ export const readComposerText = (el: HTMLElement | null): string => {
   return (el.textContent || "").replace(/\u00a0/g, " ");
 };
 
+export const dispatchPasteEvent = (el: HTMLElement, val: string): boolean => {
+  if (typeof DataTransfer === "undefined" || typeof ClipboardEvent === "undefined") {
+    return false;
+  }
+  const dt = new DataTransfer();
+  dt.setData("text/plain", val);
+  const ev = new ClipboardEvent("paste", {
+    bubbles: true,
+    cancelable: true,
+    clipboardData: dt,
+  });
+  // dispatchEvent returns false when the target's paste handler calls preventDefault()
+  return !el.dispatchEvent(ev);
+};
+
 export const setFormControlValue = (el: HTMLElement, val: string): void => {
   el.focus();
 
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     el.select?.();
+    if (dispatchPasteEvent(el, val)) {
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
     const proto =
       el instanceof HTMLTextAreaElement
         ? HTMLTextAreaElement.prototype
@@ -73,6 +92,11 @@ export const setFormControlValue = (el: HTMLElement, val: string): void => {
     range.selectNodeContents(el);
     selection.removeAllRanges();
     selection.addRange(range);
+  }
+
+  if (dispatchPasteEvent(el, val)) {
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return;
   }
 
   let inserted = false;

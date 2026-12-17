@@ -74,7 +74,8 @@ export async function submitChatGptPrompt(
     isUiGenerating: isChatGptGenerating,
     isInputEmpty: () => {
       const el = getChatGptInput();
-      return !!el && readComposerText(el).trim().length === 0;
+      const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
+      return !!el && readComposerText(el).trim().length === 0 && !hasAttachments;
     },
     onProgress,
   });
@@ -106,7 +107,8 @@ export async function submitChatGptPrompt(
   if (sendBtn && !sendBtn.disabled && sendBtn.getAttribute("aria-disabled") !== "true") {
     sendBtn.click();
     await sleep(150);
-    if (readComposerText(input).trim().length === 0) return true;
+    const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
+    if (readComposerText(input).trim().length === 0 && !hasAttachments) return true;
   }
 
   input.dispatchEvent(

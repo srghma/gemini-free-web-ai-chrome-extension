@@ -36,13 +36,13 @@
 		) => void;
 		onSendResult: (tabId: string, result: CodeBlockResultDto) => void;
 		onSendBatchResults: (tabId: string, results: CodeBlockResultDto[]) => void;
-		onCancelBlock?: (blockId: string) => void;
-		onEditTurn?: (tabId: string, turnId: string, chatContent: string) => void;
+		onCancelBlock: (blockId: string) => void;
+		onEditTurn: (tabId: string, turnId: string, chatContent: string) => void;
 	}
 
 	let {
 		tabId,
-		provider = 'aistudio',
+		provider,
 		turn,
 		parsedTurn,
 		autoExecute: _autoExecute,
@@ -152,19 +152,15 @@
 					batchCopied = false;
 				}, 1500);
 			}
-		} catch {
-			// Ignore clipboard failures
+		} catch (err) {
+			console.error('[UI] Clipboard write failed:', err);
 		}
 	}
 </script>
 
 {#if turn.type === 'user' && turn.userContent}
-	<article
-		class="rounded-xl border border-cyan-900/50 bg-cyan-950/20 {uiConfig.value.compactMode
-			? 'p-2.5'
-			: 'p-4'}"
-	>
-		<header class="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-cyan-300">
+	<article class="rounded-xl border border-cyan-900/50 bg-cyan-950/20 p-4">
+		<header class="sticky top-0 z-20 -mx-4 -mt-4 mb-2 flex min-h-10 items-center justify-between gap-2 rounded-t-xl border-b border-cyan-900/50 bg-cyan-950/95 px-4 py-1.5 text-xs font-semibold text-cyan-300 backdrop-blur-sm">
 			<div class="flex items-center gap-2">
 				<User class="h-3.5 w-3.5" />
 				<span>USER</span>
@@ -174,7 +170,7 @@
 				<button
 					type="button"
 					onclick={() => void copyText(turn.userContent ?? '', 'turn')}
-					class="inline-flex items-center gap-1 rounded border border-cyan-800/60 bg-cyan-950/50 px-2 py-0.5 text-[11px] font-medium text-cyan-200 hover:bg-cyan-900/50"
+					class="inline-flex items-center gap-1 rounded-md border border-cyan-800/60 bg-cyan-950/50 px-2 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-900/50"
 					title="Copy user message"
 				>
 					{#if turnCopied}
@@ -187,7 +183,7 @@
 					<button
 						type="button"
 						onclick={() => (userExpandedOverride = !isUserExpanded)}
-						class="inline-flex items-center gap-1 rounded border border-cyan-800/60 bg-cyan-950/50 px-2 py-0.5 text-[11px] font-medium text-cyan-200 hover:bg-cyan-900/50"
+						class="inline-flex items-center gap-1 rounded-md border border-cyan-800/60 bg-cyan-950/50 px-2 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-900/50"
 					>
 						{#if isUserExpanded}
 							<ChevronDown class="h-3 w-3" /> Fold
@@ -205,15 +201,9 @@
 				: 'line-clamp-2'}">{turn.userContent}</pre>
 	</article>
 {:else}
-	<article
-		class="rounded-xl border border-zinc-800 bg-zinc-900/40 {uiConfig.value.compactMode
-			? 'p-2.5'
-			: 'p-4'}"
-	>
+	<article class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
 		<header
-			class="{uiConfig.value.compactMode
-				? 'mb-2'
-				: 'mb-3'} flex flex-wrap items-center justify-between gap-2"
+			class="sticky top-0 z-20 -mx-4 -mt-4 mb-3 flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-zinc-800/80 bg-zinc-900/95 px-4 py-1.5 backdrop-blur-sm"
 		>
 			<div class="flex items-center gap-2 text-xs font-semibold text-emerald-300">
 				<Bot class="h-4 w-4" />
@@ -348,7 +338,7 @@
 					onkeydown={(e) => {
 						if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
 							e.preventDefault();
-							onEditTurn?.(tabId, turn.id, editDraft);
+							onEditTurn(tabId, turn.id, editDraft);
 							rawMode = false;
 						}
 					}}
@@ -372,7 +362,7 @@
 						<button
 							type="button"
 							onclick={() => {
-								onEditTurn?.(tabId, turn.id, editDraft);
+								onEditTurn(tabId, turn.id, editDraft);
 								rawMode = false;
 							}}
 							class="rounded-md border border-indigo-500/50 bg-indigo-500/20 px-2.5 py-1 text-xs font-medium text-indigo-200 hover:bg-indigo-500/30"
@@ -383,7 +373,7 @@
 				</div>
 			</div>
 		{:else}
-			<div class={uiConfig.value.compactMode ? 'space-y-1.5' : 'space-y-2'}>
+			<div class="space-y-2">
 				{#each segments as seg (seg.id)}
 					{#if seg.kind === 'prose'}
 						<ProseMarkdown text={seg.text} />

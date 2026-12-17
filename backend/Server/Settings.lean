@@ -73,7 +73,7 @@ def applySettingsPatch (current : PersistedDefaultSettings) (patch : PersistedDe
     autoExecute := patch.autoExecute.getD current.autoExecute
     cwd := nextCwd
     stopOnError := patch.stopOnError.getD current.stopOnError
-    maxRpm := patch.maxRpm.getD current.maxRpm
+    maxRpm := (patch.maxRpm.getD current.maxRpm) |> fun r => if r == 0 then 0 else min 30 r
     promptQueue := normalizePromptQueuePatch patch.promptQueue current.promptQueue
     logRotation := normalizeLogRotationPatch patch.logRotation current.logRotation
   }

@@ -66,7 +66,7 @@ export class StatusBadgeManager {
   private isUserDisabled = false;
   private onToggleCallback: ((enabled: boolean) => void) | null = null;
 
-  constructor(private provider?: ChatProvider) {
+  constructor(private provider: ChatProvider) {
     if (typeof document !== "undefined") {
       const startObserver = (): void => {
         this.render();
@@ -136,16 +136,9 @@ export class StatusBadgeManager {
   public render(): void {
     if (typeof document === "undefined") return;
 
-    const mount = this.provider?.getHeaderMount() ?? null;
-    const fallbackContainer =
-      document.querySelector<HTMLElement>("ms-header .toolbar-right") ||
-      document.querySelector<HTMLElement>("ms-header") ||
-      document.querySelector<HTMLElement>("ms-playground-toolbar") ||
-      document.body;
-
-    const container = mount?.container ?? fallbackContainer;
-    const isFloating =
-      mount?.floating ?? !document.querySelector("ms-header, ms-playground-toolbar");
+    const mount = this.provider.getHeaderMount();
+    const container = mount?.container ?? document.body;
+    const isFloating = mount ? mount.floating : true;
     if (!container) return;
 
     let badge = document.getElementById("gemini-bridge-status");

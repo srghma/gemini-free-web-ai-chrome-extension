@@ -222,14 +222,6 @@ def runCodeForLang (lang : ExecutableByServerCodeLang) (code cwd : String) (time
       IO.FS.removeFile tmpPath
     catch _ => pure ()
 
-/-- Run code for a language tag string (`python`, `node`, `bun`/`ts`/`js`, `sh`, `zsh`, `bash`). -/
-def runCode (lang code cwd : String) (timeoutMs : Nat)
-    (cancelToken? : Option CancelToken := none)
-    (onOut : Option (String → IO Unit) := none)
-    (onErr : Option (String → IO Unit) := none) : IO ExecResult :=
-  let parsed := (ExecutableByServerCodeLang.fromFenceTag? lang.toSlice).getD .bash
-  runCodeForLang parsed code cwd timeoutMs cancelToken? onOut onErr
-
 /-- Execute `cd` relative to `cwd`. -/
 def execCd (cwd : System.FilePath) (target : String) : IO (Except String System.FilePath) := do
   let resolved ← resolvePath cwd target

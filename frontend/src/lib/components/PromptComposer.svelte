@@ -15,8 +15,10 @@
 		tabId: string;
 		isPrinting: boolean;
 		tabHasActiveTask: boolean;
+		showJumpToBottom: boolean;
 		promptQueue: QueuedPromptItem[];
 		promptQueueConfig: PromptQueueConfig;
+		onJumpToBottom: () => void;
 		onSubmit: (tabId: string, text: string) => void;
 		onEnqueue: (tabId: string, text: string) => void;
 		onRemoveQueued: (tabId: string, id: string) => void;
@@ -31,8 +33,10 @@
 		tabId,
 		isPrinting,
 		tabHasActiveTask,
+		showJumpToBottom,
 		promptQueue,
 		promptQueueConfig,
+		onJumpToBottom,
 		onSubmit,
 		onEnqueue,
 		onRemoveQueued,
@@ -276,20 +280,32 @@
 				}}
 				class="flex-1 resize-y rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
 			></textarea>
-			<button
-				type="button"
-				disabled={!text.trim()}
-				onclick={handlePrimaryAction}
-				class="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition disabled:opacity-40 {isBusy
-					? 'bg-amber-600 hover:bg-amber-500'
-					: 'bg-indigo-600 hover:bg-indigo-500'}"
-			>
-				{#if isBusy}
-					<ListPlus class="h-3.5 w-3.5" /> Queue
-				{:else}
-					<Send class="h-3.5 w-3.5" /> Send
+			<div class="flex shrink-0 flex-col items-stretch gap-1.5">
+				{#if showJumpToBottom}
+					<button
+						type="button"
+						onclick={onJumpToBottom}
+						class="inline-flex h-7 items-center justify-center gap-1 rounded-lg border border-indigo-500/50 bg-zinc-900 px-2.5 text-[11px] font-medium text-indigo-200 transition hover:bg-zinc-800"
+						title="Jump to bottom"
+					>
+						<ArrowDown class="h-3.5 w-3.5" /> Bottom
+					</button>
 				{/if}
-			</button>
+				<button
+					type="button"
+					disabled={!text.trim()}
+					onclick={handlePrimaryAction}
+					class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition disabled:opacity-40 {isBusy
+						? 'bg-amber-600 hover:bg-amber-500'
+						: 'bg-indigo-600 hover:bg-indigo-500'}"
+				>
+					{#if isBusy}
+						<ListPlus class="h-3.5 w-3.5" /> Queue
+					{:else}
+						<Send class="h-3.5 w-3.5" /> Send
+					{/if}
+				</button>
+			</div>
 		</div>
 	</div>
 </div>

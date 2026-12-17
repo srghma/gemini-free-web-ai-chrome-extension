@@ -227,8 +227,11 @@ private def executeScheduledTask (rt : RuntimeState) (task : Task) : IO Unit := 
 
   let tr? ← rt.batchTrackers.atomically do
     return ((← get).find? (·.1 == task.batchId)).map (·.2)
-  let idx := (tr?.map (·.completedCount)).getD 0 + 1
-  let total := (tr?.map (·.total)).getD 1
+  let (idx, total) ← match tr? with
+    | some tr => pure (tr.completedCount + 1, tr.total)
+    | none =>
+      rt.addLog s!"Missing BatchTracker for batchId={task.batchId} (taskId={task.id})" .error
+      pure (1, 1)
   let startMs ← IO.monoMsNow
 
   rt.currentTask.atomically <| set (some ({

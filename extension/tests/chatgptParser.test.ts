@@ -109,4 +109,16 @@ describe("ChatGPT SSE & Request Parser", () => {
       expect(res.error.type).toBe("unparsable-event");
     }
   });
+
+  it("handles /message/content/text append for internal code messages without error", () => {
+    const sse = [
+      'data: {"v":{"message":{"id":"code1","author":{"role":"assistant"},"content":{"content_type":"code","text":""}}}}',
+      'event: delta',
+      'data: {"p":"/message/content/text","o":"append","v":"from pathlib import Path\\n"}',
+      'data: {"v":"print(1)"}',
+      'data: {"v":{"message":{"id":"a1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Done"]}}}}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(parseChatGptSse(sse)).toEqual({ t: "ok", v: "Done" });
+  });
 });

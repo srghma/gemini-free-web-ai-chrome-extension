@@ -1,17 +1,18 @@
 <script lang="ts">
-	import { ArrowDown, Loader2, Square } from '@lucide/svelte';
+	import { Loader2, Square } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import ExtractModal from '../lib/components/ExtractModal.svelte';
-	import LogsDrawer from '../lib/components/LogsDrawer.svelte';
 	import PreferenceVoteCard from '../lib/components/PreferenceVoteCard.svelte';
 	import PromptComposer from '../lib/components/PromptComposer.svelte';
 	import PwdBar from '../lib/components/PwdBar.svelte';
+	import RightSidebar from '../lib/components/RightSidebar.svelte';
 	import SettingsModal from '../lib/components/SettingsModal.svelte';
 
 	import TopBar from '../lib/components/TopBar.svelte';
 	import TurnCard from '../lib/components/TurnCard.svelte';
 	import { bridge } from '../lib/ui/bridge.svelte';
 
+	let queueOpen = $state(false);
 	let logsOpen = $state(false);
 	let settingsOpen = $state(false);
 
@@ -59,33 +60,23 @@
 		tasksFailed={bridge.tasksFailed}
 		queueDepth={bridge.queueDepth}
 		currentTask={bridge.currentTask}
+		{queueOpen}
 		{logsOpen}
 		onSelectTab={(id) => bridge.selectTab(id)}
 		onToggleAutoExec={(id, enabled) => bridge.setAutoExecute(id, enabled)}
 		onExportTab={(id) => bridge.exportTab(id)}
+		onToggleQueue={() => (queueOpen = !queueOpen)}
 		onToggleLogs={() => (logsOpen = !logsOpen)}
 		onOpenSettings={() => (settingsOpen = true)}
 
 	/>
-
-	{#if bridge.selectedTab}
-		<PwdBar
-			tabId={bridge.selectedTab.tabId}
-			cwd={bridge.selectedTab.cwd}
-			homeDir={bridge.homeDir}
-			suggestions={bridge.dirSuggestions}
-			error={bridge.cwdError}
-			onRequestDirs={(id, partial) => bridge.listDirs(id, partial)}
-			onApplyCwd={(id, cwd) => bridge.setCwd(id, cwd)}
-		/>
-	{/if}
 
 	<div class="flex min-h-0 flex-1 overflow-hidden">
 		<div class="relative flex min-w-0 flex-1 flex-col">
 			<main
 				bind:this={chatContainer}
 				onscroll={handleScroll}
-				class="flex-1 overflow-y-auto px-3 py-2"
+				class="flex-1 overflow-y-auto px-3 pt-0 pb-2"
 			>
 				{#if !bridge.selectedTab}
 					<div
@@ -132,16 +123,6 @@
 				{/if}
 			</main>
 
-			{#if !followBottom}
-				<button
-					type="button"
-					onclick={jumpToBottom}
-					class="absolute right-6 bottom-20 inline-flex items-center gap-1.5 rounded-full border border-indigo-500/50 bg-zinc-900/95 px-3 py-1.5 text-xs font-medium text-indigo-200 shadow-xl hover:bg-zinc-800"
-				>
-					<ArrowDown class="h-3.5 w-3.5" /> Jump to bottom
-				</button>
-			{/if}
-
 			{#if bridge.currentTask}
 				<div class="border-t border-amber-800/60 bg-amber-950/25 px-4 py-2">
 					<div class="mx-auto flex max-w-5xl items-start justify-between gap-3">
@@ -174,8 +155,10 @@
 					tabId={bridge.selectedTab.tabId}
 					isPrinting={bridge.selectedTab.isPrinting}
 					tabHasActiveTask={bridge.hasActiveTask(bridge.selectedTab.tabId)}
+					showJumpToBottom={!followBottom}
 					promptQueue={bridge.selectedTab.promptQueue}
 					promptQueueConfig={bridge.serverConfig.promptQueue}
+					onJumpToBottom={jumpToBottom}
 					onSubmit={(id, text) => bridge.submitPrompt(id, text)}
 					onEnqueue={(id, text) => bridge.enqueuePrompt(id, text)}
 					onRemoveQueued={(id, itemId) => bridge.removeQueuedPrompt(id, itemId)}
@@ -185,13 +168,31 @@
 					onSendQueuedNow={(id, itemId) => bridge.sendQueuedPromptNow(id, itemId)}
 					onUpdateQueueConfig={(patch) => bridge.setServerConfig({ promptQueue: patch })}
 				/>
+				<PwdBar
+					tabId={bridge.selectedTab.tabId}
+					cwd={bridge.selectedTab.cwd}
+					homeDir={bridge.homeDir}
+					suggestions={bridge.dirSuggestions}
+					error={bridge.cwdError}
+					onRequestDirs={(id, partial) => bridge.listDirs(id, partial)}
+					onApplyCwd={(id, cwd) => bridge.setCwd(id, cwd)}
+				/>
 			{/if}
 		</div>
 
-		{#if logsOpen}
-			<LogsDrawer
+		{#if queueOpen || logsOpen}
+			<RightSidebar
+				{queueOpen}
+				{logsOpen}
+				queueDepth={bridge.queueDepth}
+				currentTask={bridge.currentTask}
+				finishedResults={Object.values(bridge.codeResults).filter(
+					(r) => !bridge.hiddenFinishedBlockIds[r.blockId]
+				)}
 				logs={bridge.logs}
-				onClose={() => (logsOpen = false)}
+				onCancelTask={(taskId) => bridge.cancelTask(taskId)}
+				onCloseQueue={() => (queueOpen = false)}
+				onCloseLogs={() => (logsOpen = false)}
 			/>
 		{/if}
 	</div>

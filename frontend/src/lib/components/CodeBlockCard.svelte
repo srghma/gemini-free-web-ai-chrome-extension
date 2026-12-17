@@ -23,13 +23,13 @@
 		execLang?: string | null;
 		toolCommandCount?: number;
 		selected?: boolean;
-		onToggleSelect?: (blockId: string) => void;
+		onToggleSelect: (blockId: string) => void;
 		running: boolean;
 		result: CodeBlockResultDto | undefined;
 		onExecute: (blockId: string) => void;
 		onWrite: (blockId: string, path: string, code: string) => void;
-		onCancel?: (blockId: string) => void;
-		onSendResult?: (result: CodeBlockResultDto) => void;
+		onCancel: (blockId: string) => void;
+		onSendResult: (result: CodeBlockResultDto) => void;
 	}
 
 	let {
@@ -56,7 +56,7 @@
 	let pathInput = $state('');
 	let expandedOverride = $state<boolean | null>(null);
 
-	const isSelectable = $derived(Boolean(onToggleSelect) && (Boolean(execLang) || toolCommandCount > 0));
+	const isSelectable = $derived(Boolean(execLang) || toolCommandCount > 0);
 
 	const codeLines = $derived(code.split('\n'));
 	const isFoldable = $derived(codeLines.length > uiConfig.value.maxCodeLines);
@@ -125,16 +125,16 @@
 	}
 </script>
 
-<div class="my-1.5 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/90 shadow-sm">
+<div class="my-1.5 rounded-xl border border-zinc-800 bg-zinc-950/90 shadow-sm">
 	<div
-		class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/90 px-2.5 py-1"
+		class="sticky top-10 z-10 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-zinc-800 bg-zinc-900/95 px-2.5 py-1 backdrop-blur-sm"
 	>
 		<div class="flex items-center gap-2">
 			{#if isSelectable}
 				<input
 					type="checkbox"
 					checked={selected}
-					onchange={() => onToggleSelect?.(blockId)}
+					onchange={() => onToggleSelect(blockId)}
 					class="h-3.5 w-3.5 cursor-pointer rounded border-zinc-600 bg-zinc-800 accent-emerald-500"
 					title="Select script for batch run"
 				/>
@@ -150,7 +150,7 @@
 		</div>
 
 		<div class="flex items-center gap-1">
-			{#if running && onCancel}
+			{#if running}
 				<button
 					type="button"
 					onclick={() => onCancel(blockId)}
@@ -313,7 +313,7 @@
 							{/if}
 						</button>
 					{/if}
-					{#if result.formattedReply && onSendResult}
+					{#if result.formattedReply}
 						<button
 							type="button"
 							onclick={() => {

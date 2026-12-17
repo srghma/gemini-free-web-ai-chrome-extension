@@ -21,6 +21,19 @@ open ApiTypes.Extension.ExportChatJson
 open ApiTypes.Frontend.Envelope
 open ApiTypes.Frontend.GetState
 
+private def disconnectTab (rt : RuntimeState) (tabId : String) : IO Unit := do
+  cancelPromptQueueTimer rt tabId
+  let removed ← rt.tabs.atomically do
+    let list ← get
+    let hasTab := list.any (·.1 == tabId)
+    if hasTab then
+      set (list.filter (·.1 != tabId))
+    return hasTab
+  rt.extSockets.atomically (modify (·.filter (·.1 != tabId)))
+  if removed then
+    rt.broadcastChatRemoved tabId
+    rt.addLog s!"Tab disconnected: [{tabId}]" .info
+
 private def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
     (boundTabId : IO.Ref (Option String)) (rawText : String) : IO Unit := do
   let curTabId := (← boundTabId.get).getD "unknown"
@@ -42,7 +55,9 @@ private def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
   match msg with
   | .tabConnected payload =>
     let tabId := payload.tabId
-    if tabId.isEmpty then return
+    if tabId.isEmpty then
+      rt.addLog "Rejected extension frame (tab_connected): empty tabId" .error
+      return
     boundTabId.set (some tabId)
     rt.extSockets.atomically (modify (fun xs => (tabId, conn) :: xs.filter (·.1 != tabId)))
     let (_, isNew) ← rt.getOrCreateTabWithFlag tabId
@@ -68,7 +83,9 @@ private def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
 
   | .tabChatUpdate payload =>
     let tabId := payload.tabId
-    if tabId.isEmpty then return
+    if tabId.isEmpty then
+      rt.addLog "Rejected extension frame (tab_chat_update): empty tabId" .error
+      return
     boundTabId.set (some tabId)
     rt.extSockets.atomically (modify (fun xs => (tabId, conn) :: xs.filter (·.1 != tabId)))
     let (_, isNew) ← rt.getOrCreateTabWithFlag tabId
@@ -97,7 +114,9 @@ private def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
 
   | .exportChatJson payload =>
     let tabId := payload.tabId
-    if tabId.isEmpty then return
+    if tabId.isEmpty then
+      rt.addLog "Rejected extension frame (export_chat_json): empty tabId" .error
+      return
     let expDir : System.FilePath := ⟨rt.config.exportsDir⟩
     IO.FS.createDirAll expDir
     let ts ← nowIsoCompact
@@ -108,12 +127,10 @@ private def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
 
   | .tabDisconnected payload =>
     let tabId := payload.tabId
-    if tabId.isEmpty then return
-    cancelPromptQueueTimer rt tabId
-    rt.tabs.atomically (modify (·.filter (·.1 != tabId)))
-    rt.extSockets.atomically (modify (·.filter (·.1 != tabId)))
-    rt.broadcastChatRemoved tabId
-    rt.addLog s!"Tab disconnected: [{tabId}]" .info
+    if tabId.isEmpty then
+      rt.addLog "Rejected extension frame (tab_disconnected): empty tabId" .error
+      return
+    disconnectTab rt tabId
 
 private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit := do
   let json ← match Json.parse rawText with
@@ -149,7 +166,9 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
       rt.addLog s!"[{inp.tabId}] cd failed: {errMsg}" .error
 
   | .setAutoExecute inp =>
-    let some _ ← rt.getTab? inp.tabId | return
+    let some _ ← rt.getTab? inp.tabId
+      | rt.addLog s!"setAutoExecute failed: tab not found ({inp.tabId})" .error
+        return
     discard <| rt.modifyTab inp.tabId fun cur => { cur with autoExecute := inp.autoExecute }
     let curSettings ← rt.settings.atomically get
     let nextSettings ← patchAndSaveSettings rt.config curSettings { autoExecute := some inp.autoExecute }
@@ -161,10 +180,10 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
     rt.bumpVersion
 
   | .executeBlock inp =>
-    let some _ ← rt.getTab? inp.tabId | return
     match ← dispatchCodeBlockExecution rt inp.tabId inp.turnId inp.blockId inp.autoSubmit with
     | .ok () => pure ()
     | .error err =>
+      rt.addLog s!"executeBlock failed [{inp.tabId}]: {err}" .error
       rt.upsertCodeResult {
         tabId := inp.tabId
         blockId := inp.blockId
@@ -181,10 +200,10 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
       rt.bumpVersion
 
   | .writeBlock inp =>
-    let some _ ← rt.getTab? inp.tabId | return
     match ← dispatchCodeBlockWrite rt inp.tabId inp.blockId inp.path inp.code with
     | .ok () => pure ()
     | .error err =>
+      rt.addLog s!"writeBlock failed [{inp.tabId}]: {err}" .error
       rt.upsertCodeResult {
         tabId := inp.tabId
         blockId := inp.blockId
@@ -201,17 +220,31 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
       rt.bumpVersion
 
   | .runTurnCommands inp =>
-    discard <| dispatchTurnManualCommands rt inp.tabId inp.turnId inp.selectedBlocks
+    match ← dispatchTurnManualCommands rt inp.tabId inp.turnId inp.selectedBlocks with
+    | .ok () => pure ()
+    | .error err => rt.addLog s!"runTurnCommands failed [{inp.tabId}]: {err}" .error
 
   | .editTurn inp =>
-    discard <| editTabTurn rt inp.tabId inp.turnId inp.chatContent
+    if !(← editTabTurn rt inp.tabId inp.turnId inp.chatContent) then
+      rt.addLog s!"editTurn failed [{inp.tabId}]: turn {inp.turnId} not found" .error
 
   | .selectVariant inp =>
-    discard <| applyUserVariantChoice rt inp.tabId inp.variantIndex
+    if !(← applyUserVariantChoice rt inp.tabId inp.variantIndex) then
+      rt.addLog s!"selectVariant failed [{inp.tabId}]: variant {inp.variantIndex} failed" .error
 
   | .submitPrompt inp =>
-    let some _ ← rt.getTab? inp.tabId | return
-    if inp.text.isEmpty then return
+    let some _ ← rt.getTab? inp.tabId
+      | rt.addLog s!"submitPrompt failed: tab not found ({inp.tabId})" .error
+        return
+    if inp.text.isEmpty then
+      rt.addLog s!"submitPrompt failed [{inp.tabId}]: empty prompt text" .error
+      return
+    match ← tryConsumeRateLimit rt inp.tabId with
+    | .error waitMs =>
+      let maxRpm ← rt.maxRpm.get
+      rt.addLog s!"[{inp.tabId}] Rate limited ({maxRpm} RPM); wait {waitMs}ms before submitting" .warn
+      return
+    | .ok () => pure ()
     if ← rt.sendSubmitPrompt inp.tabId inp.text then
       discard <| rt.modifyTab inp.tabId fun cur => { cur with lastCommandFailed := false }
       cancelPromptQueueTimer rt inp.tabId
@@ -221,9 +254,13 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
       rt.addLog s!"Failed submitting prompt to [{inp.tabId}]: extension socket not connected" .warn
 
   | .exportTab inp =>
-    let some _ ← rt.getTab? inp.tabId | return
+    let some _ ← rt.getTab? inp.tabId
+      | rt.addLog s!"exportTab failed: tab not found ({inp.tabId})" .error
+        return
     if ← rt.sendTriggerExport inp.tabId then
       rt.addLog s!"Requested export for [{inp.tabId}]" .info
+    else
+      rt.addLog s!"exportTab failed [{inp.tabId}]: extension socket not connected" .error
 
   | .cancelTask inp =>
     discard <| cancelTask rt inp
@@ -237,17 +274,21 @@ private def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) :
 
   | .planExtract inp =>
     let some t ← rt.getTab? inp.tabId
-      | discard <| RuntimeState.sendUiConn conn (.extractPlan { tabId := inp.tabId, items := #[] })
+      | rt.addLog s!"planExtract failed: tab not found ({inp.tabId})" .error
+        discard <| RuntimeState.sendUiConn conn (.extractPlan { tabId := inp.tabId, items := #[] })
         return
-    let items := match t.turns.find? (·.id == inp.turnId) with
-      | some turn => extractTurnFilesForPlan turn
-      | none => #[]
+    let items ← match t.turns.find? (·.id == inp.turnId) with
+      | some turn => pure (extractTurnFilesForPlan turn)
+      | none =>
+        rt.addLog s!"planExtract failed [{inp.tabId}]: turn {inp.turnId} not found" .error
+        pure #[]
     let planned ← planWriteFiles t.cwd items
     discard <| RuntimeState.sendUiConn conn (.extractPlan { tabId := inp.tabId, items := planned })
 
   | .applyExtract inp =>
     let some t ← rt.getTab? inp.tabId
-      | discard <| RuntimeState.sendUiConn conn (.extractApplied { results := #[] })
+      | rt.addLog s!"applyExtract failed: tab not found ({inp.tabId})" .error
+        discard <| RuntimeState.sendUiConn conn (.extractApplied { results := #[] })
         return
     let results ← applyWriteFiles t.cwd inp.items
     let okCount := results.foldl (fun acc r => if r.ok then acc + 1 else acc) 0
@@ -311,7 +352,7 @@ def wsRouter (rt : RuntimeState) : Router := fun req => do
             break
       finally
         if let some tabId ← boundTabId.get then
-          rt.extSockets.atomically (modify (·.filter (·.1 != tabId))))
+          disconnectTab rt tabId)
 
   if req.path == "/ui" then
     return some (.ok fun conn => do
