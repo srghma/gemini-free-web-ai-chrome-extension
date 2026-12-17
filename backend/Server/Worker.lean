@@ -95,24 +95,27 @@ def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
     rt.bumpVersion
     return
 
-  if !tr.autoSubmit then
-    if let some bid := tr.blockId? then
-      let multi := tr.total > 1
-      let combinedOut := if multi then String.intercalate "\n\n" tr.batchOutputs.toList else tr.lastOutput
-      rt.upsertCodeResult {
-        tabId := tr.tabId
-        blockId := bid
-        action := tr.action
-        ok := if multi then tr.allOk else (!tr.lastTimedOut && tr.lastExitCode == 0)
-        exitCode := if multi then (if tr.allOk then 0 else (if tr.lastFailCode != 0 then tr.lastFailCode.toNat else 1)) else tr.lastExitCode.toNat
-        timedOut := if multi then tr.anyTimedOut else tr.lastTimedOut
-        cancelled := false
-        output := combinedOut
-        lang := if multi then "tool_calls" else tr.lastLang
-        path := tr.lastPath
-        formattedReply := if replies.isEmpty then none else some replies
-      }
-  else
+  -- Always update frontend with result when we have a blockId, regardless of autoSubmit.
+  -- This ensures WRITE commands in auto-exec mode are visible to the user.
+  if let some bid := tr.blockId? then
+    let multi := tr.total > 1
+    let combinedOut := if multi then String.intercalate "\n\n" tr.batchOutputs.toList else tr.lastOutput
+    rt.upsertCodeResult {
+      tabId := tr.tabId
+      blockId := bid
+      action := tr.action
+      ok := if multi then tr.allOk else (!tr.lastTimedOut && tr.lastExitCode == 0)
+      exitCode := if multi then (if tr.allOk then 0 else (if tr.lastFailCode != 0 then tr.lastFailCode.toNat else 1)) else tr.lastExitCode.toNat
+      timedOut := if multi then tr.anyTimedOut else tr.lastTimedOut
+      cancelled := false
+      output := combinedOut
+      lang := if multi then "tool_calls" else tr.lastLang
+      path := tr.lastPath
+      formattedReply := if replies.isEmpty then none else some replies
+    }
+
+  -- Only send auto-reply to AI when autoSubmit is enabled.
+  if tr.autoSubmit then
     let mut replySubmitted := false
     if ← sendAutoReplyWithRateLimit rt tr.tabId autoComposite.toString then
       replySubmitted := true
