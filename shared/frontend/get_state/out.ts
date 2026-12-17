@@ -23,8 +23,10 @@ export interface LogRotationConfig {
   maxBackups: number;
 }
 
+export type BatchFailurePolicy = "continueAll" | "skipUnsafeScripts" | "stopAll";
+
 export interface ServerConfigDto {
-  stopOnError: boolean;
+  batchFailurePolicy: BatchFailurePolicy;
   maxRpm: number;
   promptQueue: PromptQueueConfig;
   logRotation: LogRotationConfig;

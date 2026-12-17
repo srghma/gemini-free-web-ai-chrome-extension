@@ -118,18 +118,21 @@
 
 					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
 						<div>
-							<div class="text-zinc-200">Stop batch on error</div>
-							<div class="text-[10px] text-zinc-500">Cancel remaining commands in a turn if one fails</div>
+							<div class="text-zinc-200">After a command fails</div>
+							<div class="text-[10px] text-zinc-500">Choose which remaining commands can continue</div>
 						</div>
-						<input
-							type="checkbox"
-							checked={serverConfig.stopOnError}
+						<select
+							value={serverConfig.batchFailurePolicy}
 							onchange={(e) =>
 								onUpdateServerConfig({
-									stopOnError: (e.currentTarget as HTMLInputElement).checked
+									batchFailurePolicy: (e.currentTarget as HTMLSelectElement).value as typeof serverConfig.batchFailurePolicy
 								})}
-							class="h-4 w-4 accent-indigo-500"
-						/>
+							class="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-100"
+						>
+							<option value="continueAll">Continue all commands</option>
+							<option value="skipUnsafeScripts">Skip later scripts only</option>
+							<option value="stopAll">Stop the entire batch</option>
+						</select>
 					</label>
 
 					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">

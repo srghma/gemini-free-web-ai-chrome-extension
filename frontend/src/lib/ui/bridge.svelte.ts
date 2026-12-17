@@ -62,7 +62,7 @@ class BridgeUiStore {
   currentTask = $state<ActiveTaskDto | null>(null);
   homeDir = $state("");
   serverConfig = $state<ServerConfigDto>({
-    stopOnError: false,
+    batchFailurePolicy: "continueAll",
     maxRpm: 15,
     promptQueue: {
       autoSend: true,

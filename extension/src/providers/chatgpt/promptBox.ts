@@ -115,40 +115,20 @@ export async function submitChatGptPrompt(
   }
 
   sendBtn.click();
-  await sleep(200);
+  const submitted = await waitFor(() => {
+    const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
+    return (readComposerText(input).trim().length === 0 && !hasAttachments) ||
+      isChatGptGenerating() || isNetworkStreaming()
+      ? true
+      : null;
+  }, 5000, 100);
 
-  // Verify submission: input should be cleared OR streaming should start
-  const hasAttachments = Boolean(document.querySelector("[data-composer-attachments] button"));
-  const inputCleared = readComposerText(input).trim().length === 0 && !hasAttachments;
-  const streamingStarted = isChatGptGenerating() || isNetworkStreaming();
-
-  if (inputCleared || streamingStarted) {
-    return true;
-  }
-
-  // Fallback: try Enter key
-  input.dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: "Enter",
-      code: "Enter",
-      keyCode: 13,
-      which: 13,
-      bubbles: true,
-      cancelable: true,
-    })
-  );
-  await sleep(200);
-
-  // Verify again
-  const inputClearedAfterEnter = readComposerText(input).trim().length === 0 && !hasAttachments;
-  const streamingStartedAfterEnter = isChatGptGenerating() || isNetworkStreaming();
-
-  if (inputClearedAfterEnter || streamingStartedAfterEnter) {
+  if (submitted) {
     return true;
   }
 
   throw new Error(
-    `[Bridge] ChatGPT submit failed: button was clicked but submission did not occur. ` +
-      `Input still has ${readComposerText(input).length} chars and ${hasAttachments ? "" : "no "}attachments.`
+    `[Bridge] ChatGPT submit failed: send was clicked but no submission was observed within 5s. ` +
+      `Input still has ${readComposerText(input).length} chars.`
   );
 }

@@ -37,14 +37,15 @@ function extractQwenDomTurns(): ExtractedTurn[] {
 
     if (isAssistant) {
       // Remove thinking/tool status blocks before extraction (confirmed by DOM inspection)
-      const thinkingBlocks = el.querySelectorAll<HTMLElement>(
-        ".qwen-chat-thinking-tool-status-card-wraper, [class*='thinking'], [data-thinking], details, summary"
+      const extractionRoot = el.cloneNode(true) as HTMLElement;
+      const thinkingBlocks = extractionRoot.querySelectorAll<HTMLElement>(
+        ".qwen-chat-thinking-tool-status-card-wraper"
       );
       for (const block of thinkingBlocks) {
         block.remove();
       }
 
-      const text = extractMarkdownFromDom(el, { isBlockElement: isQwenBlock }).trim();
+      const text = extractMarkdownFromDom(extractionRoot, { isBlockElement: isQwenBlock }).trim();
       if (!text) continue;
       turns.push({
         id: `qwen_dom_${i}`,

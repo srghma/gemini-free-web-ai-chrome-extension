@@ -88,7 +88,7 @@ import type { ProviderId } from "./types";
     }
     if (
       (host === "qwen.ai" || host.endsWith(".qwen.ai")) &&
-      /\/api\/(?:v2\/)?chat\/completions/i.test(url)
+      /\/api\/(?:v2\/)?chat\/completions(?:\?|$)/i.test(url)
     ) {
       return { provider: "qwen", model: "qwen" };
     }
@@ -195,7 +195,8 @@ import type { ProviderId } from "./types";
       const readResponseText = (): string => {
         try {
           return typeof this.responseText === "string" ? this.responseText : "";
-        } catch {
+        } catch (e) {
+          console.warn(`[Bridge] Could not read XHR responseText: ${String(e)}`);
           return "";
         }
       };
@@ -428,9 +429,7 @@ import type { ProviderId } from "./types";
         try {
           reader.releaseLock();
         } catch (e) {
-          // Log parsing failures instead of silently swallowing them.
-          // Non-JSON payloads are expected in some cases, so we use warn, not error.
-          console.warn(`[Bridge] Failed to parse XHR request body as JSON: ${String(e)}`);
+          console.warn(`[Bridge] Failed to release cloned SSE reader lock: ${String(e)}`);
         }
       }
       finish();
