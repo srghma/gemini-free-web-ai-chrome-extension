@@ -1,5 +1,9 @@
+module
+
 -- ==== FILE: backend/AiResponseParser/Lexer/Types.lean ====
-import AiResponseParser.KnownCodeLanguages.Types
+public import AiResponseParser.KnownCodeLanguages.Types
+
+@[expose] public section
 
 namespace AiResponseParser.Lexer
 

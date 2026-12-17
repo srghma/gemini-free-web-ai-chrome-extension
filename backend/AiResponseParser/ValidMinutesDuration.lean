@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace AiResponseParser
 
 /-- Duration in whole minutes, bounded to [1 minute, 1440 minutes (1 day)]. -/

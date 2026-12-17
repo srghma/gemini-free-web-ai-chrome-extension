@@ -1,7 +1,11 @@
-import Spec
-import Server.Queue
-import Server.Task
-import ServerSpec.Runner.Spec
+module
+
+public import Spec
+public import Server.Queue
+public import Server.Task
+public import ServerSpec.Runner.Spec
+
+@[expose] public section
 
 open Spec
 open Server

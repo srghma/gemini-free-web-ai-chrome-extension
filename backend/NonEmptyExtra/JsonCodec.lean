@@ -1,9 +1,13 @@
+module
+
 -- ==== FILE: backend/NonEmptyExtra/JsonCodec.lean ====
-import NonEmpty.String.Basic
-import NonEmpty.StringSlice.Basic
-import NonEmpty.ListCorrectByConstruction.Basic
-import Codec
-import JsonCodec
+public import NonEmpty.String.Basic
+public import NonEmpty.StringSlice.Basic
+public import NonEmpty.ListCorrectByConstruction.Basic
+public import Codec
+public import JsonCodec
+
+@[expose] public section
 
 namespace NonEmptyExtra
 

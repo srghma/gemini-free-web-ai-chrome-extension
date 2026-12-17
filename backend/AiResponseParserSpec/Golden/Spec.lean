@@ -1,5 +1,9 @@
-import Spec
-import AiResponseParserSpec.Golden.Utils
+module
+
+public import Spec
+public import AiResponseParserSpec.Golden.Utils
+
+@[expose] public section
 
 open System
 open Spec

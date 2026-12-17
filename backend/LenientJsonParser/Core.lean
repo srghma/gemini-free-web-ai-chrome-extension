@@ -1,6 +1,10 @@
-import Lean.Data.Json
-import Lean.Data.Json.Parser
-import Std.Internal.Parsec
+module
+
+public import Lean.Data.Json
+public import Lean.Data.Json.Parser
+public import Std.Internal.Parsec
+
+@[expose] public section
 
 namespace LenientJsonParser
 

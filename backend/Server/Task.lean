@@ -1,6 +1,10 @@
-import AiResponseParser
-import ApiTypes.Frontend.GetState.Out
-import Common.CommandExec
+module
+
+public import AiResponseParser
+public import ApiTypes.Frontend.GetState.Out
+public import Common.CommandExec
+
+@[expose] public section
 
 namespace Server
 

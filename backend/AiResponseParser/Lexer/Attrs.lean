@@ -1,10 +1,14 @@
+module
+
 -- ==== FILE: backend/AiResponseParser/Lexer/Attrs.lean ====
-import ParseIt
-import AiResponseParser.ParseItExtra
-import AiResponseParser.Lexer.Types
-import AiResponseParser.KnownCodeLanguages.Types
-import AiResponseParser.KnownCodeLanguages.FromFence
-import AiResponseParser.StringUtils
+public import ParseIt
+public import AiResponseParser.ParseItExtra
+public import AiResponseParser.Lexer.Types
+public import AiResponseParser.KnownCodeLanguages.Types
+public import AiResponseParser.KnownCodeLanguages.FromFence
+public import AiResponseParser.StringUtils
+
+@[expose] public section
 
 namespace AiResponseParser.Lexer
 

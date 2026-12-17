@@ -1,5 +1,9 @@
+module
+
 -- ==== FILE: backend/AiResponseParser/MdExtractor/PathHeuristics.lean ====
-import AiResponseParser.StringUtils
+public import AiResponseParser.StringUtils
+
+@[expose] public section
 
 namespace AiResponseParser
 

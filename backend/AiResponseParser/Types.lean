@@ -1,10 +1,14 @@
-import Lean.Data.Json
-import NonEmpty.StringSlice.Basic
-import NonEmpty.ListCorrectByConstruction.Basic
-import AiResponseParser.ValidMinutesDuration
-import AiResponseParser.ValidFilePath
-import AiResponseParser.AilibCommand
-import AiResponseParser.KnownCodeLanguages.Types
+module
+
+public import Lean.Data.Json
+public import NonEmpty.StringSlice.Basic
+public import NonEmpty.ListCorrectByConstruction.Basic
+public import AiResponseParser.ValidMinutesDuration
+public import AiResponseParser.ValidFilePath
+public import AiResponseParser.AilibCommand
+public import AiResponseParser.KnownCodeLanguages.Types
+
+@[expose] public section
 
 namespace AiResponseParser
 

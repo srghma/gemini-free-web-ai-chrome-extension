@@ -1,10 +1,14 @@
-import Lean.Data.Json
-import Codec
-import JsonCodec
-import NonEmptyExtra
-import AiResponseParser.KnownCodeLanguages.Types
-import AiResponseParser.KnownCodeLanguages.FromFence
-import AiResponseParser.KnownCodeLanguages.ToFence
+module
+
+public import Lean.Data.Json
+public import Codec
+public import JsonCodec
+public import NonEmptyExtra
+public import AiResponseParser.KnownCodeLanguages.Types
+public import AiResponseParser.KnownCodeLanguages.FromFence
+public import AiResponseParser.KnownCodeLanguages.ToFence
+
+@[expose] public section
 
 namespace AiResponseParser
 

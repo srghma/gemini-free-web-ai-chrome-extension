@@ -1,6 +1,10 @@
-import Std.Data.HashMap
-import JsonCodec.Basic
-import JsonCodec.Common
+module
+
+public import Std.Data.HashMap
+public import JsonCodec.Basic
+public import JsonCodec.Common
+
+@[expose] public section
 
 namespace JsonCodec.Compat
 

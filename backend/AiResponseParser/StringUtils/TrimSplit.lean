@@ -1,5 +1,9 @@
+module
+
 -- ==== FILE: backend/AiResponseParser/StringUtils/TrimSplit.lean ====
-import AiResponseParser.StringUtils.CharIs
+public import AiResponseParser.StringUtils.CharIs
+
+@[expose] public section
 
 namespace AiResponseParser
 

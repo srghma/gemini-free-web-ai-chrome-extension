@@ -1,6 +1,10 @@
-import Lean.Parser.Term
-import Lean.Parser.Do
-import JsonCodec.Basic
+module
+
+public import Lean.Parser.Term
+public import Lean.Parser.Do
+public import JsonCodec.Basic
+
+@[expose] public section
 
 namespace JsonCodec
 

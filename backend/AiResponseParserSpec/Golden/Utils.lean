@@ -1,4 +1,8 @@
-import AiResponseParser
+module
+
+public import AiResponseParser
+
+@[expose] public section
 
 open System IO
 open AiResponseParser

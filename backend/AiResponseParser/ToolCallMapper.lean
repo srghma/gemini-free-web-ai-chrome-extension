@@ -1,9 +1,13 @@
-import Lean.Data.Json
-import NonEmpty.StringSlice.Basic
-import NonEmpty.ListCorrectByConstruction.Basic
-import JsonCodec
-import AiResponseParser.Types
-import AiResponseParser.ToolsCodec
+module
+
+public import Lean.Data.Json
+public import NonEmpty.StringSlice.Basic
+public import NonEmpty.ListCorrectByConstruction.Basic
+public import JsonCodec
+public import AiResponseParser.Types
+public import AiResponseParser.ToolsCodec
+
+@[expose] public section
 
 namespace AiResponseParser
 

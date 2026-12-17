@@ -1,32 +1,36 @@
-import Spec
-import Lean.Data.Json
-import Std.Async
-import Std.Async.TCP
-import LeanTea.Net.Server
-import LeanTea.Net.WebSocket
-import AiResponseParser
-import Common.CommandExec
-import TsJsonCodecExtra
-import ApiTypes.Extension.Envelope.In
-import ApiTypes.Extension.TabChatUpdate.In
-import ApiTypes.Extension.TabConnected.In
-import ApiTypes.Frontend.Envelope.In
-import ApiTypes.Frontend.Envelope.Out
-import ApiTypes.Frontend.GetState.Out
-import ApiTypes.Frontend.SetServerConfig.In
-import Server.Runner
-import Server.Task
-import Server.Config
-import Server.PidLock
-import Server.State
-import Server.Worker
-import Server.WsRouter
-import Server.Http
-import Server.Settings
-import Server.RateLimiter
-import Server.PromptQueue
-import Server.FsOps
-import Server.Logger
+module
+
+public import Spec
+public import Lean.Data.Json
+public import Std.Async
+public import Std.Async.TCP
+public import LeanTea.Net.Server
+public import LeanTea.Net.WebSocket
+public import AiResponseParser
+public import Common.CommandExec
+public import TsJsonCodecExtra
+public import ApiTypes.Extension.Envelope.In
+public import ApiTypes.Extension.TabChatUpdate.In
+public import ApiTypes.Extension.TabConnected.In
+public import ApiTypes.Frontend.Envelope.In
+public import ApiTypes.Frontend.Envelope.Out
+public import ApiTypes.Frontend.GetState.Out
+public import ApiTypes.Frontend.SetServerConfig.In
+public import Server.Runner
+public import Server.Task
+public import Server.Config
+public import Server.PidLock
+public import Server.State
+public import Server.Worker
+public import Server.WsRouter
+public import Server.Http
+public import Server.Settings
+public import Server.RateLimiter
+public import Server.PromptQueue
+public import Server.FsOps
+public import Server.Logger
+
+@[expose] public section
 
 open Spec
 open Lean

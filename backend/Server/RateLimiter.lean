@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace Server
 
 /-- Pure sliding-window (60s) per-tab rate limiter. -/

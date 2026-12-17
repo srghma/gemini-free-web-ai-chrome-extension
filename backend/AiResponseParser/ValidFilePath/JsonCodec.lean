@@ -1,5 +1,9 @@
-import JsonCodec
-import AiResponseParser.ValidFilePath
+module
+
+public import JsonCodec
+public import AiResponseParser.ValidFilePath
+
+@[expose] public section
 
 namespace AiResponseParser
 

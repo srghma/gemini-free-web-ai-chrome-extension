@@ -1,7 +1,11 @@
-import Lean.Data.Json
-import ApiTypes.Frontend.GetState.Out
-import ApiTypes.Frontend.SetServerConfig.In
-import Server.Config
+module
+
+public import Lean.Data.Json
+public import ApiTypes.Frontend.GetState.Out
+public import ApiTypes.Frontend.SetServerConfig.In
+public import Server.Config
+
+@[expose] public section
 
 namespace Server
 

@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace LenientJsonParser
 
 structure JsonSpan where

@@ -1,10 +1,14 @@
-import ParseIt
-import AiResponseParser.ParseItExtra
-import AiResponseParser.KnownCodeLanguages.Types
-import AiResponseParser.KnownCodeLanguages.FromFence
-import AiResponseParser.KnownCodeLanguages.ToFence
-import AiResponseParser.KnownCodeLanguages.LexSpec
-import AiResponseParser.StringUtils
+module
+
+public import ParseIt
+public import AiResponseParser.ParseItExtra
+public import AiResponseParser.KnownCodeLanguages.Types
+public import AiResponseParser.KnownCodeLanguages.FromFence
+public import AiResponseParser.KnownCodeLanguages.ToFence
+public import AiResponseParser.KnownCodeLanguages.LexSpec
+public import AiResponseParser.StringUtils
+
+@[expose] public section
 
 namespace AiResponseParser
 

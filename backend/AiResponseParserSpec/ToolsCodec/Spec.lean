@@ -1,7 +1,11 @@
-import Spec
-import Lean.Data.Json
-import AiResponseParser.ToolsCodec
-import AiResponseParser.ToolCallMapper
+module
+
+public import Spec
+public import Lean.Data.Json
+public import AiResponseParser.ToolsCodec
+public import AiResponseParser.ToolCallMapper
+
+@[expose] public section
 
 open Spec
 open Lean

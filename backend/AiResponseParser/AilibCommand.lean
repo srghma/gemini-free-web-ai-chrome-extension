@@ -1,5 +1,9 @@
-import NonEmpty.String.Basic
-import AiResponseParser.ValidFilePath
+module
+
+public import NonEmpty.String.Basic
+public import AiResponseParser.ValidFilePath
+
+@[expose] public section
 
 namespace AiResponseParser
 

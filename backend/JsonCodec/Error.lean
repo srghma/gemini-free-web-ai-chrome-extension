@@ -1,5 +1,9 @@
+module
+
 -- ==== FILE: backend/JsonCodec/Error.lean ====
-import Lean.Data.Json
+public import Lean.Data.Json
+
+@[expose] public section
 
 namespace JsonCodec
 

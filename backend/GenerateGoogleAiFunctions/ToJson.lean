@@ -1,5 +1,9 @@
-import Lean.Data.Json
-import AiResponseParser.ToolsCodec
+module
+
+public import Lean.Data.Json
+public import AiResponseParser.ToolsCodec
+
+@[expose] public section
 
 namespace GenerateGoogleAiFunctions
 

@@ -1,6 +1,10 @@
-import Lean.Data.Json
-import AiResponseParser
-import Common.Exec
+module
+
+public import Lean.Data.Json
+public import AiResponseParser
+public import Common.Exec
+
+@[expose] public section
 
 namespace Common
 

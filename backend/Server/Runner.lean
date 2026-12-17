@@ -1,5 +1,9 @@
-import Server.Task
-import Common.CommandExec
+module
+
+public import Server.Task
+public import Common.CommandExec
+
+@[expose] public section
 
 namespace Server
 

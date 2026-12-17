@@ -1,9 +1,13 @@
-import TsJsonCodecExtra
-import ApiTypes.Frontend.GetState.Out
-import ApiTypes.Frontend.ListDirs.Out
-import ApiTypes.Frontend.SetCwd.Out
-import ApiTypes.Frontend.PlanExtract.Out
-import ApiTypes.Frontend.ApplyExtract.Out
+module
+
+public import TsJsonCodecExtra
+public import ApiTypes.Frontend.GetState.Out
+public import ApiTypes.Frontend.ListDirs.Out
+public import ApiTypes.Frontend.SetCwd.Out
+public import ApiTypes.Frontend.PlanExtract.Out
+public import ApiTypes.Frontend.ApplyExtract.Out
+
+@[expose] public section
 
 namespace ApiTypes.Frontend.Envelope
 

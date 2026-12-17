@@ -1,12 +1,16 @@
-import Std.Async
-import Common.Formatter
-import ApiTypes.Frontend.GetState.Out
-import Server.State
-import Server.Queue
-import Server.Runner
-import Server.Logger
-import Server.PromptQueue
-import Server.TabDispatch
+module
+
+public import Std.Async
+public import Common.Formatter
+public import ApiTypes.Frontend.GetState.Out
+public import Server.State
+public import Server.Queue
+public import Server.Runner
+public import Server.Logger
+public import Server.PromptQueue
+public import Server.TabDispatch
+
+@[expose] public section
 
 namespace Server
 

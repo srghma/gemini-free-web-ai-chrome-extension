@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace Common
 
 /-- Strip ANSI CSI escape sequences (`ESC [ ... finalByte`). -/

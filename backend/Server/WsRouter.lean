@@ -1,13 +1,17 @@
-import Lean.Data.Json
-import LeanTea.Net.WebSocketServer
-import ApiTypes.Extension.Envelope.In
-import ApiTypes.Frontend.Envelope.In
-import ApiTypes.Frontend.Envelope.Out
-import Server.State
-import Server.Logger
-import Server.TabDispatch
-import Server.PromptQueue
-import Server.FsOps
+module
+
+public import Lean.Data.Json
+public import LeanTea.Net.WebSocketServer
+public import ApiTypes.Extension.Envelope.In
+public import ApiTypes.Frontend.Envelope.In
+public import ApiTypes.Frontend.Envelope.Out
+public import Server.State
+public import Server.Logger
+public import Server.TabDispatch
+public import Server.PromptQueue
+public import Server.FsOps
+
+@[expose] public section
 
 namespace Server
 

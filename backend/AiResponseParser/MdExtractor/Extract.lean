@@ -1,7 +1,11 @@
+module
+
 -- ==== FILE: backend/AiResponseParser/MdExtractor/Extract.lean ====
-import AiResponseParser.StringUtils
-import AiResponseParser.MdExtractor.PathHeuristics
-import AiResponseParser.MdExtractor.MatchDirectives
+public import AiResponseParser.StringUtils
+public import AiResponseParser.MdExtractor.PathHeuristics
+public import AiResponseParser.MdExtractor.MatchDirectives
+
+@[expose] public section
 
 namespace AiResponseParser
 

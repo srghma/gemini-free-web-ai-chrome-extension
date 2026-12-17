@@ -1,5 +1,9 @@
-import LenientJsonParser.Core
-import LenientJsonParser.Spans
+module
+
+public import LenientJsonParser.Core
+public import LenientJsonParser.Spans
+
+@[expose] public section
 
 namespace LenientJsonParser.Tests
 

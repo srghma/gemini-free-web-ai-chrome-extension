@@ -1,5 +1,9 @@
-import Lean.Data.Json
-import GenerateGoogleAiFunctions.ToJson
+module
+
+public import Lean.Data.Json
+public import GenerateGoogleAiFunctions.ToJson
+
+@[expose] public section
 
 def main (args : List String) : IO UInt32 := do
   if args.length > 1 then

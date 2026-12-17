@@ -1,5 +1,9 @@
-import Spec
-import AiResponseParserSpec.MdLangMd.Utils
+module
+
+public import Spec
+public import AiResponseParserSpec.MdLangMd.Utils
+
+@[expose] public section
 
 open Spec
 open AiResponseParser.KnownCodeLanguages

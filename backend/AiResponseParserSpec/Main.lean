@@ -1,8 +1,12 @@
-import Spec
-import AiResponseParserSpec.Golden.Utils
-import AiResponseParserSpec.Golden.Spec
-import AiResponseParserSpec.MdLangMd.Spec
-import AiResponseParserSpec.ToolsCodec.Spec
+module
+
+public import Spec
+public import AiResponseParserSpec.Golden.Utils
+public import AiResponseParserSpec.Golden.Spec
+public import AiResponseParserSpec.MdLangMd.Spec
+public import AiResponseParserSpec.ToolsCodec.Spec
+
+@[expose] public section
 
 open Spec
 open AiResponseParserSpec.Golden

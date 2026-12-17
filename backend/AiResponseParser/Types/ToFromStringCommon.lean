@@ -1,6 +1,10 @@
+module
+
 -- ==== FILE: backend/AiResponseParser/Types/ToFromStringCommon.lean ====
-import AiResponseParser.Types
-import AiResponseParser.StringUtils
+public import AiResponseParser.Types
+public import AiResponseParser.StringUtils
+
+@[expose] public section
 
 namespace AiResponseParser
 

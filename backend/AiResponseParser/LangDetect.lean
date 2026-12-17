@@ -1,6 +1,10 @@
-import Std.Data.HashSet
-import AiResponseParser.Types
-import AiResponseParser.StringUtils
+module
+
+public import Std.Data.HashSet
+public import AiResponseParser.Types
+public import AiResponseParser.StringUtils
+
+@[expose] public section
 
 namespace AiResponseParser
 

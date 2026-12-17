@@ -1,6 +1,10 @@
-import Lean.Parser.Term
-import Lean.Parser.Do
-import TsJsonCodecExtra.Codec
+module
+
+public import Lean.Parser.Term
+public import Lean.Parser.Do
+public import TsJsonCodecExtra.Codec
+
+@[expose] public section
 
 namespace TsJsonCodecExtra
 

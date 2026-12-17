@@ -1,4 +1,8 @@
-import TsJsonCodecExtra
+module
+
+public import TsJsonCodecExtra
+
+@[expose] public section
 
 namespace ApiTypes.Frontend.SendQueuedPromptNow
 

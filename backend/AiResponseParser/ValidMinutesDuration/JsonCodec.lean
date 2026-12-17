@@ -1,5 +1,9 @@
-import JsonCodec
-import AiResponseParser.ValidMinutesDuration
+module
+
+public import JsonCodec
+public import AiResponseParser.ValidMinutesDuration
+
+@[expose] public section
 
 namespace AiResponseParser
 

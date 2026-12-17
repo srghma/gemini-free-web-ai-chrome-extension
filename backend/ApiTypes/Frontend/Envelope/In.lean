@@ -1,24 +1,28 @@
-import TsJsonCodecExtra
-import ApiTypes.Frontend.SetCwd.In
-import ApiTypes.Frontend.SetAutoExecute.In
-import ApiTypes.Frontend.ExecuteBlock.In
-import ApiTypes.Frontend.WriteBlock.In
-import ApiTypes.Frontend.RunTurnCommands.In
-import ApiTypes.Frontend.EditTurn.In
-import ApiTypes.Frontend.SelectVariant.In
-import ApiTypes.Frontend.SubmitPrompt.In
-import ApiTypes.Frontend.ExportTab.In
-import ApiTypes.Frontend.CancelTask.In
-import ApiTypes.Frontend.ListDirs.In
-import ApiTypes.Frontend.PlanExtract.In
-import ApiTypes.Frontend.ApplyExtract.In
-import ApiTypes.Frontend.EnqueuePrompt.In
-import ApiTypes.Frontend.RemoveQueuedPrompt.In
-import ApiTypes.Frontend.UpdateQueuedPrompt.In
-import ApiTypes.Frontend.ClearPromptQueue.In
-import ApiTypes.Frontend.MoveQueuedPrompt.In
-import ApiTypes.Frontend.SendQueuedPromptNow.In
-import ApiTypes.Frontend.SetServerConfig.In
+module
+
+public import TsJsonCodecExtra
+public import ApiTypes.Frontend.SetCwd.In
+public import ApiTypes.Frontend.SetAutoExecute.In
+public import ApiTypes.Frontend.ExecuteBlock.In
+public import ApiTypes.Frontend.WriteBlock.In
+public import ApiTypes.Frontend.RunTurnCommands.In
+public import ApiTypes.Frontend.EditTurn.In
+public import ApiTypes.Frontend.SelectVariant.In
+public import ApiTypes.Frontend.SubmitPrompt.In
+public import ApiTypes.Frontend.ExportTab.In
+public import ApiTypes.Frontend.CancelTask.In
+public import ApiTypes.Frontend.ListDirs.In
+public import ApiTypes.Frontend.PlanExtract.In
+public import ApiTypes.Frontend.ApplyExtract.In
+public import ApiTypes.Frontend.EnqueuePrompt.In
+public import ApiTypes.Frontend.RemoveQueuedPrompt.In
+public import ApiTypes.Frontend.UpdateQueuedPrompt.In
+public import ApiTypes.Frontend.ClearPromptQueue.In
+public import ApiTypes.Frontend.MoveQueuedPrompt.In
+public import ApiTypes.Frontend.SendQueuedPromptNow.In
+public import ApiTypes.Frontend.SetServerConfig.In
+
+@[expose] public section
 
 namespace ApiTypes.Frontend.Envelope
 

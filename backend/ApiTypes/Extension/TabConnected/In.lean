@@ -1,6 +1,10 @@
-import TsJsonCodecExtra
-import ApiTypes.Common.Turn.Types
-import ApiTypes.Common.PreferenceVote.Types
+module
+
+public import TsJsonCodecExtra
+public import ApiTypes.Common.Turn.Types
+public import ApiTypes.Common.PreferenceVote.Types
+
+@[expose] public section
 
 namespace ApiTypes.Extension.TabConnected
 

@@ -1,5 +1,9 @@
-import TsJsonCodecExtra
-import ApiTypes.Frontend.GetState.Out
+module
+
+public import TsJsonCodecExtra
+public import ApiTypes.Frontend.GetState.Out
+
+@[expose] public section
 
 namespace ApiTypes.Frontend.SetServerConfig
 

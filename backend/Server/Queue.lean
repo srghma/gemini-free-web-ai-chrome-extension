@@ -1,4 +1,8 @@
-import Server.Task
+module
+
+public import Server.Task
+
+@[expose] public section
 
 namespace Server
 

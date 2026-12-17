@@ -1,3 +1,5 @@
+module
+prelude
 import AiResponseParser.StringUtils.CharIs
 import AiResponseParser.StringUtils.Case
 import AiResponseParser.StringUtils.Search

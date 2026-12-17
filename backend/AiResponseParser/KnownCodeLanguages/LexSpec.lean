@@ -1,4 +1,8 @@
-import AiResponseParser.KnownCodeLanguages.Types
+module
+
+public import AiResponseParser.KnownCodeLanguages.Types
+
+@[expose] public section
 
 namespace AiResponseParser.KnownCodeLanguages
 

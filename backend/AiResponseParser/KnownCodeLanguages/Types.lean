@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace AiResponseParser.KnownCodeLanguages
 
 /-- Known programming / markup / data languages recognized on fenced blocks. -/

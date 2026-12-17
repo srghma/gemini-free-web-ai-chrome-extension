@@ -1,11 +1,15 @@
+module
+
 -- ==== FILE: backend/AiResponseParser/Lexer/XmlBlocks.lean ====
-import ParseIt
-import AiResponseParser.ParseItExtra
-import AiResponseParser.Lexer.Types
-import AiResponseParser.Lexer.Attrs
-import AiResponseParser.Lexer.Fences
-import AiResponseParser.Lexer.Directives
-import AiResponseParser.StringUtils
+public import ParseIt
+public import AiResponseParser.ParseItExtra
+public import AiResponseParser.Lexer.Types
+public import AiResponseParser.Lexer.Attrs
+public import AiResponseParser.Lexer.Fences
+public import AiResponseParser.Lexer.Directives
+public import AiResponseParser.StringUtils
+
+@[expose] public section
 
 namespace AiResponseParser.Lexer
 

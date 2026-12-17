@@ -1,8 +1,12 @@
-import TsJsonCodecExtra
-import ApiTypes.Extension.TabConnected.In
-import ApiTypes.Extension.TabChatUpdate.In
-import ApiTypes.Extension.TabDisconnected.In
-import ApiTypes.Extension.ExportChatJson.In
+module
+
+public import TsJsonCodecExtra
+public import ApiTypes.Extension.TabConnected.In
+public import ApiTypes.Extension.TabChatUpdate.In
+public import ApiTypes.Extension.TabDisconnected.In
+public import ApiTypes.Extension.ExportChatJson.In
+
+@[expose] public section
 
 namespace ApiTypes.Extension.Envelope
 

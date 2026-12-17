@@ -1,7 +1,11 @@
-import ParseIt
-import AiResponseParser.ParseItExtra
-import AiResponseParser.Lexer.Types
-import AiResponseParser.StringUtils
+module
+
+public import ParseIt
+public import AiResponseParser.ParseItExtra
+public import AiResponseParser.Lexer.Types
+public import AiResponseParser.StringUtils
+
+@[expose] public section
 
 namespace AiResponseParser.Lexer
 

@@ -1,4 +1,8 @@
-import AiResponseParser
+module
+
+public import AiResponseParser
+
+@[expose] public section
 
 open AiResponseParser
 open AiResponseParser.KnownCodeLanguages

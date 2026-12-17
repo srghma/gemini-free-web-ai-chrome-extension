@@ -1,7 +1,11 @@
-import Std.Data.HashMap
-import Std.Data.HashSet
-import JsonCodec.Basic
-import JsonCodec.Sum
+module
+
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+public import JsonCodec.Basic
+public import JsonCodec.Sum
+
+@[expose] public section
 
 namespace JsonCodec
 

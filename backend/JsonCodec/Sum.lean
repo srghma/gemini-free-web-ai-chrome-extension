@@ -1,4 +1,8 @@
-import JsonCodec.Basic
+module
+
+public import JsonCodec.Basic
+
+@[expose] public section
 
 namespace JsonCodec
 

@@ -1,6 +1,10 @@
-import Lean.Data.Json
-import Codec
-import JsonCodec.Error
+module
+
+public import Lean.Data.Json
+public import Codec
+public import JsonCodec.Error
+
+@[expose] public section
 
 namespace JsonCodec
 

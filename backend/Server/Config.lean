@@ -1,5 +1,9 @@
-import Common.Exec
-import LeanTea.Net.SafePath
+module
+
+public import Common.Exec
+public import LeanTea.Net.SafePath
+
+@[expose] public section
 
 namespace Server
 

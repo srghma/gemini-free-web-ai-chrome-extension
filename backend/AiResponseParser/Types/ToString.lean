@@ -1,11 +1,15 @@
-import NonEmpty.String.Basic
-import NonEmpty.ListCorrectByConstruction.Basic
-import AiResponseParser.ValidMinutesDuration
-import AiResponseParser.ValidFilePath
-import AiResponseParser.Types
-import AiResponseParser.KnownCodeLanguages.ToFence
-import AiResponseParser.Types.ToFromStringCommon
-import AiResponseParser.Types.ToStringDoc
+module
+
+public import NonEmpty.String.Basic
+public import NonEmpty.ListCorrectByConstruction.Basic
+public import AiResponseParser.ValidMinutesDuration
+public import AiResponseParser.ValidFilePath
+public import AiResponseParser.Types
+public import AiResponseParser.KnownCodeLanguages.ToFence
+public import AiResponseParser.Types.ToFromStringCommon
+public import AiResponseParser.Types.ToStringDoc
+
+@[expose] public section
 
 namespace AiResponseParser
 

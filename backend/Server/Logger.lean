@@ -1,7 +1,11 @@
-import Std.Time
-import Std.Sync.Mutex
-import ApiTypes.Frontend.GetState.Out
-import Server.Config
+module
+
+public import Std.Time
+public import Std.Sync.Mutex
+public import ApiTypes.Frontend.GetState.Out
+public import Server.Config
+
+@[expose] public section
 
 namespace Server
 

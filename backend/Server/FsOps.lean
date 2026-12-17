@@ -1,9 +1,13 @@
-import Common.Exec
-import LeanTea.Net.SafePath
-import ApiTypes.Frontend.PlanExtract.In
-import ApiTypes.Frontend.PlanExtract.Out
-import ApiTypes.Frontend.ApplyExtract.In
-import ApiTypes.Frontend.ApplyExtract.Out
+module
+
+public import Common.Exec
+public import LeanTea.Net.SafePath
+public import ApiTypes.Frontend.PlanExtract.In
+public import ApiTypes.Frontend.PlanExtract.Out
+public import ApiTypes.Frontend.ApplyExtract.In
+public import ApiTypes.Frontend.ApplyExtract.Out
+
+@[expose] public section
 
 namespace Server
 

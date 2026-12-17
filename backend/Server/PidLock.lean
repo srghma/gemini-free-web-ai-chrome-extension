@@ -1,5 +1,9 @@
+module
 
-import Server.Config
+
+public import Server.Config
+
+@[expose] public section
 
 namespace Server
 

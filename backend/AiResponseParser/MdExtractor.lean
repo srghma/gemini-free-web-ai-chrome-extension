@@ -1,3 +1,5 @@
+module
+prelude
 import AiResponseParser.MdExtractor.PathHeuristics
 import AiResponseParser.MdExtractor.MatchDirectives
 import AiResponseParser.MdExtractor.Extract

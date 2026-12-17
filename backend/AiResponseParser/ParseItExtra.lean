@@ -1,5 +1,9 @@
-import ParseIt
-import AiResponseParser.StringUtils
+module
+
+public import ParseIt
+public import AiResponseParser.StringUtils
+
+@[expose] public section
 
 namespace AiResponseParser.ParseItExtra
 

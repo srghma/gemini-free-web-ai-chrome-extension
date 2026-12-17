@@ -1,5 +1,9 @@
-import ApiTypes
-import TsJsonCodecExtra
+module
+
+public import ApiTypes
+public import TsJsonCodecExtra
+
+@[expose] public section
 
 open TsJsonCodecExtra
 

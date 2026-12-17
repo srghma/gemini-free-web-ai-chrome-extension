@@ -1,6 +1,10 @@
+module
+
 -- ==== FILE: backend/AiResponseParser/StringUtils/Search.lean ====
-import AiResponseParser.StringUtils.CharIs
-import AiResponseParser.StringUtils.Case
+public import AiResponseParser.StringUtils.CharIs
+public import AiResponseParser.StringUtils.Case
+
+@[expose] public section
 
 namespace AiResponseParser
 

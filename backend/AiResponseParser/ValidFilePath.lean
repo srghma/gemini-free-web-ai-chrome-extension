@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 namespace AiResponseParser
 
 /-- Validated non-empty file path without NUL or newline control characters. -/

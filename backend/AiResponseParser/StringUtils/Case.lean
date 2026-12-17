@@ -1,3 +1,7 @@
+module
+
+@[expose] public section
+
 -- ==== FILE: backend/AiResponseParser/StringUtils/Case.lean ====
 namespace AiResponseParser
 

@@ -1,5 +1,9 @@
-import JsonCodec
-import TsJsonCodecExtra.Schema
+module
+
+public import JsonCodec
+public import TsJsonCodecExtra.Schema
+
+@[expose] public section
 
 namespace TsJsonCodecExtra
 
