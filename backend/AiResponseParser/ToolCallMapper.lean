@@ -80,7 +80,7 @@ private def timeoutArgCodec : JsonCodec.JsonCodec ValidMinutesDuration :=
     (fun vd => .str (toString vd))
 
 private def maybeLangArgCodec : JsonCodec.JsonCodec MaybeLang :=
-  Codec.dimap (fun ml => ml.toSlice) (fun sl => MaybeLang.ofSlice sl.trimAscii.copy.toLower) JsonCodec.string
+  Codec.dimap (fun ml => ml.toSlice.copy) (fun s => MaybeLang.ofSlice s.trimAscii.copy.toLower.toSlice) JsonCodec.string
 
 private def compressedJsonStringCodec : JsonCodec.JsonCodec String :=
   Codec.codec'

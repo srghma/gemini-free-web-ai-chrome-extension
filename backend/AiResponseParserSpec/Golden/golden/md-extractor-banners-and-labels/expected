@@ -4,7 +4,7 @@
   | pass
 - markdown
   | 1. **`src/index.ts`**:
-- code(bun, path="src/index.ts")
+- code(typescript, path="src/index.ts")
   | export {}
 - markdown
   | File: ./config.json

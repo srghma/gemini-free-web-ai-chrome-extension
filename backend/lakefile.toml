@@ -9,6 +9,9 @@ name = "Codec"
 name = "JsonCodec"
 
 [[lean_lib]]
+name = "JsonCodecExtra"
+
+[[lean_lib]]
 name = "Common"
 
 [[lean_lib]]

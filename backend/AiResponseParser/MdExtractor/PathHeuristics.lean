@@ -44,7 +44,7 @@ def findBacktickedSlice (line : String.Slice) : Option String.Slice := Id.run do
 
 def stripNumberPrefixSlice (s : String.Slice) : String.Slice :=
   let afterDigits := s.dropWhile Char.isDigit
-  if afterDigits.startPos.offset.byteIdx == s.startPos.offset.byteIdx then s
+  if afterDigits.utf8ByteSize == s.utf8ByteSize then s
   else
     match afterDigits.front? with
     | some '.' | some ')' =>

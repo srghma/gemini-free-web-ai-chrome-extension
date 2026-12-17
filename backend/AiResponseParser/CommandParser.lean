@@ -346,6 +346,20 @@ def parseResponseRaw (input : String) : ParseResult :=
     | .ok finalSt => (flushProse finalSt).segmentsRev.toList
     | .error _ => []
 
+private def stripFirstCommentLine (code : NonEmptyStringSlice) : NonEmptyStringSlice := Id.run do
+  let afterFirst := (code.toSlice.dropWhile (· != '\n')).drop 1
+  if afterFirst.trimAscii.isEmpty then
+    return code
+  let mut lineStart := afterFirst.startPos
+  for ⟨p, hp⟩ in afterFirst.positions do
+    let c := p.get hp
+    if c == '\n' then
+      lineStart := p.next hp
+    else if !c.isWhitespace then
+      let rest := afterFirst.sliceFrom lineStart
+      return (NonEmptyStringSlice.fromSlice? rest).getD code
+  return code
+
 /-- Pass 1: Attach `detectedPath` to `.code` blocks from preceding `.markdown` or comment header. -/
 def attachDetectedPaths (result : ParseResult) : ParseResult :=
   let rec go (prevMd : Option String) : ParseResult → ParseResult
@@ -356,7 +370,11 @@ def attachDetectedPaths (result : ParseResult) : ParseResult :=
       let fromMd := prevMd.bind fun m => extractPathFromLines (m.split '\n')
       let fromComment := detectCommentPathSlice code.toSlice
       let dp := (fromMd <|> fromComment).bind (fun s => ValidFilePath.fromString? s.copy)
-      .ok (.code lang code dp) :: go none rest
+      let code' :=
+        if dp.isSome && fromComment.isSome then
+          stripFirstCommentLine code
+        else code
+      .ok (.code lang code' dp) :: go none rest
     | seg :: rest =>
       seg :: go none rest
   go none result

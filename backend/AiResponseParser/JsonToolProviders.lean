@@ -135,8 +135,7 @@ private def callsFromDataCodec : Nat → PathJsonCodec (List ExtractedToolCall)
         (singleToolItemCodec allowMissingName)
         (fun _ => recCalls)
     let openAiChoice : PathJsonCodec (List ExtractedToolCall) :=
-      PathJsonCodec.firstOf [
-        fun _ => PathJsonCodec.atKey "message" recCalls,
+      PathJsonCodec.firstOf (PathJsonCodec.atKey "message" recCalls) [
         fun _ => PathJsonCodec.atKey "delta" recCalls,
         fun _ => recCalls
       ]
@@ -145,8 +144,7 @@ private def callsFromDataCodec : Nat → PathJsonCodec (List ExtractedToolCall)
         (PathJsonCodec.atKey "content" recCalls)
         (fun _ => recCalls)
     let objEnvelope : PathJsonCodec (List ExtractedToolCall) :=
-      PathJsonCodec.firstOf [
-        fun _ => PathJsonCodec.atKey "choices" (PathJsonCodec.collectArray openAiChoice),
+      PathJsonCodec.firstOf (PathJsonCodec.atKey "choices" (PathJsonCodec.collectArray openAiChoice)) [
         fun _ => PathJsonCodec.atKey "candidates" (PathJsonCodec.collectArray geminiCandidate),
         fun _ => PathJsonCodec.atFirstKeyTagged namedContainerKeys fun k =>
           let isExplicitTc := k == "tool_calls" || k == "tool_call" || k == "calls"

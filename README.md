@@ -1,6 +1,6 @@
 # gemini-free-web-ai
 
- I have extension that watches what ai responds eg. in aistudio.google.com and in chatgpt.com , kind of multiplexer, user will be able to talk with both pages through web app, extension <-websocket-> lean server <-rest-> sveltekit app
+I have extension that watches what ai responds eg. in aistudio.google.com and in chatgpt.com , kind of multiplexer, user will be able to talk with both pages through web app, extension <-websocket-> lean server <-rest-> sveltekit app
 
 Drive any *free web* AI chat (Google AI Studio, ChatGPT, DeepSeek, Qwen, …) from
 a local execution daemon, so the model can actually **run code on your machine**:

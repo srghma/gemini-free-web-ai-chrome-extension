@@ -1,2 +1,2 @@
-- write("src/foo.ts", lang=bun)
+- write("src/foo.ts", lang=typescript)
   | export const x = 1

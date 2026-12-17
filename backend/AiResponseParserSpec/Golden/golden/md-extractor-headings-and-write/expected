@@ -2,5 +2,5 @@
   | ### `src/a.py`
 - code(python, path="src/a.py")
   | print(1)
-- write("src/b.ts", lang=bun)
+- write("src/b.ts", lang=typescript)
   | export const x = 1;

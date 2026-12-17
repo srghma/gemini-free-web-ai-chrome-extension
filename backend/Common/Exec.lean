@@ -1,9 +1,12 @@
 import Std.Sync.CancellationToken
 import Std.Async
+import AiResponseParser.KnownCodeLanguages.Types
+import AiResponseParser.KnownCodeLanguages.FromFence
 
 namespace Common
 
 open Std Async
+open AiResponseParser.KnownCodeLanguages
 
 /-- A cancellation token shared between the scheduler and a running task. -/
 abbrev CancelToken := Std.CancellationToken
@@ -187,20 +190,25 @@ def runProcess (exe : String) (args : Array String) (cwd : String)
       stderr := ← stderrRef.get
     }
 
-/-- Run code for a given language (`python`, `node`, `bun`/`ts`/`js`, `bash`) via a temp script file. -/
-def runCode (lang code cwd : String) (timeoutMs : Nat)
+/-- Run code for a typed `ExecutableByServerCodeLang` via a temp script file. -/
+def runCodeForLang (lang : ExecutableByServerCodeLang) (code cwd : String) (timeoutMs : Nat)
     (cancelToken? : Option CancelToken := none)
     (onOut : Option (String → IO Unit) := none)
     (onErr : Option (String → IO Unit) := none) : IO ExecResult := do
-  let low := lang.trimAscii.toString.toLower
-  let (ext, effectiveCode, mkCmd) := match low with
-    | "python" | "py" | "python3" =>
+  let (ext, effectiveCode, mkCmd) := match lang with
+    | .python =>
       (".py", injectPythonPrelude code, fun p => ("python3", #[p]))
-    | "node" | "nodejs" =>
+    | .node =>
       (".js", code, fun p => ("node", #[p]))
-    | "javascript" | "js" | "typescript" | "ts" | "bun" =>
+    | .javascript =>
+      (".js", code, fun p => ("bun", #["run", p]))
+    | .typescript | .bun =>
       (".ts", code, fun p => ("bun", #["run", p]))
-    | _ =>
+    | .sh =>
+      (".sh", code, fun p => ("sh", #[p]))
+    | .zsh =>
+      (".zsh", code, fun p => ("zsh", #[p]))
+    | .bash =>
       (".sh", code, fun p => ("bash", #[p]))
   let pid ← IO.Process.getPID
   let ns ← IO.monoNanosNow
@@ -213,6 +221,14 @@ def runCode (lang code cwd : String) (timeoutMs : Nat)
     try
       IO.FS.removeFile tmpPath
     catch _ => pure ()
+
+/-- Run code for a language tag string (`python`, `node`, `bun`/`ts`/`js`, `sh`, `zsh`, `bash`). -/
+def runCode (lang code cwd : String) (timeoutMs : Nat)
+    (cancelToken? : Option CancelToken := none)
+    (onOut : Option (String → IO Unit) := none)
+    (onErr : Option (String → IO Unit) := none) : IO ExecResult :=
+  let parsed := (ExecutableByServerCodeLang.fromFenceTag? lang.toSlice).getD .bash
+  runCodeForLang parsed code cwd timeoutMs cancelToken? onOut onErr
 
 /-- Execute `cd` relative to `cwd`. -/
 def execCd (cwd : System.FilePath) (target : String) : IO (Except String System.FilePath) := do

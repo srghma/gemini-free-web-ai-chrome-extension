@@ -43,7 +43,7 @@ def matchWriteDirectiveSlice (line : String.Slice) : Option String.Slice :=
 
 def matchHeadingPathSlice (line : String.Slice) : Option String.Slice :=
   let afterHashes0 := line.dropWhile (· == '#')
-  let hashCount := afterHashes0.startPos.offset.byteIdx - line.startPos.offset.byteIdx
+  let hashCount := line.utf8ByteSize - afterHashes0.utf8ByteSize
   if hashCount == 0 || hashCount > 6 then none
   else
     match afterHashes0.front? with

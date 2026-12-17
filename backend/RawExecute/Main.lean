@@ -1,5 +1,5 @@
 import AiResponseParser
-import Common.Exec
+import Common
 
 open System IO
 open AiResponseParser
@@ -48,49 +48,10 @@ def printUsage : IO Unit := do
   IO.println "  --stop-on-error       Stop on first failed command"
   IO.println "  -h, --help            Show this help"
 
-def execCommand (cmd : Command) (cwdRef : IO.Ref FilePath) (dryRun quiet : Bool) : IO UInt32 := do
-  let cwd ← cwdRef.get
-  match cmd with
-  | .cd path =>
-    let target ← resolvePath cwd (toString path)
-    if dryRun then
-      if !quiet then IO.println s!"[DRY-RUN] CD {target}"
-      cwdRef.set target
-      return 0
-    match ← execCd cwd (toString path) with
-    | .ok resolved =>
-      cwdRef.set resolved
-      if !quiet then IO.println s!"CD {resolved}"
-      return 0
-    | .error msg =>
-      IO.eprintln s!"CD failed: {msg}"
-      return 1
-  | .write path code _ =>
-    let target ← resolvePath cwd (toString path)
-    if dryRun then
-      if !quiet then IO.println s!"[DRY-RUN] WRITE {target}"
-      return 0
-    let res ← execWriteFile cwd (toString path) (toString code)
-    if !quiet && !res.stdout.isEmpty then IO.println res.stdout
-    if !res.stderr.isEmpty then IO.eprintln res.stderr
-    return res.exitCode
-  | .delete path =>
-    let target ← resolvePath cwd (toString path)
-    if dryRun then
-      if !quiet then IO.println s!"[DRY-RUN] DELETE {target}"
-      return 0
-    let res ← execDeleteFile cwd (toString path)
-    if !quiet && !res.stdout.isEmpty then IO.println res.stdout
-    if !res.stderr.isEmpty then IO.eprintln res.stderr
-    return res.exitCode
-  | .execute lang code timeout =>
-    let langStr := toString lang
-    if dryRun then
-      if !quiet then IO.println s!"[DRY-RUN] EXECUTE {langStr}"
-      return 0
-    let res ← runCode langStr (toString code) cwd.toString (timeout.minutes * 60 * 1000)
-      none (some IO.print) (some IO.eprint)
-    return res.exitCode
+private def isStreamedCommand : ToolCommand → Bool
+  | .core (.execute ..) => true
+  | .ailib (.run ..) => true
+  | _ => false
 
 def main (args : List String) : IO UInt32 := do
   let cli ← match parseArgs args with
@@ -109,30 +70,28 @@ def main (args : List String) : IO UInt32 := do
     | some d => pure d
     | none => IO.currentDir
   let cwdRef ← IO.mkRef initCwd
-  let parsed := parseResponse input
+  let items := extractExecutableItems (parseResponse input)
   let mut lastExit : UInt32 := 0
-  for item in parsed do
+  for item in items do
     match item with
-    | .error err =>
+    | .parseError err =>
       IO.eprintln s!"Parse error: {repr err}"
       lastExit := 1
       if cli.stopOnError then return 1
-    | .ok seg =>
-      match seg with
-      | .command cmd =>
-        let rc ← execCommand cmd cwdRef cli.dryRun cli.quiet
-        if rc != 0 then
-          lastExit := rc
-          if cli.stopOnError then return rc
-      | .toolCalls cmds =>
-        for tc in cmds do
-          match tc with
-          | .inl (.core cmd) =>
-            let rc ← execCommand cmd cwdRef cli.dryRun cli.quiet
-            if rc != 0 then
-              lastExit := rc
-              if cli.stopOnError then return rc
-          | .inl (.ailib _) => pure ()
-          | .inr _ => pure ()
-      | _ => pure ()
+    | .unsupportedTool err =>
+      IO.eprintln s!"Unsupported tool: {repr err.name.copy}"
+    | .command tc =>
+      let cwd ← cwdRef.get
+      let streamed := isStreamedCommand tc && !cli.dryRun
+      let onOut := if streamed then some IO.print else none
+      let onErr := if streamed then some IO.eprint else none
+      let (res, newCwd?) ← runToolCommand tc cwd none cli.dryRun onOut onErr
+      if let some nextCwd := newCwd? then
+        cwdRef.set nextCwd
+      if !streamed then
+        if !cli.quiet && !res.stdout.isEmpty then IO.println res.stdout
+        if !res.stderr.isEmpty then IO.eprintln res.stderr
+      if res.exitCode != 0 then
+        lastExit := res.exitCode
+        if cli.stopOnError then return res.exitCode
   return lastExit
