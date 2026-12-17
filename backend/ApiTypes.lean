@@ -25,7 +25,6 @@ import ApiTypes.Frontend.ExecuteBlock.In
 import ApiTypes.Frontend.ExecuteBlock.Out
 import ApiTypes.Frontend.ExportTab.In
 import ApiTypes.Frontend.ExportTab.Out
-import ApiTypes.Frontend.GetState.In
 import ApiTypes.Frontend.GetState.Out
 import ApiTypes.Frontend.ListDirs.In
 import ApiTypes.Frontend.ListDirs.Out
@@ -68,7 +67,6 @@ def allTsDecls : List TsJsonCodecExtra.TsDecl :=
   ++ ApiTypes.Extension.SubmitPrompt.decls
   ++ ApiTypes.Extension.SelectVariant.decls
   ++ ApiTypes.Extension.TriggerExport.decls
-  ++ ApiTypes.Frontend.GetState.inDecls
   ++ ApiTypes.Frontend.GetState.outDecls
   ++ ApiTypes.Frontend.SetCwd.inDecls
   ++ ApiTypes.Frontend.SetCwd.outDecls

@@ -66,7 +66,7 @@ private def rawToolItemCodec : JsonCodec.JsonCodec RawToolItem :=
       <*> (·.name?) ~ JsonCodec.propOptionalFirst ["name", "tool", "tool_name", "recipient_name"] nonEmptyStrSliceCodec
       <*> (·.args?) ~ JsonCodec.propOptionalFirst ["arguments", "parameters", "args", "input"] argsJsonCodec
 
-private def rawItemToCall (allowMissingName : Bool) (path : JsonCodec.Path) (raw : RawToolItem) :
+private def rawItemToCall (allowMissingName : Bool) (jsonPath : JsonPath) (raw : RawToolItem) :
     Option ExtractedToolCall :=
   let typeSkip := match raw.type? with
     | some t => nonToolBlockTypes.contains t.toLower
@@ -75,7 +75,6 @@ private def rawItemToCall (allowMissingName : Bool) (path : JsonCodec.Path) (raw
   else
     let name? := raw.name? <|> (raw.fn?.bind (·.name?))
     let argsJson := (raw.args? <|> (raw.fn?.bind (·.args?))).getD (Json.mkObj [])
-    let jsonPath := toJsonPath path
     match name? with
     | some name => some { name, args := argsJson, basePath := jsonPath }
     | none =>
@@ -86,7 +85,7 @@ private def rawItemToCall (allowMissingName : Bool) (path : JsonCodec.Path) (raw
 private def toolItemCodec (allowMissingName : Bool := false) : PathJsonCodec ExtractedToolCall where
   decode j := fun path => do
     let raw ← rawToolItemCodec.decode j
-    match rawItemToCall allowMissingName path raw with
+    match rawItemToCall allowMissingName (toJsonPath path) raw with
     | some call => .ok call
     | none => .error (.named "ToolCallItem" .missingValue)
   encode call :=
@@ -103,20 +102,7 @@ def callFromItem (path : JsonPath) (item : Json) (allowMissingName : Bool := fal
     Option ExtractedToolCall :=
   match rawToolItemCodec.decode item with
   | .error _ => none
-  | .ok raw =>
-    let typeSkip := match raw.type? with
-      | some t => nonToolBlockTypes.contains t.toLower
-      | none => false
-    if typeSkip then none
-    else
-      let name? := raw.name? <|> (raw.fn?.bind (·.name?))
-      let argsJson := (raw.args? <|> (raw.fn?.bind (·.args?))).getD (Json.mkObj [])
-      match name? with
-      | some name => some { name, args := argsJson, basePath := path }
-      | none =>
-        if allowMissingName then
-          some { name := "".toSlice, args := argsJson, basePath := path }
-        else none
+  | .ok raw => rawItemToCall allowMissingName path raw
 
 private def namedContainerKeys : List String := [
   "tool_calls", "tool_call", "function_call", "functionCall",

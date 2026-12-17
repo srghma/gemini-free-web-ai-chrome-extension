@@ -27,6 +27,7 @@ import AiResponseParser.StringUtils.CharIs
 import AiResponseParser.StringUtils.Search
 import AiResponseParser.StringUtils.TrimSplit
 import AiResponseParser.ToolCallMapper
+import AiResponseParser.ToolsCodec
 import AiResponseParser.Types
 import AiResponseParser.Types.FromString
 import AiResponseParser.Types.JsonCodec

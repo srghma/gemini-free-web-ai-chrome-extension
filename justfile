@@ -68,7 +68,7 @@ backend-exe-server:
     cd backend && ./.lake/build/bin/server --port 5173 --static-dir ../frontend/build
 
 backend-lake-build-all:
-    cd backend && lake build Common AiResponseParser AiResponseParserSpec Server ServerSpec RawExecute.Main TsJsonCodecExtra ApiTypes GenerateTs.Main ai-response-parser-spec raw-execute generate-ts server server-spec
+    cd backend && lake build Common AiResponseParser AiResponseParserSpec Server ServerSpec RawExecute.Main TsJsonCodecExtra ApiTypes GenerateTs.Main GenerateGoogleAiFunctions ai-response-parser-spec raw-execute generate-ts generate-google-ai-functions server server-spec
 
 backend-test:
     cd backend && ./.lake/build/bin/ai-response-parser-spec

@@ -2,8 +2,8 @@ You are in /home/srghma/projects/gemini-free-web-ai
 
  gemini-free-web-ai  lez . --only-files --recurse --color=never --icons=never --json --git-ignore --include-glob '*.lean' --include-glob '*.ts' -I 'golden' | lez-compact
 ./: Main.lean
-  backend/: AiResponseParser.lean, AiResponseParserSpec.lean, ApiTypes.lean, Codec.lean, Common.lean, GenerateTs.lean, JsonCodec.lean, JsonCodecExtra.lean, LenientJsonParser.lean, NonEmptyExtra.lean, RawExecute.lean, Server.lean, ServerSpec.lean, TsJsonCodecExtra.lean
-    AiResponseParser/: AilibCommand.lean, CommandParser.lean, JsonToolProviders.lean, LangDetect.lean, Lexer.lean, MdExtractor.lean, MultilineCodeBlocks.lean, ParseItExtra.lean, StringUtils.lean, ToolCallMapper.lean, Types.lean, ValidFilePath.lean, ValidMinutesDuration.lean
+  backend/: AiResponseParser.lean, AiResponseParserSpec.lean, ApiTypes.lean, Codec.lean, Common.lean, GenerateGoogleAiFunctions.lean, GenerateTs.lean, JsonCodec.lean, JsonCodecExtra.lean, LenientJsonParser.lean, NonEmptyExtra.lean, RawExecute.lean, Server.lean, ServerSpec.lean, TsJsonCodecExtra.lean
+    AiResponseParser/: AilibCommand.lean, CommandParser.lean, JsonToolProviders.lean, LangDetect.lean, Lexer.lean, MdExtractor.lean, MultilineCodeBlocks.lean, ParseItExtra.lean, StringUtils.lean, ToolCallMapper.lean, ToolsCodec.lean, Types.lean, ValidFilePath.lean, ValidMinutesDuration.lean
       {AilibCommand,ValidFilePath,ValidMinutesDuration}/: JsonCodec.lean
       KnownCodeLanguages/: FromFence.lean, JsonCodec.lean, LexSpec.lean, ToFence.lean, Types.lean
       Lexer/: Attrs.lean, Directives.lean, Fences.lean, ToolCalls.lean, Types.lean, XmlBlocks.lean
@@ -12,6 +12,7 @@ You are in /home/srghma/projects/gemini-free-web-ai
       Types/: FromString.lean, JsonCodec.lean, ToFromStringCommon.lean, ToString.lean, ToStringDoc.lean
     AiResponseParserSpec/: Main.lean
       {Golden,MdLangMd}/: Spec.lean, Utils.lean
+      ToolsCodec/: Spec.lean
     ApiTypes/
       Common/
         {PreferenceVote,Turn}/: Types.lean
@@ -19,8 +20,10 @@ You are in /home/srghma/projects/gemini-free-web-ai
         {Envelope,ExportChatJson,TabChatUpdate,TabConnected,TabDisconnected}/: In.lean
         {SelectVariant,StatusRunning,SubmitPrompt,TriggerExport}/: Out.lean
       Frontend/
-        {ApplyExtract,CancelTask,ClearPromptQueue,EditTurn,EnqueuePrompt,Envelope,ExecuteBlock,ExportTab,GetState,ListDirs,MoveQueuedPrompt,PlanExtract,RemoveQueuedPrompt,RunTurnCommands,SelectVariant,SendQueuedPromptNow,SetAutoExecute,SetCwd,SetServerConfig,SubmitPrompt,UpdateQueuedPrompt,WriteBlock}/: In.lean, Out.lean
+        {ApplyExtract,CancelTask,ClearPromptQueue,EditTurn,EnqueuePrompt,Envelope,ExecuteBlock,ExportTab,ListDirs,MoveQueuedPrompt,PlanExtract,RemoveQueuedPrompt,RunTurnCommands,SelectVariant,SendQueuedPromptNow,SetAutoExecute,SetCwd,SetServerConfig,SubmitPrompt,UpdateQueuedPrompt,WriteBlock}/: In.lean, Out.lean
+        GetState/: Out.lean
     Common/: CommandExec.lean, Exec.lean, Formatter.lean
+    GenerateGoogleAiFunctions/: Main.lean, ToJson.lean
     {GenerateTs,RawExecute}/: Main.lean
     JsonCodec/: Basic.lean, Common.lean, Compat.lean, Constructors.lean, Error.lean, Migration.lean, Sum.lean
     JsonCodecExtra/: PathCodec.lean
@@ -63,7 +66,8 @@ You are in /home/srghma/projects/gemini-free-web-ai
       {envelope,export_chat_json,tab_chat_update,tab_connected,tab_disconnected}/: in.ts
       {select_variant,status_running,submit_prompt,trigger_export}/: out.ts
     frontend/
-      {apply_extract,cancel_task,clear_prompt_queue,edit_turn,enqueue_prompt,envelope,execute_block,export_tab,get_state,list_dirs,move_queued_prompt,plan_extract,remove_queued_prompt,run_turn_commands,select_variant,send_queued_prompt_now,set_auto_execute,set_cwd,set_server_config,submit_prompt,update_queued_prompt,write_block}/: in.ts, out.ts
+      {apply_extract,cancel_task,clear_prompt_queue,edit_turn,enqueue_prompt,envelope,execute_block,export_tab,list_dirs,move_queued_prompt,plan_extract,remove_queued_prompt,run_turn_commands,select_variant,send_queued_prompt_now,set_auto_execute,set_cwd,set_server_config,submit_prompt,update_queued_prompt,write_block}/: in.ts, out.ts
+      get_state/: out.ts
 
 use this protocol to interact with project
 

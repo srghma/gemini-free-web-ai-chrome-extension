@@ -26,6 +26,9 @@ name = "AiResponseParser"
 name = "AiResponseParserSpec"
 
 [[lean_lib]]
+name = "GenerateGoogleAiFunctions"
+
+[[lean_lib]]
 name = "Server"
 
 [[lean_lib]]
