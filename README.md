@@ -1,12 +1,20 @@
 # gemini-free-web-ai
 
-I have extension that watches what ai responds eg. in aistudio.google.com and in chatgpt.com , kind of multiplexer, user will be able to talk with both pages through web app, extension <-websocket-> lean server <-rest-> sveltekit app
+A Chrome extension plus a local Lean server that let you drive *free web* AI
+chats — Google AI Studio, ChatGPT, DeepSeek, Qwen, … — from one dashboard. The
+extension taps the network traffic of each supported chat page (WebSocket
+`/ws`) and mirrors the conversation into the server; the server serves a static
+SvelteKit UI (`/ui`) that lets you talk to every connected tab from one place.
 
-Drive any *free web* AI chat (Google AI Studio, ChatGPT, DeepSeek, Qwen, …) from
-a local execution daemon, so the model can actually **run code on your machine**:
-it emits `EXECUTE` / `WRITE` / `CD` / `DELETE` blocks, the daemon runs them in a
-chosen working directory, and feeds the output back into the chat — optionally
-in a loop (auto-execute), turning a consumer web chat into a coding agent.
+```
+extension  <-WebSocket /ws->  **Lean server**  <-WebSocket /ui->  static SvelteKit UI (HTML+JS+CSS, served by the same Lean server)
+```
+
+Because the server sees the assistant's replies in full, it can turn a consumer
+web chat into a coding agent: the model emits `EXECUTE` / `WRITE` / `CD` /
+`DELETE` blocks, the daemon runs them in a chosen working directory, and feeds
+the output back into the chat — optionally in a loop (auto-execute), so code is
+actually executed on your machine with no API keys and no DOM scraping.
 
 > `system-instruction.md` is the harness prompt for the *user's* assistant
 > session. It is **not** read by the server or the extension.
@@ -25,17 +33,20 @@ Chrome tab (MAIN world)            Chrome tab (ISOLATED world)
    • dispatches bridge_generation_*   • DOM hydration (cold-load history only)
         │                                    │
         └────────────── WebSocket ───────────┘
-                            │
-                 server (Bun, default :5173)
-                 • wsHandlers: tab_connected / tab_chat_update / ui_*
-                 • orchestrator: enqueueBatch → runner → formatter
-                 • executes commands in the tab's cwd
-                 • sends results back into the page's prompt box
-                 • SvelteKit UI  (bridge.svelte.ts ⇄ /ui)
+                            │ /ws
+                 Lean server (`lake exe server`, default :5173)
+                 • Server/WsRouter.lean: extension + UI event handlers
+                 • Server/Worker.lean + Queue.lean: queue, batch, auto-exec
+                 • Server/Runner.lean: subprocess execution (python/bash/node/bun)
+                 • Common/Formatter.lean: PREVIOUS_*_OUTPUT formatting
+                 • Server/FsOps.lean: WRITE / DELETE / CD filesystem ops
+                 • Server/Http.lean: serves frontend/build (HTML + JS + CSS)
+                 • Server/Settings.lean + State.lean: tabs, persisted settings
+                            │ /ui
+                 static SvelteKit UI (bridge.svelte.ts ⇄ /ui)
 ```
 
-Two WS channels: **extension** (`/ws`, one per Chrome tab) and **UI** (`/ui`,
-the dashboard). Replies are captured by intercepting the page's own network
+Two WS channels, both served by the Lean binary: **extension** (`/ws`, one per Chrome tab) and **UI** (`/ui`, the dashboard). Replies are captured by intercepting the page's own network
 stream — no API keys, no scraping the DOM for live text.
 
 ### Providers
@@ -53,7 +64,7 @@ frames**. `providers/shared/{composer,markdown}.ts` hold shared button-detection
 and DOM→Markdown logic.
 
 ### The command protocol the model emits
-- **Tool calls**: when `tools` are supplied, the model may also reply with a fenced ```tool_calls JSON block (emulated tool calling, like `opencode-deepseek`). Parsed by `shared/toolCalls.ts`; prompt injection via `buildToolInstructions()`.
+- **Tool calls**: when `tools` are supplied, the model may also reply with a fenced ```tool_calls JSON block (emulated tool calling, like `opencode-deepseek`). Parsed by the Lean `AiResponseParser.Lexer.ToolCalls` / `JsonToolProviders` modules; the extension side of the schema lives in `extension/src/shared/toolCallSchemas.ts`.
 
 
 ````text
@@ -75,7 +86,7 @@ DELETE old.txt
 - Fence language selects the runtime: `python`, `bash`, `node`, `bun`.
 - Untagged `EXECUTE` fences default to Python (per-provider toggle in Settings).
 - `IGNORE_PREV` cancels the preceding command/write.
-- Parsing lives in `shared/commandParser.ts` (used by both server and UI).
+- Parsing lives in the Lean `AiResponseParser` library (`backend/AiResponseParser/`). Both the running server and the standalone `raw-execute` binary use it; the old TypeScript `shared/commandParser.ts` is gone.
 
 ---
 
@@ -83,10 +94,7 @@ DELETE old.txt
 
 ```text
 core/                     # vendored ADT library (Option/Sum/Except) — wired via @core/*
-shared/                   # used by BOTH server and extension
-  types.ts                # ExtractedTurn, TabSessionDto, UiStateSnapshot, CodeBlockResultDto
-  commandParser.ts        # EXECUTE/WRITE/CD/DELETE parser → Except<CommandParseError, …>
-  mdExtractor.ts          # file-path detection / extraction from markdown
+core-valibot/             # same ADTs, valibot-typed
 
 extension/                # Chrome MV3 (built with @crxjs/vite-plugin)
   manifest.json           # host matches + content scripts
@@ -97,28 +105,55 @@ extension/                # Chrome MV3 (built with @crxjs/vite-plugin)
     config.ts             # wsUrl = ws://localhost:5173/ws
   tests/                  # parser unit tests (real captured frames)
 
-server/                   # SvelteKit + Bun WS/HTTP daemon
-  src/cli.ts              # production entry (Bun.serve, serves UI + WS on :5173)
-  src/lib/server/
-    orchestrator.ts       # queue, batch execution, submit results back, auto-exec
-    wsHandlers.ts         # extension + UI event handlers
-    runner.ts             # subprocess execution (python/bash/node/bun)
-    formatter.ts          # PREVIOUS_*_OUTPUT formatting for the reply
-    fsOps.ts              # WRITE/DELETE/CD filesystem ops
-    state.ts settings.ts  # tab sessions, persisted settings
-    logger.ts             # logs + raw WS log + cmd output logs
-    env.ts httpStatic.ts oomGuard.ts
-  src/lib/ui/             # bridge.svelte.ts (WS client), uiConfig, markdown
-  src/lib/components/     # TopBar, PwdBar, TurnCard, CodeBlockCard, PromptComposer, …
-  src/routes/+page.svelte # dashboard
-  tests/                  # commandParser, fsOps, runner, mdExtractor, settings
-```
+  # Second, independent extension bundled by the same `just ext-build`:
+  # "AI Studio Defaults" — auto-selects the system instruction, default thinking
+  # level, and Function Calling declarations on new aistudio.google.com chats.
+  aistudio-select-system-instruction-on-enter-chrome-extension-src/
+    manifest.json         # MV3, matches aistudio.google.com, storage permission
+    content.ts            # auto-fills AI Studio composer / function-declarations dialog
+    popup.ts popup.html   # settings: sys-instruction index, thinking level, enable Function Calling
+    chrome-env.d.ts
+  vite.aistudio-defaults.config.ts  # separate Vite build → aistudio-select-system-instruction-on-enter-chrome-extension-dist/
+
+frontend/                 # static SvelteKit app — HTML + JS + CSS only, no server code
+  src/
+    lib/ui/               # bridge.svelte.ts (WS client to /ui), uiConfig
+    lib/components/       # TopBar, PwdBar, TurnCard, CodeBlockCard, PromptComposer, …
+    routes/+page.svelte   # dashboard
+  build/                  # output of `bun run build` (adapter-static), served by the Lean server
+
+backend/                  # Lean 4 — the whole runtime: server, parser, codec, tests
+  AiResponseParser/       # command protocol (EXECUTE/WRITE/CD/DELETE), tool calls, markdown extraction
+  AiResponseParserSpec/   # golden parser specs (run with `lake exe ai-response-parser-spec`)
+  ApiTypes/               # all WS message types (Extension/* and Frontend/*)
+  GenerateTs/             # `lake exe generate-ts ../shared` — emits TS types from the Lean codecs
+  GenerateGoogleAiFunctions/  # `lake exe generate-google-ai-functions ../google-ai-functions.json`
+  JsonCodec/              # derive-style JSON codec for Lean types
+  TsJsonCodecExtra/       # TS-side helpers emitted alongside the generated types
+  Common/                 # Exec.lean (subprocess), Formatter.lean (PREVIOUS_*_OUTPUT), CommandExec.lean
+  Server/
+    Main.lean             # `lake exe server` entry (lean-tea HTTP + WS on :5173)
+    Config.lean           # CLI + resolved ServerConfig
+    Http.lean             # serves frontend/build with index.html fallback
+    WsRouter.lean         # /ws (extension) + /ui (frontend) routing
+    State.lean Worker.lean Queue.lean PromptQueue.lean  # tab sessions, queue, auto-exec loop
+    Runner.lean Task.lean # subprocess execution (python/bash/node/bun) + timeouts
+    FsOps.lean            # WRITE / DELETE / CD
+    Settings.lean         # persisted settings (XDG config)
+    Logger.lean           # exec log, raw WS log, cmd_*.log under /tmp/gemini_bridge_logs
+    PidLock.lean RateLimiter.lean TabDispatch.lean TurnParser.lean
+  ServerSpec/             # server integration specs (`lake exe server-spec`)
+  RawExecute/             # `lake exe raw-execute` — offline apply of an AI reply (no daemon)
+
+shared/                   # GENERATED by `lake exe generate-ts` from backend/ApiTypes — DO NOT EDIT
+  common/ extension/ frontend/   # typed WS envelopes used by extension and frontend
 
 ---
 
 ## Requirements
 
-- **NixOS**, Bun ≥ 1.4, Python 3.14, Nushell.
+- **NixOS**, Lean 4 (`leanprover/lean4:v4.37.1`, see `backend/lean-toolchain`), Bun ≥ 1.4, Python 3.14, Nushell.
+- Lean deps (`spec`, `nonempty`, `lean-tea`) resolved from local paths — see `backend/lakefile.toml`.
 - `ailib` package at `~/.dotfiles/python/ailib/` (used by subprocess scripts;
   includes the server-side `groq_chat` / `groq_agent`).
 - The *AI's* session (see `system-instruction.md`) also expects `rg`, `fd`,
@@ -128,7 +163,7 @@ server/                   # SvelteKit + Bun WS/HTTP daemon
 
 ### Optional: Groq (server-side, no browser)
 
-`ailib.groq_*` talks to Groq directly (OpenAI-compatible SSE):
+`ailib.groq_*` (Python, invoked from the daemon's subprocess runner) talks to Groq directly (OpenAI-compatible SSE):
 
 - Key resolution: `$GROQ_API_KEY`, else `~/.dotfiles/secrets/groq-key.env`
   (`GROQ_API_KEY=…`, or a bare `gsk_…` line).
@@ -147,40 +182,51 @@ ailib.groq_agent("count TODOs in src/", cwd="~/projects/gemini-free-web-ai")
 ## Running
 
 ```bash
-just setup          # install deps (extension + server)
-just dev            # dev: Vite :5173 proxying internal backend :18765
-just start          # prod: Bun serves UI + WS on :5173
-just all            # lint + test + build (extension + server) — must be green
-just fmt            # format both
+just setup          # install deps (extension + frontend)
+just build          # generate TS types + google-ai-functions.json, build extension + frontend
+just serve          # build + run the Lean server (`lake exe server`) on :5173
+just all            # lint + test + build (extension, frontend, backend) — must be green
+just fmt            # format extension + frontend
+just test           # extension tests + Lean parser/server specs
 ```
 
-- **UI**: <http://localhost:5173>
-- **Extension WS**: `ws://localhost:5173/ws` (production; dev proxies it)
-- **Port**: `GEMINI_BRIDGE_PORT` (default 5173)
+- **UI**: <http://localhost:5173> (static files from `frontend/build`, served by the Lean server)
+- **Extension WS**: `ws://localhost:5173/ws`
+- **UI WS**: `ws://localhost:5173/ui`
+- **Port**: `--port` CLI flag on `lake exe server` (default 5173)
+- **Static dir**: `--static-dir` (default `../frontend/build`)
+- **State dir**: `--state-dir` (default `~/.local/state/gemini-bridge`)
 - **Settings file**: `$XDG_CONFIG_HOME/gemini-bridge/settings.json`
   (override with `GEMINI_BRIDGE_SETTINGS_PATH`; tests set their own).
 
 ### Loading the extension
 
-1. `just ext-build` (or `just all`).
-2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** →
-   select `extension/dist`.
-3. Open a supported chat site; the status badge shows the daemon connection.
-4. **After every rebuild: reload the extension, then refresh the page.**
+`just ext-build` (part of `just all`) builds **two** Chrome extensions:
+
+1. `extension/dist` — the bridge (Watches chat pages, connects to the Lean server).
+2. `extension/aistudio-select-system-instruction-on-enter-chrome-extension-dist` — "AI Studio Defaults" (auto-selects system instruction / thinking level / Function Calling declarations on new AI Studio chats). This one is independent of the daemon and can be loaded on its own.
+
+Load whichever you need:
+
+1. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** →
+   select `extension/dist` (and/or the AI Studio Defaults folder).
+2. Open a supported chat site; the status badge shows the daemon connection.
+3. **After every rebuild: reload the extension, then refresh the page.**
 
 ---
 
-## Apply an AI reply offline (`ai-execute`)
+## Apply an AI reply offline (`raw-execute`)
 
-`ai-execute` runs the *same* protocol parser and execution primitives the
+`lake exe raw-execute` runs the *same* protocol parser and execution primitives the
 server uses, but standalone — no daemon, no browser tab:
 
 ```bash
-./ai-execute reply.md                       # apply WRITE/EXECUTE/CD/DELETE blocks
-./ai-execute reply.md --dir ~/scratch       # in a chosen working directory
-cat reply.md | ./ai-execute                 # from stdin
-./ai-execute reply.md --dry-run             # plan only
-./ai-execute reply.md --stop-on-error       # stop on first failure
+cd backend
+lake exe raw-execute reply.md                  # apply WRITE/EXECUTE/CD/DELETE blocks
+lake exe raw-execute reply.md --dir ~/scratch  # in a chosen working directory
+cat reply.md | lake exe raw-execute --stdin    # from stdin
+lake exe raw-execute reply.md --dry-run        # plan only
+lake exe raw-execute reply.md --stop-on-error  # stop on first failure
 ```
 
 It understands the native markdown protocol, the ```tool_calls JSON blocks,
@@ -189,7 +235,7 @@ is 0 if everything succeeded, 1 on command failure, 2 on usage/parse error.
 
 ## Daily workflow
 
-1. Open a supported chat in Chrome and start `just dev`.
+1. Open a supported chat in Chrome and start `just serve`.
 2. The dashboard lists connected tabs. Pick one; set its **pwd** (the working
    directory commands run in) via the `pwd` bar — a green check confirms it.
 3. Chat normally. When the model emits `EXECUTE`, use **Run** on the code block,
@@ -204,21 +250,26 @@ is 0 if everything succeeded, 1 on command failure, 2 on usage/parse error.
 - **Extension**: `window.__bridgeDebug` in the page console (provider,
   transport, last URL, last request payload, response length/tail).
 - **Network taps** (paste in the site's console before sending): the `__net`,
-  `__cap`, `__cgpt`, `__kimi_tap` snippets used during development tee
-  fetch/XHR/WS, decode frames, and print what the parser would extract.
-- **Raw WS log**: `bridge_websocket_raw.log` (⚠️ unrotated, can reach GBs).
+  `__cap`, `__cgpt` snippets used during development tee fetch/XHR/WS, decode
+  frames, and print what the parser would extract.
+- **Raw WS log**: `$STATE_DIR/bridge_websocket_raw.log` (rotated by `Server/Logger.lean`;
+  override with `GEMINI_BRIDGE_RAW_LOG_FILE`).
+- **Execution log**: `$STATE_DIR/bridge_execution.log`
+  (override with `GEMINI_BRIDGE_LOG_FILE`).
 - **Command output logs**: `/tmp/gemini_bridge_logs/cmd_*.log` (auto-pruned).
-- **Daemon log**: stdout of `just dev` / `just start`.
+- **Daemon log**: stdout of `just serve` (or `lake exe server --port … --static-dir …`).
 
 ---
 
 ## Design rules (see PLAN.md for the full rationale)
 
-1. **No exceptions for control flow.** Failure-returning functions yield
-   `Except<E, T>` / `Option<A>` / `Sum<L, R>` from `core/types.ts`, with domain
-   errors as tagged unions (`{ type: "…" }`) and `assertNever` for
-   exhaustiveness. `throw` is only for programmer error / process edges.
-   `core/` is wired in via the `@core/*` alias; parsers return `Except`.
+1. **No exceptions for control flow.** In Lean the parser/runner code returns
+   `Except`/`Option`/`Sum` with tagged error types; on the TS side
+   (`extension/`, `frontend/`) the same ADTs live in `core/types.ts`, wired via
+   the `@core/*` alias. Domain errors are tagged unions (`{ type: "…" }`) with
+   `assertNever` for exhaustiveness. `throw` is only for programmer error /
+   process edges. The wire types crossing the WS boundary are generated from
+   `backend/ApiTypes` into `shared/` by `lake exe generate-ts`.
 2. **Real data before parser code.** Capture a live frame, make it a test
    fixture, then write the parser. Every provider bug so far came from coding
    against an assumed format.
