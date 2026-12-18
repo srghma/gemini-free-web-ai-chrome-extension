@@ -1,6 +1,5 @@
 module
 
-public import AiResponseParser.Types
 public import AiResponseParser.KnownCodeLanguages.FromFence
 public import AiResponseParser.Types.ToFromStringCommon
 

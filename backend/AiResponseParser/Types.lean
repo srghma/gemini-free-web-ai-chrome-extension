@@ -1,10 +1,7 @@
 module
 
-public import Lean.Data.Json
 public import NonEmpty.StringSlice.Basic
-public import NonEmpty.ListCorrectByConstruction.Basic
 public import AiResponseParser.ValidMinutesDuration
-public import AiResponseParser.ValidFilePath
 public import AiResponseParser.AilibCommand
 public import AiResponseParser.KnownCodeLanguages.Types
 

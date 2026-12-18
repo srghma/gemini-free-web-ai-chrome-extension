@@ -1,13 +1,10 @@
 module
 
-public import Lean.Data.Json
-public import NonEmpty.StringSlice.Basic
-public import Codec
-public import JsonCodec
 public import JsonCodecExtra.PathCodec
-public import NonEmptyExtra
 public import AiResponseParser.Types
-public import LenientJsonParser
+public import LenientJsonParser.Core
+public import LenientJsonParser.Spans
+public import NonEmptyExtra.JsonCodec
 
 @[expose] public section
 

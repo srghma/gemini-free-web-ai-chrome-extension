@@ -1,8 +1,8 @@
 module
 
-public import Std.Data.HashSet
-public import AiResponseParser.Types
-public import AiResponseParser.StringUtils
+public import AiResponseParser.KnownCodeLanguages.Types
+public import AiResponseParser.StringUtils.Search
+public import Std.Data.HashSet.Basic
 
 @[expose] public section
 

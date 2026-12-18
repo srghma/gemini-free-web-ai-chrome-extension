@@ -1,7 +1,6 @@
 module
 
 public import AiResponseParser.KnownCodeLanguages.Types
-public import AiResponseParser.StringUtils
 
 @[expose] public section
 

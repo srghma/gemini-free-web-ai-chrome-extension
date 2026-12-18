@@ -1,12 +1,7 @@
 module
 
-public import ParseIt
-public import AiResponseParser.ParseItExtra
-public import AiResponseParser.Lexer.Types
-public import AiResponseParser.Lexer.Attrs
 public import AiResponseParser.Lexer.Fences
 public import AiResponseParser.Lexer.Directives
-public import AiResponseParser.StringUtils
 
 @[expose] public section
 

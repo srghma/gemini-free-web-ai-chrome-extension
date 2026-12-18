@@ -1,9 +1,10 @@
 module
 
-public import ParseIt
 public import AiResponseParser.ParseItExtra
 public import AiResponseParser.Lexer.Types
-public import AiResponseParser.StringUtils
+public import AiResponseParser.StringUtils.Case
+public import AiResponseParser.StringUtils.TrimSplit
+public import ParseIt.Char.Basic
 
 @[expose] public section
 

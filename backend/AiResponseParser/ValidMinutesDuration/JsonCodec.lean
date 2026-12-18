@@ -1,7 +1,7 @@
 module
 
-public import JsonCodec
 public import AiResponseParser.ValidMinutesDuration
+public import JsonCodec.Basic
 
 @[expose] public section
 

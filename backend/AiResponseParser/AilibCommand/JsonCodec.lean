@@ -1,11 +1,8 @@
 module
 
-public import Lean.Data.Json
-public import Codec
-public import JsonCodec
-public import NonEmptyExtra
 public import AiResponseParser.AilibCommand
 public import AiResponseParser.ValidFilePath.JsonCodec
+public import NonEmptyExtra.JsonCodec
 
 @[expose] public section
 

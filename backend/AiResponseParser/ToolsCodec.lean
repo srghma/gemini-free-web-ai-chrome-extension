@@ -1,16 +1,9 @@
 module
 
-public import Lean.Data.Json
-public import Std.Data.HashMap
-public import NonEmpty.String.Basic
-public import NonEmpty.StringSlice.Basic
-public import Codec
-public import JsonCodec
-public import NonEmptyExtra
-public import AiResponseParser.Types
 public import AiResponseParser.Types.FromString
 public import AiResponseParser.Types.ToString
-public import LenientJsonParser
+public import LenientJsonParser.Core
+public import NonEmptyExtra.JsonCodec
 
 @[expose] public section
 

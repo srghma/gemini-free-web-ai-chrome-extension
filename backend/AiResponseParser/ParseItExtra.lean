@@ -1,14 +1,13 @@
 module
 
-public import ParseIt
-public import AiResponseParser.StringUtils
+public import AiResponseParser.StringUtils.CharIs
+public import ParseIt.Input
 
 @[expose] public section
 
 namespace AiResponseParser.ParseItExtra
 
 open ParseIt
-open ParseIt.Char
 
 abbrev CharP (α : Type) := Parser (Error.Basic CharIterator) CharIterator Char α
 

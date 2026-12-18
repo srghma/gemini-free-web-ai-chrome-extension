@@ -1,6 +1,6 @@
 module
 
-public import AiResponseParser.StringUtils
+public import AiResponseParser.StringUtils.Case
 
 @[expose] public section
 
