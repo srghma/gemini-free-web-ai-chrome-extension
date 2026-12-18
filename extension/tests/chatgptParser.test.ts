@@ -121,4 +121,24 @@ describe("ChatGPT SSE & Request Parser", () => {
     ].join("\n");
     expect(parseChatGptSse(sse)).toEqual({ t: "ok", v: "Done" });
   });
+
+  it("ignores streaming_parent_patch metadata after assistant content", () => {
+    const sse = [
+      'data: {"v":{"message":{"id":"a1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Answer"]}}}}',
+      'data: {"type":"streaming_parent_patch","conversation_id":"c1","logical_answer_id":"a1","revision":1,"updates":[{"message_id":"a1","streaming_parent_id":"p1"}]}',
+      'data: {"type":"message_stream_complete"}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(parseChatGptSse(sse)).toEqual({ t: "ok", v: "Answer" });
+  });
+
+  it("ignores ChatGPT UI-only beacon and feedback metadata", () => {
+    const sse = [
+      'data: {"v":{"message":{"id":"a1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Answer"]}}}}',
+      'data: {"type":"beacon_ui_response","beacon_id":"plus_thinking_high_intent_banner"}',
+      'data: {"type":"user_signal_metadata","conversation_id":"c1","entry":{"name":"personality_rating"}}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(parseChatGptSse(sse)).toEqual({ t: "ok", v: "Answer" });
+  });
 });

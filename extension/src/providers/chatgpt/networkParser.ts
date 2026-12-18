@@ -59,6 +59,13 @@ const KNOWN_CONTROL_EVENT_TYPES = new Set([
   "tool_message",
   "conversation_metadata",
   "turn_metadata",
+  // UI-only account/product and post-turn feedback metadata; neither changes
+  // assistant message content.
+  "beacon_ui_response",
+  "user_signal_metadata",
+  // Newer ChatGPT turns use this to update assistant-message ancestry after
+  // the content deltas. It carries no displayable response text.
+  "streaming_parent_patch",
 ]);
 
 interface ChatGptSseState {

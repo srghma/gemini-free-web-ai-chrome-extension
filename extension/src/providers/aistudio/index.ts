@@ -114,7 +114,7 @@ export const aiStudioProvider: ChatProvider = {
   },
 
   parseStreamCandidates(rawResponse) {
-    return extractCandidatesFromClosureResponse(rawResponse);
+    return Except_ok(extractCandidatesFromClosureResponse(rawResponse));
   },
 
   detectPreferenceVote() {

@@ -43,6 +43,9 @@ structure ServerConfigDto where
   maxRpm : Nat := 15
   promptQueue : PromptQueueConfig := {}
   logRotation : LogRotationConfig := {}
+  /-- Delay before auto-clicking the DeepSeek "Continue" button after a
+  transient server error ("Servidor no disponible temporalmente"). -/
+  deepseekContinueDelayMs : Nat := 3000
   deriving Repr, BEq, Inhabited
 
 inductive LogLevel where
@@ -165,6 +168,7 @@ def serverConfigDtoNamed : TsNamedCodec ServerConfigDto :=
         <*> (·.maxRpm) ~: prop "maxRpm" nat
         <*> (·.promptQueue) ~: prop "promptQueue" promptQueueConfigNamed.codec
         <*> (·.logRotation) ~: prop "logRotation" logRotationConfigNamed.codec
+        <*> (·.deepseekContinueDelayMs) ~: propDefaultReq "deepseekContinueDelayMs" 3000 nat
 
 def logLevelNamed : TsNamedCodec LogLevel :=
   named relFile_ApiTypes_Frontend_GetState_Out "LogLevel" <|

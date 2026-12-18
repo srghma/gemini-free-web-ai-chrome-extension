@@ -1,10 +1,20 @@
-import { Except_ok } from "@core/types";
+import { Except_error, Except_ok } from "@core/types";
+import { getDeepseekContinueDelayMs } from "../../config";
 import type { ExtractedTurn } from "../../types";
-import { isVisible } from "../../utils/dom";
+import { isVisible, sleep } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
-import { parseDeepSeekRequestTurns, parseDeepSeekSse } from "./networkParser";
-import { getDeepSeekPromptStatus, isDeepSeekGenerating, submitDeepSeekPrompt } from "./promptBox";
+import {
+  isDeepSeekTransientError,
+  parseDeepSeekRequestTurns,
+  parseDeepSeekSse,
+} from "./networkParser";
+import {
+  findDeepSeekContinueButton,
+  getDeepSeekPromptStatus,
+  isDeepSeekGenerating,
+  submitDeepSeekPrompt,
+} from "./promptBox";
 
 const KNOWN_FENCE_LANG_RE = /^[a-z0-9_+-]+$/i;
 export function cleanBannerLangToken(raw: string): string {
@@ -186,13 +196,39 @@ export const deepSeekProvider: ChatProvider = {
   parseStreamCandidates(rawResponse) {
     const parsed = parseDeepSeekSse(rawResponse);
     if (parsed.t !== "ok") {
-      throw new Error(`[DeepSeek SSE Error] ${JSON.stringify(parsed.error)}`);
+      return Except_error(`[DeepSeek SSE Error] ${JSON.stringify(parsed.error)}`);
     }
-    if (parsed.v.trim().length === 0) return [];
-    return [parsed.v];
+    if (parsed.v.trim().length === 0) return Except_ok([]);
+    return Except_ok([parsed.v]);
   },
 
   extractDomTurns() {
     return Except_ok(extractDeepSeekDomTurns());
+  },
+
+  isGenerationTransientError(rawResponse) {
+    return isDeepSeekTransientError(rawResponse);
+  },
+
+  async maybeAutoContinue(_rawResponse, onProgress) {
+    const delayMs = getDeepseekContinueDelayMs();
+    // Delay is measured from stream completion, giving the page time to render
+    // the button while ensuring the configured wait is honored globally.
+    const clickAt = Date.now() + delayMs;
+    const deadline = clickAt + 5000;
+    let btn: HTMLElement | null = null;
+    while (Date.now() < deadline) {
+      btn = findDeepSeekContinueButton();
+      if (btn && Date.now() >= clickAt) break;
+      await sleep(150);
+    }
+    if (!btn) return false;
+    onProgress(`DeepSeek server error; clicking Continue in ${Math.ceil(delayMs / 1000)}s...`);
+    // The button may have disappeared while we waited (e.g. user already
+    // clicked). Re-query and only click if still present.
+    const stillThere = findDeepSeekContinueButton();
+    if (!stillThere) return false;
+    stillThere.click();
+    return true;
   },
 };

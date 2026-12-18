@@ -198,7 +198,9 @@ def dispatchTurnManualCommands (rt : RuntimeState) (tabId turnId : String)
         | none => return .error s!"Segment not found in turn {turnId}: {b.blockId}"
       if allCmds.isEmpty then
         return .error "No executable commands in selected block(s)"
-      let singleBlockId? := if blocks.size == 1 then some blocks[0]!.blockId else none
+      let singleBlockId? := match blocks.toList with
+        | [block] => some block.blockId
+        | _ => none
       rt.addLog s!"Manually dispatched {allCmds.size} selected command(s) for [{tabId}]" .info
       discard <| enqueueCommandBatch rt tabId allCmds true singleBlockId? .execute
       return .ok ()

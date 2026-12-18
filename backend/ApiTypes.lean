@@ -6,6 +6,7 @@ public import ApiTypes.Extension.Envelope.In
 public import ApiTypes.Extension.ExportChatJson.In
 public import ApiTypes.Extension.SelectVariant.Out
 public import ApiTypes.Extension.StatusRunning.Out
+public import ApiTypes.Extension.ServerConfig.Out
 public import ApiTypes.Extension.SubmitPrompt.Out
 public import ApiTypes.Extension.TabChatUpdate.In
 public import ApiTypes.Extension.TabConnected.In
@@ -69,6 +70,7 @@ def allTsDecls : List TsJsonCodecExtra.TsDecl :=
   ++ ApiTypes.Extension.ExportChatJson.decls
   ++ ApiTypes.Extension.Envelope.decls
   ++ ApiTypes.Extension.StatusRunning.decls
+  ++ ApiTypes.Extension.ServerConfig.decls
   ++ ApiTypes.Extension.SubmitPrompt.decls
   ++ ApiTypes.Extension.SelectVariant.decls
   ++ ApiTypes.Extension.TriggerExport.decls

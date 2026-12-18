@@ -1,4 +1,4 @@
-import { Except_error, Except_ok, type Except } from "@core/types";
+import { type Except, Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
@@ -169,10 +169,10 @@ export const qwenProvider: ChatProvider = {
   parseStreamCandidates(rawResponse) {
     const parsed = parseQwenSse(rawResponse);
     if (parsed.t !== "ok") {
-      throw new Error(`[Qwen SSE Error] ${JSON.stringify(parsed.error)}`);
+      return Except_error(`[Qwen SSE Error] ${JSON.stringify(parsed.error)}`);
     }
-    if (parsed.v.trim().length === 0) return [];
-    return [parsed.v];
+    if (parsed.v.trim().length === 0) return Except_ok([]);
+    return Except_ok([parsed.v]);
   },
 
   isGenerationCancelled(rawResponse) {

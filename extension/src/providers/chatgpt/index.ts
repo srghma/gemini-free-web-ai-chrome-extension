@@ -1,4 +1,4 @@
-import { Except_ok } from "@core/types";
+import { Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
 import { extractMarkdownFromDom } from "../shared/markdown";
@@ -142,10 +142,10 @@ export const chatGptProvider: ChatProvider = {
   parseStreamCandidates(rawResponse) {
     const parsed = parseChatGptSse(rawResponse);
     if (parsed.t !== "ok") {
-      throw new Error(`[ChatGPT SSE Error] ${formatChatGptParseError(parsed.error)}`);
+      return Except_error(`[ChatGPT SSE Error] ${formatChatGptParseError(parsed.error)}`);
     }
-    if (parsed.v.trim().length === 0) return [];
-    return [parsed.v];
+    if (parsed.v.trim().length === 0) return Except_ok([]);
+    return Except_ok([parsed.v]);
   },
 
   extractDomTurns() {

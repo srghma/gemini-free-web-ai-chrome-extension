@@ -29,6 +29,7 @@ structure SetServerConfigIn where
   maxRpm : Option Nat := none
   promptQueue : Option PromptQueueConfigPatch := none
   logRotation : Option LogRotationConfigPatch := none
+  deepseekContinueDelayMs : Option Nat := none
   deriving Repr, BEq, Inhabited
 
 def relFile_ApiTypes_Frontend_SetServerConfig_In := "frontend/set_server_config/in.ts"
@@ -59,6 +60,7 @@ def setServerConfigInNamed : TsNamedCodec SetServerConfigIn :=
         <*> (·.maxRpm) ~: propOptional "maxRpm" nat
         <*> (·.promptQueue) ~: propOptional "promptQueue" promptQueueConfigPatchNamed.codec
         <*> (·.logRotation) ~: propOptional "logRotation" logRotationConfigPatchNamed.codec
+        <*> (·.deepseekContinueDelayMs) ~: propOptional "deepseekContinueDelayMs" nat
 
 def inDecls : List TsDecl := [
   promptQueueConfigPatchNamed.decl,

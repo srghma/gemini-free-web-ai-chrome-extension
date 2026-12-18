@@ -93,7 +93,7 @@ export const kimiProvider: ChatProvider = {
 
   parseStreamCandidates(rawResponse) {
     const text = extractKimiTextFromConnectStream(rawResponse);
-    return text.trim().length > 0 ? [text] : [];
+    return Except_ok(text.trim().length > 0 ? [text] : []);
   },
 
   extractDomTurns() {

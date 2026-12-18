@@ -16,7 +16,7 @@ namespace ServerSpec
 
 def mkTask (q : QueueState) (batch : Nat := 1) (blockId? : Option String := none) :
     QueueState × Task :=
-  let cmd : ToolCommand := .core (.execute .bash (nes "echo") ValidMinutesDuration.default1h)
+  let cmd : ToolCommand := .core (.execute .bash (nes "echo" (by simp)) ValidMinutesDuration.default1h)
   enqueue q "tab" cmd batch blockId?
 
 def queueSpec : Spec :=
@@ -84,7 +84,9 @@ def queueSpec : Spec :=
         { taskId := 1, exitCode := 0, timedOut := false, cancelled := false, stdout := "", stderr := "" },
         { taskId := 2, exitCode := 0, timedOut := false, cancelled := false, stdout := "", stderr := "" }] }
       let ord := orderedResults q0
-      check "sorted" (ord.size == 3 && ord[0]!.taskId == 1 && ord[2]!.taskId == 3)
+      check "sorted" (match ord.toList with
+        | [first, _, last] => first.taskId == 1 && last.taskId == 3
+        | _ => false)
 
 end ServerSpec
 

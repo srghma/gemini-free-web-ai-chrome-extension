@@ -133,8 +133,11 @@ def pruneOldTmpLogs (maxFiles : Nat := maxKeptTmpLogs) : IO Unit := do
     let sorted := files.qsort (fun a b => a.2 < b.2)
     if sorted.size > maxFiles then
       let dropCount := sorted.size - maxFiles
-      for i in [0:dropCount] do
-        (try IO.FS.removeFile sorted[i]!.1 catch _ => pure ())
+      for h : i in [0:dropCount] do
+        let file := sorted[i]'(by
+          have hUpper : i < dropCount := by simpa using h.upper
+          omega)
+        (try IO.FS.removeFile file.1 catch _ => pure ())
   catch _ => pure ()
 
 def saveAndTruncateOutput (lang output : String) (tabId : String := "") : IO String := do

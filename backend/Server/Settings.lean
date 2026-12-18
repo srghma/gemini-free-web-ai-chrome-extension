@@ -20,6 +20,7 @@ structure PersistedDefaultSettings where
   maxRpm : Nat := 15
   promptQueue : PromptQueueConfig := {}
   logRotation : LogRotationConfig := {}
+  deepseekContinueDelayMs : Nat := 3000
   deriving Repr, BEq, Inhabited
 
 structure PersistedDefaultSettingsPatch where
@@ -29,6 +30,7 @@ structure PersistedDefaultSettingsPatch where
   maxRpm : Option Nat := none
   promptQueue : Option PromptQueueConfigPatch := none
   logRotation : Option LogRotationConfigPatch := none
+  deepseekContinueDelayMs : Option Nat := none
   deriving Repr, BEq, Inhabited
 
 def defaultSettings (fallbackCwd : String) (batchFailurePolicy : BatchFailurePolicy := .continueAll) (maxRpm : Nat := 15) :
@@ -38,13 +40,15 @@ def defaultSettings (fallbackCwd : String) (batchFailurePolicy : BatchFailurePol
     batchFailurePolicy := batchFailurePolicy
     maxRpm := maxRpm
     promptQueue := {}
-    logRotation := {} }
+    logRotation := {}
+    deepseekContinueDelayMs := 3000 }
 
 def PersistedDefaultSettings.toServerConfigDto (s : PersistedDefaultSettings) : ServerConfigDto :=
   { batchFailurePolicy := s.batchFailurePolicy
     maxRpm := s.maxRpm
     promptQueue := s.promptQueue
-    logRotation := s.logRotation }
+    logRotation := s.logRotation
+    deepseekContinueDelayMs := s.deepseekContinueDelayMs }
 
 def normalizePromptQueuePatch (patch? : Option PromptQueueConfigPatch)
     (fallback : PromptQueueConfig) : PromptQueueConfig :=
@@ -80,6 +84,7 @@ def applySettingsPatch (current : PersistedDefaultSettings) (patch : PersistedDe
     maxRpm := (patch.maxRpm.getD current.maxRpm) |> fun r => if r == 0 then 0 else min 30 r
     promptQueue := normalizePromptQueuePatch patch.promptQueue current.promptQueue
     logRotation := normalizeLogRotationPatch patch.logRotation current.logRotation
+    deepseekContinueDelayMs := min 120000 (patch.deepseekContinueDelayMs.getD current.deepseekContinueDelayMs)
   }
 
 def getOptBool (j : Json) (k : String) : Option Bool :=
@@ -125,6 +130,7 @@ def decodeSettings (j : Json) (fallbackCwd : String) (dirExists : String → IO 
     maxRpm := getOptNat j "maxRpm"
     promptQueue := pqPatch?
     logRotation := lrPatch?
+    deepseekContinueDelayMs := getOptNat j "deepseekContinueDelayMs"
   } dirExists
 
 def encodeSettings (s : PersistedDefaultSettings) : Json :=
@@ -137,7 +143,8 @@ def encodeSettings (s : PersistedDefaultSettings) : Json :=
       | .stopAll => "stopAll")),
     ("maxRpm", Json.num (s.maxRpm : Int)),
     ("promptQueue", Codec.encodeRaw promptQueueConfigNamed.codec.codec s.promptQueue),
-    ("logRotation", Codec.encodeRaw logRotationConfigNamed.codec.codec s.logRotation)
+    ("logRotation", Codec.encodeRaw logRotationConfigNamed.codec.codec s.logRotation),
+    ("deepseekContinueDelayMs", Json.num (s.deepseekContinueDelayMs : Int))
   ]
 
 def resolveSettingsPath (cfg : ServerConfig) : IO System.FilePath := do

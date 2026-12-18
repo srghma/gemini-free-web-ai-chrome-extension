@@ -1,0 +1,35 @@
+<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="bash">
+<｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/providers/types.ts && echo '---INJECTED---' && cat extension/src/injected.ts"}</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>
+
+<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="bash">
+<｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cat extension/src/config.ts"}</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>
+
+<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="bash">
+<｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/config.ts"}</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>
+
+<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="bash">
+<｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/config.ts && echo '---TYPES---' && cat extension/src/providers/types.ts"}</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>
+
+<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="bash">
+<｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/config.ts && echo '---SETTINGS---' && cat extension/src/providers/types.ts"}</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>
+
+<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="bash">
+<｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/providers/types.ts && echo '---INJECTED---' && cat extension/src/injected.ts"}</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ invoke>
+</｜｜DSML｜｜ calls>

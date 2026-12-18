@@ -1,4 +1,4 @@
-import { Except_error, Except_ok, type Except } from "@core/types";
+import { type Except, Except_error, Except_ok } from "@core/types";
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
 import {
@@ -38,6 +38,42 @@ export function isDeepSeekGenerating(): boolean {
 
 function isDsButtonDisabled(btn: HTMLElement | null): boolean {
   return isButtonDisabled(btn, DEEPSEEK_HINTS);
+}
+
+/**
+ * Localized labels for the DeepSeek "Continue" button that appears after a
+ * transient server error. The button renders as a `.ds-button` with the text
+ * in `.ds-button__content`:
+ *
+ *   <div role="button" class="ds-button ds-button--outlinedNeutral ...">
+ *     <div class="ds-button__background"></div>
+ *     <div class="ds-button__border"></div>
+ *     <span class="ds-button__content">Continuar</span>
+ *   </div>
+ */
+const CONTINUE_BUTTON_LABELS = new Set([
+  "continuar",
+  "continue",
+  "продолжить",
+  "继续",
+  "繼續",
+  "continuer",
+  "fortfahren",
+  "続ける",
+  "계속",
+]);
+
+export function findDeepSeekContinueButton(): HTMLElement | null {
+  const buttons = Array.from(
+    document.querySelectorAll<HTMLElement>('.ds-button, [role="button"].ds-button')
+  );
+  for (const btn of buttons) {
+    if (!isVisible(btn)) continue;
+    const contentEl = btn.querySelector<HTMLElement>(".ds-button__content");
+    const text = (contentEl?.textContent || btn.textContent || "").trim().toLowerCase();
+    if (CONTINUE_BUTTON_LABELS.has(text)) return btn;
+  }
+  return null;
 }
 
 export function getDeepSeekPromptStatus(isNetworkStreaming: boolean): PromptBoxStatus {

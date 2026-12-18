@@ -52,7 +52,7 @@ def stripEdgeNewlines (s : String) : String :=
   let s1 := if s.startsWith "\n" then (s.drop 1).toString else s
   if s1.endsWith "\n" then (s1.dropEnd 1).toString else s1
 
-def xmlInvokesToCalls (invokes : Array XmlToolInvoke) : List ExtractedToolCall :=
+def xmlInvokesToCalls (dialect : XmlToolDialect) (invokes : Array XmlToolInvoke) : List ExtractedToolCall :=
   invokes.toList.mapIdx fun idx inv =>
     let argsJson : Json :=
       match inv.rawArgsJson? with
@@ -61,15 +61,30 @@ def xmlInvokesToCalls (invokes : Array XmlToolInvoke) : List ExtractedToolCall :
         | some j => if (match j with | .obj _ => true | _ => false) then j else Json.mkObj []
         | none => Json.mkObj []
       | none =>
-        let pairs : List (String × Json) := inv.params.toList.map fun p =>
-          let rawVal : String := stripEdgeNewlines p.value.copy
-          let jv : Json :=
-            match LenientJsonParser.parseJsonSafe rawVal.trimAscii.copy with
-            | some (.obj o) => .obj o
-            | some (.arr a) => .arr a
-            | _ => .str rawVal
-          (p.name.copy, jv)
-        Json.mkObj pairs
+        let deepSeekArguments? :=
+          if dialect == .deepseekDsml then
+            match inv.params.toList with
+            | [param] =>
+              if param.name.copy == "arguments" then
+                let rawVal := stripEdgeNewlines param.value.copy
+                some <| match LenientJsonParser.parseJsonLenient rawVal.trimAscii.copy with
+                  | some (.obj o) => Json.obj o
+                  | _ => Json.mkObj []
+              else none
+            | _ => none
+          else none
+        match deepSeekArguments? with
+        | some args => args
+        | none =>
+          let pairs : List (String × Json) := inv.params.toList.map fun p =>
+            let rawVal : String := stripEdgeNewlines p.value.copy
+            let jv : Json :=
+              match LenientJsonParser.parseJsonSafe rawVal.trimAscii.copy with
+              | some (.obj o) => .obj o
+              | some (.arr a) => .arr a
+              | _ => .str rawVal
+            (p.name.copy, jv)
+          Json.mkObj pairs
     { name := inv.name
       args := argsJson
       basePath := [.index idx] }
@@ -110,8 +125,8 @@ def appendProse (st : FoldState) (txt : String.Slice) : FoldState :=
   { st with proseAcc := st.proseAcc ++ txt.copy, abandonedWritePath := cleared }
 
 def mkInvalidPathErr (raw : String.Slice) : Except ErroredSegment Segment :=
-  let reason : NonEmptyStringSlice := ⟨"invalid_path".toSlice, by native_decide⟩
-  let rawNes : NonEmptyStringSlice := (nes? raw).getD ⟨"?".toSlice, by native_decide⟩
+  let reason : NonEmptyStringSlice := ⟨"invalid_path".toSlice, by simp⟩
+  let rawNes : NonEmptyStringSlice := (nes? raw).getD ⟨"?".toSlice, by simp⟩
   .error (.invalidCommand reason rawNes)
 
 def mkToolCallsSegment (codeTrimmed : String.Slice) : Except ErroredSegment Segment :=
@@ -311,9 +326,9 @@ def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
             let timeout := match st.pending with | .exec t => t | _ => ValidMinutesDuration.default1h
             pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
 
-  | .xmlToolCalls _ invokes _ _ _ =>
+  | .xmlToolCalls dialect invokes _ _ _ =>
     let st := flushCommandProse st
-    match toolCallsToEntries (xmlInvokesToCalls invokes) with
+    match toolCallsToEntries (xmlInvokesToCalls dialect invokes) with
     | some nel => pushSeg st (.ok (.toolCalls nel))
     | none => pushSeg st (.error .emptyToolCalls)
 

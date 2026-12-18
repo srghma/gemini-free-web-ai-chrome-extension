@@ -1,0 +1,18 @@
+- tool_calls
+  * execute(bash)
+    | cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/providers/types.ts && echo '---INJECTED---' && cat extension/src/injected.ts
+- tool_calls
+  * execute(bash)
+    | cat extension/src/config.ts
+- tool_calls
+  * execute(bash)
+    | cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/config.ts
+- tool_calls
+  * execute(bash)
+    | cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/config.ts && echo '---TYPES---' && cat extension/src/providers/types.ts
+- tool_calls
+  * execute(bash)
+    | cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/config.ts && echo '---SETTINGS---' && cat extension/src/providers/types.ts
+- tool_calls
+  * execute(bash)
+    | cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/providers/types.ts && echo '---INJECTED---' && cat extension/src/injected.ts

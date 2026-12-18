@@ -154,8 +154,15 @@ def execShowLines (cwd : System.FilePath) (path : ValidFilePath)
     if start1 > end1 then
       return okResult s!"[{resolved}:{start1}..{end1}]\n"
     let mut out : Array String := #[s!"[{resolved}:{start1}..{end1}]"]
-    for i in [start1 - 1 : end1] do
-      let line := lines[i]!
+    have hEnd : end1 ≤ lines.size := by
+      simp only [end1]
+      split
+      · exact Nat.le_refl _
+      · exact Nat.min_le_right _ _
+    for hRange : i in [start1 - 1 : end1] do
+      let line := lines[i]'(by
+        have hUpper : i < end1 := by simpa using hRange.upper
+        omega)
       if numbered then
         out := out.push s!"{i + 1}: {line}"
       else
@@ -168,8 +175,8 @@ def execFindLines (cwd : System.FilePath) (path : ValidFilePath)
   | .error e => return errResult e
   | .ok (resolved, lines) =>
     let mut hits : Array Nat := #[]
-    for i in [:lines.size] do
-      if (lines[i]!).contains pattern then
+    for hi : i in [:lines.size] do
+      if (lines[i]'(hi.upper)).contains pattern then
         hits := hits.push (i + 1)
     match unique? with
     | none =>
@@ -179,7 +186,9 @@ def execFindLines (cwd : System.FilePath) (path : ValidFilePath)
         return errResult s!"Pattern not found in {resolved}: {pattern}"
       if unique && hits.size > 1 then
         return errResult s!"Pattern matched {hits.size} lines in {resolved} (expected unique): {hits.toList}"
-      return okResult s!"{hits[0]!}\n"
+      match hits[0]? with
+      | some hit => return okResult s!"{hit}\n"
+      | none => return errResult s!"Pattern not found in {resolved}: {pattern}"
 
 def execShowMatch (cwd : System.FilePath) (path : ValidFilePath)
     (pattern : String) (before after : Nat) (numbered : Bool) : IO ExecResult := do
@@ -187,13 +196,16 @@ def execShowMatch (cwd : System.FilePath) (path : ValidFilePath)
   | .error e => return errResult e
   | .ok (resolved, lines) =>
     let mut out : Array String := #[]
-    for i in [:lines.size] do
-      if (lines[i]!).contains pattern then
+    for hi : i in [:lines.size] do
+      if (lines[i]'(hi.upper)).contains pattern then
         let lo := i - min i before
         let hi := min (i + after + 1) lines.size
         out := out.push s!"[{resolved}:{lo + 1}..{hi}]"
-        for j in [lo : hi] do
-          let line := lines[j]!
+        have hEnd : hi ≤ lines.size := Nat.min_le_right _ _
+        for hj : j in [lo : hi] do
+          let line := lines[j]'(by
+            have hUpper : j < hi := by simpa using hj.upper
+            omega)
           out := out.push (if numbered then s!"{j + 1}: {line}" else line)
     if out.isEmpty then
       return errResult s!"Pattern not found in {resolved}: {pattern}"
@@ -205,27 +217,28 @@ def execReplaceOrRemoveLines (cwd : System.FilePath) (path : ValidFilePath)
   match ← readFileLines cwd path with
   | .error e => return errResult e
   | .ok (resolved, lines) =>
-    if fromLine == 0 || fromLine > toLine || toLine > lines.size then
+    if hRange : 0 < fromLine ∧ fromLine ≤ toLine ∧ toLine ≤ lines.size then
+      let startIdx := fromLine - 1
+      let endIdx := toLine - 1
+      if let some exp := expectStart? then
+        if !(lines[startIdx]'(by omega)).contains exp then
+          return errResult s!"expect_start mismatch at line {fromLine}: got {repr (lines[startIdx]'(by omega))}"
+      if let some exp := expectEnd? then
+        if !(lines[endIdx]'(by omega)).contains exp then
+          return errResult s!"expect_end mismatch at line {toLine}: got {repr (lines[endIdx]'(by omega))}"
+      let before := lines[:startIdx].toArray
+      let after := lines[toLine:].toArray
+      let mid : Array String := match newText? with
+        | none => #[]
+        | some txt =>
+          if txt.isEmpty then #[]
+          else (txt.splitOn "\n").toArray
+      let updated := "\n".intercalate (before ++ mid ++ after).toList ++ "\n"
+      IO.FS.writeFile resolved updated
+      let verb := if newText?.isSome then "Replaced" else "Removed"
+      return okResult s!"{verb} lines {fromLine}..{toLine} in {resolved}"
+    else
       return errResult s!"Invalid line range {fromLine}..{toLine} for {resolved} ({lines.size} lines)"
-    let startIdx := fromLine - 1
-    let endIdx := toLine - 1
-    if let some exp := expectStart? then
-      if !(lines[startIdx]!).contains exp then
-        return errResult s!"expect_start mismatch at line {fromLine}: got {repr lines[startIdx]!}"
-    if let some exp := expectEnd? then
-      if !(lines[endIdx]!).contains exp then
-        return errResult s!"expect_end mismatch at line {toLine}: got {repr lines[endIdx]!}"
-    let before := lines[:startIdx].toArray
-    let after := lines[toLine:].toArray
-    let mid : Array String := match newText? with
-      | none => #[]
-      | some txt =>
-        if txt.isEmpty then #[]
-        else (txt.splitOn "\n").toArray
-    let updated := "\n".intercalate (before ++ mid ++ after).toList ++ "\n"
-    IO.FS.writeFile resolved updated
-    let verb := if newText?.isSome then "Replaced" else "Removed"
-    return okResult s!"{verb} lines {fromLine}..{toLine} in {resolved}"
 
 def execReplaceText (cwd : System.FilePath) (path : ValidFilePath)
     (old new : String) (count : Nat) (ensure : Bool) : IO ExecResult := do

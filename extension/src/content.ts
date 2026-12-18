@@ -1,3 +1,4 @@
+import { type Except, Except_error } from "@core/types";
 import { detectProvider } from "./providers/registry";
 import type {
   BridgeGenerationEndDetail,
@@ -89,7 +90,7 @@ interface BridgeGenerationErrorDetail {
     if (!wsClient.sendCurrentSnapshot()) {
       // A closed/connecting socket is transient: on reconnect, the initial data
       // provider sends this now-populated history. Make the deferral observable.
-      console.warn(
+      console.info(
         `[Bridge] ${provider.displayName} history snapshot deferred because the WebSocket is not open; reconnect will send current history`
       );
     }
@@ -256,40 +257,121 @@ interface BridgeGenerationErrorDetail {
     lastNetworkReqPayload = ce.detail.requestPayload ?? lastNetworkReqPayload;
 
     const rawResponse = ce.detail.fullResponse;
-    let candidates: string[];
+    let parsedCandidates: Except<string, string[]>;
     try {
-      candidates = provider.parseStreamCandidates(rawResponse);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      parsedCandidates = provider.parseStreamCandidates(rawResponse);
+    } catch (error) {
+      // Provider parsers return Except for expected format errors. This last
+      // boundary handles programming errors without letting them escape the
+      // browser event listener or disappear as an unhandled exception.
+      parsedCandidates = Except_error(
+        error instanceof Error ? error.message : `Unexpected parser exception: ${String(error)}`
+      );
+    }
+    const parseError = parsedCandidates.t === "error" ? parsedCandidates.error : null;
+    if (parseError) {
       recordDiagnostic("stream_parse_error", {
         provider: provider.id,
-        error: msg,
+        error: parseError,
         responseLength: rawResponse.length,
         responseTail: rawResponse.slice(-8000),
       });
-      console.error("[Bridge] Stream parse error:", err, { tail: rawResponse.slice(-400) });
-      statusBadge.setError(msg);
+    }
+    let candidates = parsedCandidates.t === "ok" ? parsedCandidates.v : [];
+
+    const domVote = candidates.length === 0 ? (provider.detectPreferenceVote?.() ?? null) : null;
+    if (provider.isGenerationTransientError?.(rawResponse)) {
+      // Handle recoverable provider errors before the no-candidates check:
+      // a transient failure can arrive after the model emitted thinking text.
+      recordDiagnostic("stream_transient_error", {
+        provider: provider.id,
+        responseLength: rawResponse.length,
+        candidateCount: candidates.length,
+      });
+      // Preserve any partial answer (including DeepSeek's thinking-only
+      // fallback) before attempting to resume the provider generation.
+      if (candidates.length > 0) commitCandidates(candidates);
+      statusBadge.setWaiting("Transient error; will click Continue...");
       sendChatUpdate({ isPrinting: false, isStreaming: false });
+      void provider
+        .maybeAutoContinue?.(rawResponse, (msg) => statusBadge.setWaiting(msg))
+        .then((clicked) => {
+          if (clicked) {
+            recordDiagnostic("stream_auto_continue_clicked", {
+              provider: provider.id,
+            });
+            statusBadge.setRunning("Resumed generation...");
+          } else {
+            recordDiagnostic("stream_auto_continue_missing", {
+              provider: provider.id,
+            });
+            console.warn(
+              `[Bridge] ${provider.id} transient error ended without a visible Continue button`
+            );
+            statusBadge.setWaiting("Generation paused; Continue button was not available");
+          }
+        })
+        .catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          recordDiagnostic("stream_auto_continue_failed", {
+            provider: provider.id,
+            error: message,
+          });
+          console.error(`[Bridge] ${provider.id} Continue action failed: ${message}`);
+          statusBadge.setError(`${provider.displayName} Continue action failed`);
+        });
       return;
     }
 
-    const domVote = candidates.length === 0 ? (provider.detectPreferenceVote?.() ?? null) : null;
     if (candidates.length === 0 && !domVote) {
       if (provider.isGenerationCancelled?.(rawResponse)) {
         statusBadge.setReady("Generation stopped");
         sendChatUpdate({ isPrinting: false, isStreaming: false });
         return;
       }
-      const errMsg = `[Bridge] ${provider.id} parser returned 0 candidates (${rawResponse.length} chars)`;
-      recordDiagnostic("stream_no_candidates", {
-        provider: provider.id,
-        responseLength: rawResponse.length,
-        responseTail: rawResponse.slice(-8000),
-      });
-      console.error(new Error(errMsg), { tail: rawResponse.slice(-400) });
-      statusBadge.setError(errMsg);
-      sendChatUpdate({ isPrinting: false, isStreaming: false });
-      return;
+      // Some providers change their SSE shape before the DOM changes. Recover
+      // the just-rendered assistant turn if it is available and new.
+      const domTurns = provider.extractDomTurns();
+      if (domTurns.t === "ok") {
+        const latestAi = [...domTurns.v].reverse().find((turn) => turn.type === "ai_chat");
+        const previousAi = [...turnsHistory].reverse().find((turn) => turn.type === "ai_chat");
+        if (
+          latestAi?.type === "ai_chat" &&
+          typeof latestAi.chatContent === "string" &&
+          latestAi.chatContent.trim() &&
+          latestAi.chatContent !== previousAi?.chatContent
+        ) {
+          candidates = [latestAi.chatContent];
+          recordDiagnostic("stream_dom_recovered", {
+            provider: provider.id,
+            responseLength: rawResponse.length,
+            recoveredLength: latestAi.chatContent.length,
+          });
+          console.warn(
+            `[Bridge] ${provider.id} stream parser found no text; recovered the response from the page DOM`
+          );
+        }
+      }
+      if (candidates.length === 0) {
+        recordDiagnostic("stream_no_candidates", {
+          provider: provider.id,
+          responseLength: rawResponse.length,
+          responseTail: rawResponse.slice(-8000),
+        });
+        if (parseError) {
+          console.error(
+            `[Bridge] Stream parse failed and DOM recovery found no response: ${parseError}`
+          );
+          statusBadge.setError(parseError);
+        } else {
+          console.warn(
+            `[Bridge] ${provider.id} stream contained no response text (${rawResponse.length} chars)`
+          );
+          statusBadge.setWaiting("No response text captured; check the provider page");
+        }
+        sendChatUpdate({ isPrinting: false, isStreaming: false });
+        return;
+      }
     }
 
     recordDiagnostic("stream_parse_complete", {
@@ -377,8 +459,15 @@ interface BridgeGenerationErrorDetail {
           promptLength: text.length,
           error: result.error,
         });
-        console.error(msg);
-        statusBadge.setError(msg);
+        if (msg.includes("composer did not become ready")) {
+          console.warn(
+            `[Bridge] ${provider.displayName} prompt submission is still blocked: ${result.error}`
+          );
+          statusBadge.setWaiting("Prompt not sent; waiting for the current response to finish");
+        } else {
+          console.error(msg);
+          statusBadge.setError(msg);
+        }
       } else {
         recordDiagnostic("prompt_submission_complete", {
           provider: provider.id,

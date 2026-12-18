@@ -53,7 +53,7 @@ namespace ServerSpec
 def check (name : String) (cond : Bool) : IO Unit := do
   if !cond then throw <| IO.userError s!"{name}: assertion failed"
 
-def nes (s : String) (h : s.toSlice.isEmpty = false := by native_decide) :
+def nes (s : String) (h : s.toSlice.isEmpty = false) :
     NonEmpty.StringSlice.NonEmptyStringSlice :=
   ⟨s.toSlice, h⟩
 
@@ -77,7 +77,8 @@ def cancelAfter (ms : Nat) (tok : CancelToken) : IO Unit := do
 
 def mkExec (id : Nat) (code : String) (timeoutSec : Nat := 60) : Server.Task :=
   let dur := (ValidMinutesDuration.parse? s!"{timeoutSec}s").getD ValidMinutesDuration.default1h
-  let codeNes := (NonEmpty.StringSlice.NonEmptyStringSlice.fromString? code).getD (nes "echo")
+  let codeNes := (NonEmpty.StringSlice.NonEmptyStringSlice.fromString? code).getD
+    (nes "echo" (by simp))
   let cmd : ToolCommand := .core (.execute .bash codeNes dur)
   { Task.ofToolCommand id "t" cmd 1 with timeoutSec := timeoutSec }
 
@@ -247,10 +248,11 @@ def commonExecSpec : Spec :=
           check "dry-run exit 0" (r.exitCode == 0)
           outs := outs.push r.stdout
           if let some nc := nextCwd? then cwd := nc
-        check "cd dry-run" (outs[0]!.startsWith "[DRY-RUN] CD")
-        check "write dry-run" (outs[1]!.startsWith "[DRY-RUN] WRITE")
-        check "execute dry-run" (outs[2]!.startsWith "[DRY-RUN] EXECUTE")
-        check "delete dry-run" (outs[3]!.startsWith "[DRY-RUN] DELETE")
+        check "four dry-run outputs" (match outs.toList with
+          | [cdOut, writeOut, execOut, deleteOut] =>
+            cdOut.startsWith "[DRY-RUN] CD" && writeOut.startsWith "[DRY-RUN] WRITE" &&
+              execOut.startsWith "[DRY-RUN] EXECUTE" && deleteOut.startsWith "[DRY-RUN] DELETE"
+          | _ => false)
       finally
         rmDirRec dir
 
@@ -355,11 +357,16 @@ def phase2ModulesSpec : Spec :=
         let dirs ← listDirectories dir.toString ""
         check "lists visible dirs only" (dirs == #["alpha/", "beta/"])
         let planned ← planWriteFiles dir.toString #[{ relativePath := "sub/f.txt", content := "hi  \r\n" }]
-        check "planned CREATE" (planned.size == 1 && planned[0]!.action == ApiTypes.Frontend.PlanExtract.ExtractAction.create && planned[0]!.normalizedNewContent == "hi\n")
+        check "planned CREATE" (match planned.toList with
+          | [item] => item.action == ApiTypes.Frontend.PlanExtract.ExtractAction.create &&
+            item.normalizedNewContent == "hi\n"
+          | _ => false)
         let applied ← applyWriteFiles dir.toString #[{ relativePath := "sub/f.txt", content := "hi  \r\n" }]
-        check "applied ok" (applied.size == 1 && applied[0]!.ok)
+        check "applied ok" (match applied.toList with | [item] => item.ok | _ => false)
         let planned2 ← planWriteFiles dir.toString #[{ relativePath := "sub/f.txt", content := "hi" }]
-        check "planned UNCHANGED" (planned2.size == 1 && planned2[0]!.action == ApiTypes.Frontend.PlanExtract.ExtractAction.unchanged)
+        check "planned UNCHANGED" (match planned2.toList with
+          | [item] => item.action == ApiTypes.Frontend.PlanExtract.ExtractAction.unchanged
+          | _ => false)
       finally
         rmDirRec dir
 
@@ -506,7 +513,9 @@ def e2eServerSpec : Spec :=
             | .chatCreated c => if c.tabId == "tab_e2e" then some c else none
             | _ => none
           check "ui received chatCreated" (createdChat.tabId == "tab_e2e")
-          check "server parsed turns included" (createdChat.parsedTurns.size == 1 && createdChat.parsedTurns[0]!.extractableFileCount == 1)
+          check "server parsed turns included" (match createdChat.parsedTurns.toList with
+            | [turn] => turn.extractableFileCount == 1
+            | _ => false)
 
           -- 4. /ui setServerConfig pushes settingsUpdated
           sendUi uiWs (.setServerConfig { batchFailurePolicy := some .stopAll, maxRpm := some 22 })
@@ -690,7 +699,9 @@ def e2eServerSpec : Spec :=
           let planRes ← recvUiUntil uiWs fun
             | .extractPlan p => some p
             | _ => none
-          check "plan-extract extracted sub/new.txt" (planRes.items.size == 1 && planRes.items[0]!.relativePath == "sub/new.txt")
+          check "plan-extract extracted sub/new.txt" (match planRes.items.toList with
+            | [item] => item.relativePath == "sub/new.txt"
+            | _ => false)
 
           sendUi uiWs (.applyExtract {
             tabId := "tab_e2e",
@@ -699,7 +710,9 @@ def e2eServerSpec : Spec :=
           let applyRes ← recvUiUntil uiWs fun
             | .extractApplied a => some a
             | _ => none
-          check "apply-extract ok" (applyRes.results.size == 1 && applyRes.results[0]!.ok)
+          check "apply-extract ok" (match applyRes.results.toList with
+            | [item] => item.ok
+            | _ => false)
 
           sendUi uiWs (.writeBlock {
             tabId := "tab_e2e", blockId := "blk_write", path := "sub/wb.txt", code := "hello write"
@@ -739,10 +752,12 @@ def e2eServerSpec : Spec :=
         chatContent := some "```tool_calls\n[{\"name\":\"git\",\"arguments\":{\"args\":[\"status\",\"--short\"]}},{\"name\":\"read_file\",\"arguments\":{\"path\":\"justfile\",\"numbered\":true}}]\n```"
       }
       let dto := Server.parseTurnToDto turn
-      check "parsed 1 tool_calls segment" (dto.segments.size == 1 && dto.segments[0]!.kind == .toolCalls)
-      let seg := dto.segments[0]!
-      check "formats ailib.git and ailib.show_lines cleanly" (seg.text.contains "ailib.git" && seg.text.contains "ailib.show_lines" && !seg.text.contains "ailib tool command")
-      let cmds? := Server.extractTurnSegmentCommands turn seg.id
-      check "extracts 2 typed ToolCommands without re-parsing display text" (match cmds? with | some arr => arr.size == 2 | none => false))
+      match dto.segments.toList with
+      | [seg] =>
+        check "parsed 1 tool_calls segment" (seg.kind == .toolCalls)
+        check "formats ailib.git and ailib.show_lines cleanly" (seg.text.contains "ailib.git" && seg.text.contains "ailib.show_lines" && !seg.text.contains "ailib tool command")
+        let cmds? := Server.extractTurnSegmentCommands turn seg.id
+        check "extracts 2 typed ToolCommands without re-parsing display text" (match cmds? with | some arr => arr.size == 2 | none => false)
+      | _ => check "parsed 1 tool_calls segment" false)
 
 end ServerSpec
