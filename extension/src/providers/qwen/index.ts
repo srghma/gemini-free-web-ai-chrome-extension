@@ -1,6 +1,7 @@
 import { type Except, Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
+import { buildDefaultExportJson } from "../shared/export";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
 import { isQwenGenerationCancelled, parseQwenRequestTurns, parseQwenSse } from "./networkParser";
@@ -26,7 +27,7 @@ function extractQwenDomTurns(): Except<string, ExtractedTurn[]> {
   );
   if (containers.length === 0) {
     const conversation = document.querySelector<HTMLElement>(".chat-messages-container");
-    if (conversation && conversation.innerText.trim()) {
+    if (conversation?.textContent.trim()) {
       return Except_error(
         "Qwen conversation text is visible, but no .qwen-chat-message turn wrappers were found"
       );
@@ -175,11 +176,19 @@ export const qwenProvider: ChatProvider = {
     return Except_ok([parsed.v]);
   },
 
-  isGenerationCancelled(rawResponse) {
-    return isQwenGenerationCancelled(rawResponse);
+  generation: {
+    isCancelled: (rawResponse) => isQwenGenerationCancelled(rawResponse),
+    transientRecovery: { kind: "unsupported" },
   },
+
+  preferenceVote: { kind: "unsupported" },
+  variantSelection: { kind: "unsupported" },
 
   extractDomTurns() {
     return extractQwenDomTurns();
+  },
+
+  buildExportJson(turns, model) {
+    return buildDefaultExportJson(this.id, this.getTitle(), model, turns);
   },
 };

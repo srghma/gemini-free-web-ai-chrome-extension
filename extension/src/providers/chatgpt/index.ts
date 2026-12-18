@@ -1,6 +1,7 @@
 import { Except_error, Except_ok } from "@core/types";
 import type { ExtractedTurn } from "../../types";
 import { isVisible } from "../../utils/dom";
+import { buildDefaultExportJson } from "../shared/export";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
 import {
@@ -70,12 +71,29 @@ function extractChatGptDomTurns(): ExtractedTurn[] {
     } else if (el.matches("[data-chatgpt-assistant-response]")) {
       const target =
         el.querySelector<HTMLElement>("[data-dil-response], [data-dil-source-message-id]") ?? el;
-      const text = extractMarkdownFromDom(target, {
-        shouldSkipElement: (child) =>
-          child.hasAttribute("data-conversation-role") ||
-          child.classList.contains("sr-only") ||
-          child.getAttribute("data-markdown-copy") === "exclude",
-      }).trim();
+      // ChatGPT marks the message's copyable representation explicitly. Read
+      // those content roots to preserve the same Markdown/code text as Copy,
+      // without clicking the UI or scraping its toolbar labels.
+      const copyRoots = [
+        ...(target.matches('[data-markdown-copy="contents"]') ? [target] : []),
+        ...Array.from(target.querySelectorAll<HTMLElement>('[data-markdown-copy="contents"]')),
+      ].filter((root) => !root.parentElement?.closest('[data-markdown-copy="contents"]'));
+      const extractFrom = (roots: HTMLElement[]): string =>
+        roots
+          .map((root) =>
+            extractMarkdownFromDom(root, {
+              shouldSkipElement: (child) =>
+                child.hasAttribute("data-conversation-role") ||
+                child.classList.contains("sr-only") ||
+                child.getAttribute("data-markdown-copy") === "exclude",
+            }).trim()
+          )
+          .filter(Boolean)
+          .join("\n\n");
+      // Some ChatGPT responses mark empty/partial copy containers. Prefer the
+      // copy representation when it has text, otherwise extract the full
+      // response target so an assistant turn is not silently discarded.
+      const text = extractFrom(copyRoots) || extractFrom([target]);
       if (!text) continue;
       const msgId =
         target.getAttribute("data-dil-source-message-id") ||
@@ -148,7 +166,19 @@ export const chatGptProvider: ChatProvider = {
     return Except_ok([parsed.v]);
   },
 
+  generation: {
+    isCancelled: () => false,
+    transientRecovery: { kind: "unsupported" },
+  },
+
+  preferenceVote: { kind: "unsupported" },
+  variantSelection: { kind: "unsupported" },
+
   extractDomTurns() {
     return Except_ok(extractChatGptDomTurns());
+  },
+
+  buildExportJson(turns, model) {
+    return buildDefaultExportJson(this.id, this.getTitle(), model, turns);
   },
 };

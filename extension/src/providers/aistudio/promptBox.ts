@@ -1,4 +1,4 @@
-import { Except_error, Except_ok, type Except } from "@core/types";
+import { type Except, Except_error, Except_ok } from "@core/types";
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
 import { isVisible, waitForReadyToSubmit } from "../../utils/dom";

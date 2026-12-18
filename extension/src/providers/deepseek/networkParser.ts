@@ -101,7 +101,8 @@ function stepDeepSeekEvent(state: DeepSeekSseState, parsed: unknown): Option<Dee
       ...state,
       tools,
       chunks: content && !isThinking ? [...state.chunks, content] : state.chunks,
-      thinkingChunks: content && isThinking ? [...state.thinkingChunks, content] : state.thinkingChunks,
+      thinkingChunks:
+        content && isThinking ? [...state.thinkingChunks, content] : state.thinkingChunks,
     });
   }
 
@@ -137,9 +138,7 @@ function stepDeepSeekEvent(state: DeepSeekSseState, parsed: unknown): Option<Dee
       const op = typeof obj.o === "string" ? obj.o.toUpperCase() : "APPEND";
       if (isThinking) {
         const thinkingChunks =
-          op === "SET" && typeof obj.p === "string"
-            ? [obj.v]
-            : [...state.thinkingChunks, obj.v];
+          op === "SET" && typeof obj.p === "string" ? [obj.v] : [...state.thinkingChunks, obj.v];
         return Option_some({ ...state, currentPath, thinkingChunks });
       }
       const reset = op === "SET" && state.chunks.length > 0 && typeof obj.p === "string";

@@ -1,7 +1,6 @@
-import { Except_error, Except_ok, type Except } from "@core/types";
+import { type Except, Except_error, Except_ok } from "@core/types";
 import { CONFIG } from "../../config";
 import type { PromptBoxStatus } from "../../types";
-import { getActionButtonsNearInput, getComposerControlsRoot } from "../shared/composer";
 import {
   isVisible,
   readComposerText,
@@ -10,6 +9,7 @@ import {
   waitFor,
   waitForReadyToSubmit,
 } from "../../utils/dom";
+import { getActionButtonsNearInput, getComposerControlsRoot } from "../shared/composer";
 
 export function getChatGptInput(): HTMLElement | null {
   const candidates = [

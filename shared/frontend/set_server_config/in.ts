@@ -21,4 +21,5 @@ export interface SetServerConfigIn {
   maxRpm?: number;
   promptQueue?: PromptQueueConfigPatch;
   logRotation?: LogRotationConfigPatch;
+  deepseekContinueDelayMs?: number;
 }

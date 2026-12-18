@@ -30,6 +30,7 @@ export interface ServerConfigDto {
   maxRpm: number;
   promptQueue: PromptQueueConfig;
   logRotation: LogRotationConfig;
+  deepseekContinueDelayMs: number;
 }
 
 export type LogLevel = "info" | "success" | "warn" | "error";

@@ -64,7 +64,7 @@ export class BridgeWebSocket {
       throw new Error("[Bridge] initialDataProvider must be set before sending a tab snapshot");
     }
     const initData = this.initialDataProvider();
-    return this.send({
+    const sent = this.send({
       event: "tab_connected",
       tabId: this.tabId,
       provider: this.providerId,
@@ -74,6 +74,14 @@ export class BridgeWebSocket {
       buttonLabel: initData.prompt.buttonLabel,
       preferenceVote: initData.preferenceVote,
     });
+    this.recordDiagnostic("tab_snapshot_sent", {
+      sent,
+      provider: this.providerId,
+      turnCount: initData.turns.length,
+      userTurnCount: initData.turns.filter((turn) => turn.type === "user").length,
+      assistantTurnCount: initData.turns.filter((turn) => turn.type !== "user").length,
+    });
+    return sent;
   }
 
   public onCommand(command: string, handler: CommandHandler): void {

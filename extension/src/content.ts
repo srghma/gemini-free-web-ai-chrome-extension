@@ -69,11 +69,37 @@ interface BridgeGenerationErrorDetail {
     }
   };
 
-  const tryHydrateFromDom = (): boolean => {
-    if (isNetworkStreaming || turnsHistory.length > 0) {
-      stopDomHydration();
-      return false;
+  const turnText = (turn: ExtractedTurn): string =>
+    [turn.userContent, turn.thinkingContent, turn.chatContent]
+      .filter((text): text is string => typeof text === "string" && text.trim().length > 0)
+      .join("\n")
+      .trim()
+      .replace(/\s+/g, " ");
+
+  const mergeHydratedTurns = (
+    domTurns: ExtractedTurn[],
+    networkTurns: ExtractedTurn[]
+  ): ExtractedTurn[] => {
+    const merged = [...domTurns];
+    const available = new Map<string, number>();
+    for (const turn of domTurns) {
+      const key = `${turn.type}\u0000${turnText(turn)}`;
+      available.set(key, (available.get(key) ?? 0) + 1);
     }
+    for (const turn of networkTurns) {
+      const key = `${turn.type}\u0000${turnText(turn)}`;
+      const duplicateCount = available.get(key) ?? 0;
+      if (duplicateCount > 0) {
+        available.set(key, duplicateCount - 1);
+      } else {
+        merged.push(turn);
+      }
+    }
+    return merged;
+  };
+
+  const tryHydrateFromDom = (): boolean => {
+    if (isNetworkStreaming) return false;
     const extracted = provider.extractDomTurns();
     if (extracted.t === "error") {
       stopDomHydration();
@@ -83,8 +109,14 @@ interface BridgeGenerationErrorDetail {
     const domTurns = extracted.v;
     if (domTurns.length === 0) return false;
 
-    turnsHistory = domTurns;
+    turnsHistory = mergeHydratedTurns(domTurns, turnsHistory);
     stopDomHydration();
+    recordDiagnostic("history_hydration_complete", {
+      provider: provider.id,
+      domTurnCount: domTurns.length,
+      mergedTurnCount: turnsHistory.length,
+      assistantTurnCount: turnsHistory.filter((turn) => turn.type !== "user").length,
+    });
     // A delayed DOM snapshot contains old turns. Register them as the server's
     // handled baseline so a historical tool call is never auto-executed again.
     if (!wsClient.sendCurrentSnapshot()) {
@@ -111,6 +143,10 @@ interface BridgeGenerationErrorDetail {
     });
     hydrationObserver.observe(document.body, { childList: true, subtree: true });
     hydrationTimeout = setTimeout(() => {
+      if (isNetworkStreaming) {
+        hydrationTimeout = setTimeout(() => startDomHydration(), 5000);
+        return;
+      }
       if (turnsHistory.length === 0) {
         const conversationSelectors = [
           "ms-chat-turn",
@@ -210,8 +246,11 @@ interface BridgeGenerationErrorDetail {
     }
 
     statusBadge.setReady("Daemon Ready");
-    return first ? null : (provider.detectPreferenceVote?.() ?? null);
+    return first ? null : detectPreferenceVote();
   };
+
+  const detectPreferenceVote = (): PreferenceVoteData | null =>
+    provider.preferenceVote.kind === "supported" ? provider.preferenceVote.detect() : null;
 
   window.addEventListener("bridge_generation_start", ((e: Event) => {
     const ce = e as CustomEvent<BridgeGenerationStartDetail>;
@@ -246,6 +285,7 @@ interface BridgeGenerationErrorDetail {
   window.addEventListener("bridge_generation_end", ((e: Event) => {
     const ce = e as CustomEvent<BridgeGenerationEndDetail>;
     isNetworkStreaming = false;
+    startDomHydration();
     if (!ce.detail || typeof ce.detail.fullResponse !== "string") {
       const errMsg = "[Bridge] bridge_generation_end missing fullResponse in event detail";
       console.error(new Error(errMsg), ce.detail);
@@ -279,8 +319,9 @@ interface BridgeGenerationErrorDetail {
     }
     let candidates = parsedCandidates.t === "ok" ? parsedCandidates.v : [];
 
-    const domVote = candidates.length === 0 ? (provider.detectPreferenceVote?.() ?? null) : null;
-    if (provider.isGenerationTransientError?.(rawResponse)) {
+    const domVote = candidates.length === 0 ? detectPreferenceVote() : null;
+    const recovery = provider.generation.transientRecovery;
+    if (recovery.kind === "supported" && recovery.isTransient(rawResponse)) {
       // Handle recoverable provider errors before the no-candidates check:
       // a transient failure can arrive after the model emitted thinking text.
       recordDiagnostic("stream_transient_error", {
@@ -293,8 +334,8 @@ interface BridgeGenerationErrorDetail {
       if (candidates.length > 0) commitCandidates(candidates);
       statusBadge.setWaiting("Transient error; will click Continue...");
       sendChatUpdate({ isPrinting: false, isStreaming: false });
-      void provider
-        .maybeAutoContinue?.(rawResponse, (msg) => statusBadge.setWaiting(msg))
+      void recovery
+        .continue(rawResponse, (msg) => statusBadge.setWaiting(msg))
         .then((clicked) => {
           if (clicked) {
             recordDiagnostic("stream_auto_continue_clicked", {
@@ -324,7 +365,7 @@ interface BridgeGenerationErrorDetail {
     }
 
     if (candidates.length === 0 && !domVote) {
-      if (provider.isGenerationCancelled?.(rawResponse)) {
+      if (provider.generation.isCancelled(rawResponse)) {
         statusBadge.setReady("Generation stopped");
         sendChatUpdate({ isPrinting: false, isStreaming: false });
         return;
@@ -427,7 +468,7 @@ interface BridgeGenerationErrorDetail {
       title: provider.getTitle(),
       turns: turnsHistory,
       prompt: provider.getPromptBoxStatus(isNetworkStreaming),
-      preferenceVote: provider.detectPreferenceVote?.() ?? null,
+      preferenceVote: detectPreferenceVote(),
     };
   });
 
@@ -482,9 +523,9 @@ interface BridgeGenerationErrorDetail {
     const idx = typeof payload.variantIndex === "number" ? payload.variantIndex : 0;
     const selectedText = typeof payload.selectedText === "string" ? payload.selectedText : "";
 
-    if (provider.clickVariantChoice) {
+    if (provider.variantSelection.kind === "supported") {
       statusBadge.setReady(`Selecting Variant #${idx + 1}...`);
-      await provider.clickVariantChoice(idx);
+      await provider.variantSelection.click(idx);
     }
 
     if (selectedText) {
@@ -496,14 +537,7 @@ interface BridgeGenerationErrorDetail {
   });
 
   wsClient.onCommand("trigger_export", () => {
-    const exportJson = provider.buildExportJson
-      ? provider.buildExportJson(turnsHistory, currentModel, lastNetworkReqPayload)
-      : {
-          provider: provider.id,
-          title: provider.getTitle(),
-          model: currentModel,
-          turns: turnsHistory,
-        };
+    const exportJson = provider.buildExportJson(turnsHistory, currentModel, lastNetworkReqPayload);
     wsClient.send({
       event: "export_chat_json",
       tabId,

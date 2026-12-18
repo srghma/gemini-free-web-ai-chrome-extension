@@ -1,6 +1,7 @@
 // Runs in page's MAIN world to intercept XHR & fetch RPCs (non-streaming, strict transport checks)
+
+import { type BridgeTransport, createBridgeDiagnostics } from "./bridgeDiagnostics";
 import type { ProviderId } from "./types";
-import { createBridgeDiagnostics, type BridgeTransport } from "./bridgeDiagnostics";
 
 (() => {
   type Transport = BridgeTransport;

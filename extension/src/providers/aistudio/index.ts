@@ -20,8 +20,7 @@ function extractAiStudioDomTurns(): ExtractedTurn[] {
     if (!turn) continue;
 
     const isUser = turn.classList.contains("user-turn");
-    const isModel =
-      turn.classList.contains("agent-turn") || turn.classList.contains("model-turn");
+    const isModel = turn.classList.contains("agent-turn") || turn.classList.contains("model-turn");
     const isThoughtActivity = turn.classList.contains("thought-activity-host");
     if (isThoughtActivity) continue;
     if (!isUser && !isModel) continue;
@@ -35,9 +34,7 @@ function extractAiStudioDomTurns(): ExtractedTurn[] {
     const text = isModel
       ? extractMarkdownFromDom(contentEl, {
           detectCodeLang: (preEl, codeEl) => {
-            const language = preEl
-              .closest("ms-code-block")
-              ?.getAttribute("data-test-language");
+            const language = preEl.closest("ms-code-block")?.getAttribute("data-test-language");
             if (language) return language;
             const className = codeEl?.className || "";
             return className.match(/language-([a-z0-9_+-]+)/i)?.[1] || "";
@@ -117,12 +114,19 @@ export const aiStudioProvider: ChatProvider = {
     return Except_ok(extractCandidatesFromClosureResponse(rawResponse));
   },
 
-  detectPreferenceVote() {
-    return detectPreferenceVote();
+  generation: {
+    isCancelled: () => false,
+    transientRecovery: { kind: "unsupported" },
   },
 
-  clickVariantChoice(index) {
-    return clickVariantChoice(index);
+  preferenceVote: {
+    kind: "supported",
+    detect: () => detectPreferenceVote(),
+  },
+
+  variantSelection: {
+    kind: "supported",
+    click: (index) => clickVariantChoice(index),
   },
 
   buildExportJson(turns, model, requestPayload) {

@@ -1,7 +1,8 @@
 import { Except_error, Except_ok } from "@core/types";
-import { getDeepseekContinueDelayMs } from "../../config";
+import { CONFIG } from "../../config";
 import type { ExtractedTurn } from "../../types";
 import { isVisible, sleep } from "../../utils/dom";
+import { buildDefaultExportJson } from "../shared/export";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
 import {
@@ -206,29 +207,35 @@ export const deepSeekProvider: ChatProvider = {
     return Except_ok(extractDeepSeekDomTurns());
   },
 
-  isGenerationTransientError(rawResponse) {
-    return isDeepSeekTransientError(rawResponse);
+  generation: {
+    isCancelled: () => false,
+    transientRecovery: {
+      kind: "supported",
+      isTransient: (rawResponse) => isDeepSeekTransientError(rawResponse),
+      continue: async (_rawResponse, onProgress) => {
+        const delayMs = CONFIG.deepseekContinueDelayMs;
+        const clickAt = Date.now() + delayMs;
+        const deadline = clickAt + 5000;
+        let btn: HTMLElement | null = null;
+        while (Date.now() < deadline) {
+          btn = findDeepSeekContinueButton();
+          if (btn && Date.now() >= clickAt) break;
+          await sleep(150);
+        }
+        if (!btn) return false;
+        onProgress(`DeepSeek server error; clicking Continue in ${Math.ceil(delayMs / 1000)}s...`);
+        const stillThere = findDeepSeekContinueButton();
+        if (!stillThere) return false;
+        stillThere.click();
+        return true;
+      },
+    },
   },
 
-  async maybeAutoContinue(_rawResponse, onProgress) {
-    const delayMs = getDeepseekContinueDelayMs();
-    // Delay is measured from stream completion, giving the page time to render
-    // the button while ensuring the configured wait is honored globally.
-    const clickAt = Date.now() + delayMs;
-    const deadline = clickAt + 5000;
-    let btn: HTMLElement | null = null;
-    while (Date.now() < deadline) {
-      btn = findDeepSeekContinueButton();
-      if (btn && Date.now() >= clickAt) break;
-      await sleep(150);
-    }
-    if (!btn) return false;
-    onProgress(`DeepSeek server error; clicking Continue in ${Math.ceil(delayMs / 1000)}s...`);
-    // The button may have disappeared while we waited (e.g. user already
-    // clicked). Re-query and only click if still present.
-    const stillThere = findDeepSeekContinueButton();
-    if (!stillThere) return false;
-    stillThere.click();
-    return true;
+  preferenceVote: { kind: "unsupported" },
+  variantSelection: { kind: "unsupported" },
+
+  buildExportJson(turns, model) {
+    return buildDefaultExportJson(this.id, this.getTitle(), model, turns);
   },
 };
