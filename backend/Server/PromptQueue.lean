@@ -26,13 +26,14 @@ inductive DrainDecision where
   | sendCombined (items : Array QueuedPromptItem) (combinedText : String)
   deriving Repr, BEq
 
-def latestTurnHasCommands (t : TabState) : Bool :=
+def latestTurnHasCommands (timeout : ValidMinutesDuration) (t : TabState) : Bool :=
   match t.turns.back? with
   | none => false
   | some latest =>
     if latest.type == .user then false
     else
-      let items := Common.extractExecutableItems (AiResponseParser.parseResponse (turnFullMarkdown latest))
+      let items := Common.extractExecutableItems
+        (AiResponseParser.parseResponseWithDefault timeout (turnFullMarkdown latest))
       items.any fun
         | .command _ => true
         | _ => false
@@ -43,14 +44,14 @@ def hasActiveOrQueuedCommandBatch (rt : RuntimeState) (tabId : String) : IO Bool
   let q ← rt.queue.atomically get
   return q.pending.any (·.tabId == tabId)
 
-def decideQueueDrain (t : TabState) (cfg : PromptQueueConfig) (hasActiveBatch : Bool) :
+def decideQueueDrain (timeout : ValidMinutesDuration) (t : TabState) (cfg : PromptQueueConfig) (hasActiveBatch : Bool) :
     DrainDecision :=
   if t.promptQueue.isEmpty then .skip
   else if !cfg.autoSend then .skip
   else if t.isPrinting then .skip
   else if t.pendingVariantChoice.isSome then .skip
   else if hasActiveBatch then .skip
-  else if cfg.onlyIfNoCommands && latestTurnHasCommands t then .skip
+  else if cfg.onlyIfNoCommands && latestTurnHasCommands timeout t then .skip
   else if cfg.pauseOnError && t.lastCommandFailed then .skip
   else if cfg.combineAll then
     let items := t.promptQueue
@@ -95,8 +96,9 @@ mutual
       (reschedule : Bool := false) : IO Unit := do
     let some t ← rt.getTab? tabId | return
     let s ← rt.settings.atomically get
+    let timeout ← rt.effectiveTimeout t
     let hasBatch ← hasActiveOrQueuedCommandBatch rt tabId
-    match decideQueueDrain t s.promptQueue hasBatch with
+    match decideQueueDrain timeout t s.promptQueue hasBatch with
     | .skip =>
       cancelPromptQueueTimer rt tabId
     | _ =>
@@ -124,8 +126,9 @@ mutual
     if !(← isCurrentGen rt tabId gen) then return
     let some t ← rt.getTab? tabId | return
     let s ← rt.settings.atomically get
+    let timeout ← rt.effectiveTimeout t
     let hasBatch ← hasActiveOrQueuedCommandBatch rt tabId
-    match decideQueueDrain t s.promptQueue hasBatch with
+    match decideQueueDrain timeout t s.promptQueue hasBatch with
     | .skip =>
       rt.promptQueueGen.atomically (modify (·.filter (·.1 != tabId)))
     | .sendCombined items combinedText =>

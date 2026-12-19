@@ -13,6 +13,8 @@ import type { MoveDirection } from "../../../../shared/frontend/move_queued_prom
 import type { PlannedWriteItem } from "../../../../shared/frontend/plan_extract/out";
 import type { SelectedBlockInput } from "../../../../shared/frontend/run_turn_commands/in";
 import type { SetServerConfigIn } from "../../../../shared/frontend/set_server_config/in";
+import type { SetChatTimeoutIn } from "../../../../shared/frontend/set_chat_timeout/in";
+import type { ValidMinutesDuration } from "../../../../shared/common/valid_minutes_duration";
 
 const SELECTED_TAB_STORAGE_KEY = "gemini_bridge_selected_tab_v1";
 const MAX_CLIENT_LOGS = 300;
@@ -64,6 +66,8 @@ class BridgeUiStore {
   serverConfig = $state<ServerConfigDto>({
     batchFailurePolicy: "continueAll",
     maxRpm: 15,
+    defaultTimeout: 0 as ValidMinutesDuration,
+    deepseekContinueDelayMs: 3000,
     promptQueue: {
       autoSend: true,
       onlyIfNoCommands: true,
@@ -476,6 +480,10 @@ class BridgeUiStore {
 
   setServerConfig(patch: SetServerConfigIn): void {
     this.send({ tag: "setServerConfig", value: patch });
+  }
+
+  setChatTimeout(value: SetChatTimeoutIn): void {
+    this.send({ tag: "setChatTimeout", value });
   }
 
   exportTab(tabId: string): void {

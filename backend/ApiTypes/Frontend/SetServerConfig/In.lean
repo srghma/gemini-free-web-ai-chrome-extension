@@ -2,6 +2,7 @@ module
 
 public import TsJsonCodecExtra
 public import ApiTypes.Frontend.GetState.Out
+public import AiResponseParser.ValidMinutesDuration.JsonCodec
 
 @[expose] public section
 
@@ -9,6 +10,10 @@ namespace ApiTypes.Frontend.SetServerConfig
 
 open TsJsonCodecExtra
 open ApiTypes.Frontend.GetState
+open AiResponseParser
+
+def validMinutesDurationTsCodec : TsJsonCodec ValidMinutesDuration :=
+  { codec := validMinutesDurationCodec, ts := .ref "common/valid_minutes_duration.ts" "ValidMinutesDuration" }
 
 structure PromptQueueConfigPatch where
   autoSend : Option Bool := none
@@ -30,6 +35,7 @@ structure SetServerConfigIn where
   promptQueue : Option PromptQueueConfigPatch := none
   logRotation : Option LogRotationConfigPatch := none
   deepseekContinueDelayMs : Option Nat := none
+  defaultTimeout : Option ValidMinutesDuration
   deriving Repr, BEq, Inhabited
 
 def relFile_ApiTypes_Frontend_SetServerConfig_In := "frontend/set_server_config/in.ts"
@@ -61,6 +67,7 @@ def setServerConfigInNamed : TsNamedCodec SetServerConfigIn :=
         <*> (·.promptQueue) ~: propOptional "promptQueue" promptQueueConfigPatchNamed.codec
         <*> (·.logRotation) ~: propOptional "logRotation" logRotationConfigPatchNamed.codec
         <*> (·.deepseekContinueDelayMs) ~: propOptional "deepseekContinueDelayMs" nat
+        <*> (·.defaultTimeout) ~: propOptional "defaultTimeout" validMinutesDurationTsCodec
 
 def inDecls : List TsDecl := [
   promptQueueConfigPatchNamed.decl,

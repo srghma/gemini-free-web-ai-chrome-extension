@@ -14,7 +14,7 @@ inductive ExecutableByServerCodeLang where
   | typescript -- executed by bun
   | bun
   | node
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited, ReflBEq
 
 -- server doesnt know how to execute them, so there will be no "Run" button on a segment with code, only "Write" button.
 -- So why bother? Why not just make it part of .markdown segment? bc ai often incorrectly generates
@@ -63,11 +63,11 @@ inductive NonExecutableByServerCodeLang where
   | xml
   | css
   | text
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited, ReflBEq
 
 inductive KnownCodeLang where
   | executable (lang : ExecutableByServerCodeLang)
   | nonExecutable (lang : NonExecutableByServerCodeLang)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited, ReflBEq
 
 end AiResponseParser.KnownCodeLanguages

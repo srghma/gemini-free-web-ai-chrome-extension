@@ -5,6 +5,7 @@
 		ServerConfigDto,
 		TabSessionDto
 	} from '../../../../shared/frontend/get_state/out';
+	import type { ValidMinutesDuration } from '../../../../shared/common/valid_minutes_duration';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 
 	interface Props {
@@ -14,6 +15,7 @@
 		onClose: () => void;
 		onToggleAutoExec: (tabId: string, enabled: boolean) => void;
 		onUpdateServerConfig: (patch: SetServerConfigIn) => void;
+		onSetChatTimeout: (tabId: string, timeout: ValidMinutesDuration, inheritServerDefault: boolean) => void;
 	}
 
 	let {
@@ -22,8 +24,25 @@
 		serverConfig,
 		onClose,
 		onToggleAutoExec,
-		onUpdateServerConfig
+		onUpdateServerConfig,
+		onSetChatTimeout
 	}: Props = $props();
+
+	function formatDuration(minutes: ValidMinutesDuration): string {
+		const hours = Math.floor(minutes / 60);
+		const rest = minutes % 60;
+		return `${hours ? `${hours}h` : ''}${rest ? `${rest}m` : ''}`;
+	}
+
+	function parseDuration(value: string): ValidMinutesDuration | null {
+		const match = /^(?:(\d+)h)?(?:(\d+)m)?$/.exec(value.trim());
+		if (!match || (!match[1] && !match[2])) return null;
+		const hours = Number(match[1] ?? 0);
+		const minutes = Number(match[2] ?? 0);
+		const totalMinutes = hours * 60 + minutes;
+		if (minutes >= 60 || totalMinutes < 1 || totalMinutes > 1440) return null;
+		return totalMinutes as ValidMinutesDuration;
+	}
 </script>
 
 {#if open}
@@ -114,6 +133,40 @@
 								class="h-4 w-4 accent-emerald-500"
 							/>
 						</label>
+					{/if}
+
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<div>
+							<div class="text-zinc-200">Global default timeout</div>
+							<div class="text-[10px] text-zinc-500">For example 5m, 2h, or 3h15m</div>
+						</div>
+		<input type="text" value={formatDuration(serverConfig.defaultTimeout)}
+							onchange={(e) => {
+				const value = parseDuration(e.currentTarget.value);
+				if (value) onUpdateServerConfig({ defaultTimeout: value });
+							}}
+							class="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100" />
+					</label>
+
+					{#if selectedTab}
+						{@const inheritsTimeout = selectedTab.timeoutOverride == null}
+						<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+							<span class="text-zinc-200">Use global timeout for this chat</span>
+							<input type="checkbox" checked={inheritsTimeout}
+								onchange={(e) => onSetChatTimeout(selectedTab.tabId, selectedTab.timeoutOverride ?? serverConfig.defaultTimeout, e.currentTarget.checked)}
+								class="h-4 w-4 accent-indigo-500" />
+						</label>
+						{#if !inheritsTimeout}
+							<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+								<span class="text-zinc-200">Chat timeout</span>
+								<input type="text" value={formatDuration(selectedTab.timeoutOverride ?? serverConfig.defaultTimeout)}
+									onchange={(e) => {
+								const value = parseDuration(e.currentTarget.value);
+								if (value) onSetChatTimeout(selectedTab.tabId, value, false);
+									}}
+									class="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100" />
+							</label>
+						{/if}
 					{/if}
 
 					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">

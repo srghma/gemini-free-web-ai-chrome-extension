@@ -14,9 +14,11 @@ open AiResponseParser.KnownCodeLanguages
 
 namespace ServerSpec
 
+def specTimeout : ValidMinutesDuration := ValidMinutesDuration.ofHours 1
+
 def mkTask (q : QueueState) (batch : Nat := 1) (blockId? : Option String := none) :
     QueueState × Task :=
-  let cmd : ToolCommand := .core (.execute .bash (nes "echo" (by simp)) ValidMinutesDuration.default1h)
+  let cmd : ToolCommand := .core (.execute .bash (nes "echo" (by simp)) (ValidMinutesDuration.ofHours 1))
   enqueue q "tab" cmd batch blockId?
 
 def queueSpec : Spec :=
@@ -88,11 +90,53 @@ def queueSpec : Spec :=
         | [first, _, last] => first.taskId == 1 && last.taskId == 3
         | _ => false)
 
+def planAndLoopSpec : Spec :=
+  describe "plan-and-loop-detection" do
+    it "treats empty and error-only plans as prevRunHadOnlyErrorsOrWasEmpty" do
+      let emptyPlan := Plan.ofParseResult (AiResponseParser.parseResponseWithDefault specTimeout "just markdown prose")
+      check "empty plan" emptyPlan.isEmpty
+      check "empty loop data" (LoopAutodetectionPrevRunData.ofPlan emptyPlan == LoopAutodetectionPrevRunData.prevRunHadOnlyErrorsOrWasEmpty)
+
+      let errOnlyPlan := Plan.ofParseResult (AiResponseParser.parseResponseWithDefault specTimeout "```tool_calls\n[{\"name\":\"unknown_tool\",\"arguments\":{}}]\n```")
+      check "error-only plan is non-empty" (!errOnlyPlan.isEmpty)
+      check "error-only plan has no commands" errOnlyPlan.commands.isEmpty
+      check "error-only loop data" (LoopAutodetectionPrevRunData.ofPlan errOnlyPlan == LoopAutodetectionPrevRunData.prevRunHadOnlyErrorsOrWasEmpty)
+      let fp? := FulfilledPlan.ofPlanAndResults errOnlyPlan #[]
+      check "error-only FulfilledPlan is some" fp?.isSome
+      if let some fp := fp? then
+        match FulfilledPlan.render specTimeout fp with
+        | some rendered => check "rendered error mentions unknown_tool" (rendered.toString.contains "unknown_tool")
+        | none => check "rendered error should be some" false
+
+      let cdPlan := Plan.ofParseResult (AiResponseParser.parseResponseWithDefault specTimeout "CD backend")
+      let some cdCommand := cdPlan.commands[0]? | throw <| IO.userError "Expected parsed cd command"
+      let cdResult := FulfilledToolCommand.fromCommandAndResult cdCommand (.ok "CD /tmp/backend")
+        (some ⟨"/tmp/backend"⟩)
+      let cdFp? := FulfilledPlan.ofPlanAndResults cdPlan #[cdResult]
+      match cdFp?.bind (FulfilledPlan.render specTimeout) with
+      | some rendered => check "cd renders resolved path" (rendered.toString == "OK (CD)\n/tmp/backend")
+      | none => check "cd FulfilledPlan should render" false
+
+    it "compares PlanWithoutErrors unordered and ignores errors" do
+      let r1 := AiResponseParser.parseResponseWithDefault specTimeout "```tool_calls\n[{\"name\":\"bash\",\"arguments\":{\"command\":\"echo a\"}},{\"name\":\"bash\",\"arguments\":{\"command\":\"echo b\"}}]\n```"
+      let r2 := AiResponseParser.parseResponseWithDefault specTimeout "```tool_calls\n[{\"name\":\"unknown_tool\",\"arguments\":{}},{\"name\":\"bash\",\"arguments\":{\"command\":\"echo b\"}},{\"name\":\"bash\",\"arguments\":{\"command\":\"echo a\"}}]\n```"
+      let d1 := LoopAutodetectionPrevRunData.ofPlan (Plan.ofParseResult r1)
+      let d2 := LoopAutodetectionPrevRunData.ofPlan (Plan.ofParseResult r2)
+      check "unordered toolCalls match" (d1 == d2)
+
+    it "distinguishes different command plans" do
+      let r1 := AiResponseParser.parseResponseWithDefault specTimeout "```tool_calls\n[{\"name\":\"bash\",\"arguments\":{\"command\":\"echo a\"}}]\n```"
+      let r2 := AiResponseParser.parseResponseWithDefault specTimeout "```tool_calls\n[{\"name\":\"bash\",\"arguments\":{\"command\":\"echo b\"}}]\n```"
+      let d1 := LoopAutodetectionPrevRunData.ofPlan (Plan.ofParseResult r1)
+      let d2 := LoopAutodetectionPrevRunData.ofPlan (Plan.ofParseResult r2)
+      check "different commands do not match" (d1 != d2)
+
 end ServerSpec
 
 def main (args : List String) : IO UInt32 :=
   Spec.runSpecAndReturnExitCode args Spec.defaultReporterBuilders do
     ServerSpec.queueSpec
+    ServerSpec.planAndLoopSpec
     ServerSpec.codecAndApiTypesSpec
     ServerSpec.commonExecSpec
     ServerSpec.phase2ModulesSpec

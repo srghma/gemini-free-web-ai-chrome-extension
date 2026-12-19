@@ -50,6 +50,8 @@ open ApiTypes.Frontend.SetServerConfig
 
 namespace ServerSpec
 
+def runnerTimeout : ValidMinutesDuration := ValidMinutesDuration.ofHours 1
+
 def check (name : String) (cond : Bool) : IO Unit := do
   if !cond then throw <| IO.userError s!"{name}: assertion failed"
 
@@ -76,7 +78,7 @@ def cancelAfter (ms : Nat) (tok : CancelToken) : IO Unit := do
   pure ()
 
 def mkExec (id : Nat) (code : String) (timeoutSec : Nat := 60) : Server.Task :=
-  let dur := (ValidMinutesDuration.parse? s!"{timeoutSec}s").getD ValidMinutesDuration.default1h
+  let dur := (ValidMinutesDuration.parse? s!"{timeoutSec}s").getD (ValidMinutesDuration.ofHours 1)
   let codeNes := (NonEmpty.StringSlice.NonEmptyStringSlice.fromString? code).getD
     (nes "echo" (by simp))
   let cmd : ToolCommand := .core (.execute .bash codeNes dur)
@@ -127,6 +129,7 @@ def findBackendDir : IO System.FilePath := do
 
 def withTestServer (workspace : String) (staticDir : String := workspace)
     (body : TestServer → IO Unit) : IO Unit := do
+  IO.FS.writeFile (s!"{workspace}/settings.json") "{\"defaultTimeout\":30}"
   let backendDir ← findBackendDir
   -- Use a process/time-derived port so this test cannot hit a developer's
   -- already-running server (or another concurrent spec process).
@@ -225,6 +228,7 @@ def codecAndApiTypesSpec : Spec :=
         batchFailurePolicy := some .stopAll
         maxRpm := some 30
         promptQueue := some { delayMs := some 250 }
+        defaultTimeout := none
       }
       let j := Codec.encodeRaw setServerConfigInNamed.codec.codec inp
       let dec ← IO.ofExcept (setServerConfigInNamed.codec.codec.decode j)
@@ -238,7 +242,7 @@ def commonExecSpec : Spec :=
       let dir ← mkTmpDir "common_exec"
       try
         let md := "CD sub\nWRITE a.txt\n```txt\nhello\n```\nEXECUTE\n```bash\necho ok\n```\nDELETE a.txt"
-        let items := Common.extractExecutableItems (AiResponseParser.parseResponse md)
+        let items := Common.extractExecutableItems (AiResponseParser.parseResponseWithDefault runnerTimeout md)
         let cmds := items.filterMap fun | Common.ExtractedItem.command c => some c | _ => none
         check "4 commands extracted" (cmds.length == 4)
         let mut cwd : System.FilePath := dir
@@ -291,7 +295,7 @@ def phase2ModulesSpec : Spec :=
     it "rejects settings-file flags in parseCli and parses turns on server" do
       check "rejects --stop-on-error" (match parseCli ["--stop-on-error"] with | .error _ => true | .ok _ => false)
       check "rejects --max-rpm" (match parseCli ["--max-rpm", "10"] with | .error _ => true | .ok _ => false)
-      let parsed := parseTurnToDto {
+      let parsed := parseTurnToDto runnerTimeout {
         id := "t_parse"
         type := .aiChat
         status := .completed
@@ -310,10 +314,12 @@ def phase2ModulesSpec : Spec :=
           workspaceRoot := dir.toString, staticDir := dir.toString,
           exportsDir := dir.toString, settingsPath := some s!"{dir}/settings.json"
         }
+        IO.FS.writeFile s!"{dir}/settings.json" "{\"defaultTimeout\":30}"
         let s0 ← loadSettings cfg
+        check "loads configured timeout" (s0.defaultTimeout.minutes == 30)
         check "default maxRpm 15" (s0.maxRpm == 15)
         check "default batch failure policy" (s0.batchFailurePolicy == BatchFailurePolicy.continueAll)
-        let s1 ← patchAndSaveSettings cfg s0 { batchFailurePolicy := some .stopAll, maxRpm := some 25 }
+        let s1 ← patchAndSaveSettings cfg s0 { batchFailurePolicy := some .stopAll, maxRpm := some 25, defaultTimeout := none }
         check "patched" (s1.batchFailurePolicy == BatchFailurePolicy.stopAll && s1.maxRpm == 25)
         let s2 ← loadSettings cfg
         check "reloaded from disk" (s2.batchFailurePolicy == BatchFailurePolicy.stopAll && s2.maxRpm == 25)
@@ -336,15 +342,15 @@ def phase2ModulesSpec : Spec :=
 
     it "evaluates PromptQueue decideQueueDrain rules" do
       let item : QueuedPromptItem := { id := "1", text := "next", createdAt := "2026-01-01 00:00:00" }
-      let baseTab : TabState := { tabId := "t1", cwd := "/tmp", promptQueue := #[item] }
+      let baseTab : TabState := { tabId := "t1", cwd := "/tmp", timeoutOverride := none, promptQueue := #[item] }
       let cfg : PromptQueueConfig := {}
-      check "sends single when idle" (decideQueueDrain baseTab cfg false == DrainDecision.sendSingle item)
-      check "skips when printing" (decideQueueDrain { baseTab with isPrinting := true } cfg false == DrainDecision.skip)
-      check "skips when active batch" (decideQueueDrain baseTab cfg true == DrainDecision.skip)
-      check "skips on error when pauseOnError" (decideQueueDrain { baseTab with lastCommandFailed := true } cfg false == DrainDecision.skip)
+      check "sends single when idle" (decideQueueDrain runnerTimeout baseTab cfg false == DrainDecision.sendSingle item)
+      check "skips when printing" (decideQueueDrain runnerTimeout { baseTab with isPrinting := true } cfg false == DrainDecision.skip)
+      check "skips when active batch" (decideQueueDrain runnerTimeout baseTab cfg true == DrainDecision.skip)
+      check "skips on error when pauseOnError" (decideQueueDrain runnerTimeout { baseTab with lastCommandFailed := true } cfg false == DrainDecision.skip)
       let item2 : QueuedPromptItem := { id := "2", text := "two", createdAt := "2026-01-01 00:00:01" }
       let multiTab := { baseTab with promptQueue := #[item, item2] }
-      match decideQueueDrain multiTab { cfg with combineAll := true } false with
+      match decideQueueDrain runnerTimeout multiTab { cfg with combineAll := true } false with
       | .sendCombined _ txt => check "combined text" (txt == "next\n\ntwo")
       | _ => throw <| IO.userError "Expected sendCombined"
 
@@ -518,7 +524,7 @@ def e2eServerSpec : Spec :=
             | _ => false)
 
           -- 4. /ui setServerConfig pushes settingsUpdated
-          sendUi uiWs (.setServerConfig { batchFailurePolicy := some .stopAll, maxRpm := some 22 })
+          sendUi uiWs (.setServerConfig { batchFailurePolicy := some .stopAll, maxRpm := some 22, defaultTimeout := none })
           let cfgUpdated ← recvUiUntil uiWs fun
             | .settingsUpdated c => some c
             | _ => none
@@ -751,12 +757,12 @@ def e2eServerSpec : Spec :=
         status := .completed
         chatContent := some "```tool_calls\n[{\"name\":\"git\",\"arguments\":{\"args\":[\"status\",\"--short\"]}},{\"name\":\"read_file\",\"arguments\":{\"path\":\"justfile\",\"numbered\":true}}]\n```"
       }
-      let dto := Server.parseTurnToDto turn
+      let dto := Server.parseTurnToDto runnerTimeout turn
       match dto.segments.toList with
       | [seg] =>
         check "parsed 1 tool_calls segment" (seg.kind == .toolCalls)
         check "formats ailib.git and ailib.show_lines cleanly" (seg.text.contains "ailib.git" && seg.text.contains "ailib.show_lines" && !seg.text.contains "ailib tool command")
-        let cmds? := Server.extractTurnSegmentCommands turn seg.id
+        let cmds? := Server.extractTurnSegmentCommands runnerTimeout turn seg.id
         check "extracts 2 typed ToolCommands without re-parsing display text" (match cmds? with | some arr => arr.size == 2 | none => false)
       | _ => check "parsed 1 tool_calls segment" false)
 

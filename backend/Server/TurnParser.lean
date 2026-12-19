@@ -72,8 +72,8 @@ def isWriteToolCommand : ToolCommand → Option ApplyExtractFileInput
   | _ => none
 
 /-- Parse an `ExtractedTurn` into server-computed `ParsedTurnDto` using `AiResponseParser`. -/
-def parseTurnToDto (turn : ExtractedTurn) : ParsedTurnDto :=
-  let res := AiResponseParser.parseResponse (turnFullMarkdown turn)
+def parseTurnToDto (defaultTimeout : ValidMinutesDuration) (turn : ExtractedTurn) : ParsedTurnDto :=
+  let res := AiResponseParser.parseResponseWithDefault defaultTimeout (turnFullMarkdown turn)
   Id.run do
     let mut segments : Array ParsedTurnSegmentDto := #[]
     let mut batchCount : Nat := 0
@@ -113,7 +113,7 @@ def parseTurnToDto (turn : ExtractedTurn) : ParsedTurnDto :=
         for tc in validCmds do
           if (isWriteToolCommand tc).isSome then
             fileCount := fileCount + 1
-        let summaryText := AiResponseParser.formatToolEntriesLines cmds
+        let summaryText := AiResponseParser.formatToolEntriesLines defaultTimeout cmds
         segments := segments.push {
           id := segId
           kind := .toolCalls
@@ -142,8 +142,9 @@ def parseTurnToDto (turn : ExtractedTurn) : ParsedTurnDto :=
     }
 
 /-- Extract typed `ToolCommand`s for a specific parsed segment ID (`"{turn.id}_seg_{idx}"`) without re-parsing display text. -/
-def extractTurnSegmentCommands (turn : ExtractedTurn) (segmentId : String) : Option (Array ToolCommand) :=
-  let res := AiResponseParser.parseResponse (turnFullMarkdown turn)
+def extractTurnSegmentCommands (defaultTimeout : ValidMinutesDuration)
+    (turn : ExtractedTurn) (segmentId : String) : Option (Array ToolCommand) :=
+  let res := AiResponseParser.parseResponseWithDefault defaultTimeout (turnFullMarkdown turn)
   Id.run do
     let mut idx : Nat := 0
     for segRes in res do
@@ -156,13 +157,13 @@ def extractTurnSegmentCommands (turn : ExtractedTurn) (segmentId : String) : Opt
           let validCmds := cmds.toList.filterMap (fun x => match x with | .ok tc => some tc | .error _ => none)
           return some validCmds.toArray
         | .ok (.code (.known (.executable execLang)) codeNes _) =>
-          return some #[.core (.execute execLang codeNes ValidMinutesDuration.default1h)]
+          return some #[.core (.execute execLang codeNes defaultTimeout)]
         | _ => return some #[]
     return none
 
 /-- Extract writable file items from a turn for `planExtract`. -/
-def extractTurnFilesForPlan (turn : ExtractedTurn) : Array ApplyExtractFileInput :=
-  let res := AiResponseParser.parseResponse (turnFullMarkdown turn)
+def extractTurnFilesForPlan (defaultTimeout : ValidMinutesDuration) (turn : ExtractedTurn) : Array ApplyExtractFileInput :=
+  let res := AiResponseParser.parseResponseWithDefault defaultTimeout (turnFullMarkdown turn)
   res.foldl (fun acc segRes =>
     match segRes with
     | .ok (.code _ codeNes (some path)) =>

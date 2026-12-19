@@ -25,8 +25,8 @@ open AiResponseParser.KnownCodeLanguages
 def resolveMaybeExecLang (raw : String.Slice) : MaybeLang :=
   MaybeLang.ofSlice raw.trimAscii.copy.toLower
 
-def resolveTimeout (raw : String) : ValidMinutesDuration :=
-  (ValidMinutesDuration.parse? raw).getD ValidMinutesDuration.default1h
+def resolveTimeout (raw : String) (defaultTimeout : ValidMinutesDuration) : ValidMinutesDuration :=
+  (ValidMinutesDuration.parse? raw).getD defaultTimeout
 
 
 def firstSomeOpt {α : Type} : List (Option α) → Option α
@@ -87,6 +87,7 @@ inductive PendingState where
   deriving BEq
 
 structure FoldState where
+  defaultTimeout : ValidMinutesDuration
   segmentsRev : Array (Except ErroredSegment Segment) := #[]
   pending : PendingState := .none
   abandonedWritePath : Option ValidFilePath := none
@@ -116,13 +117,13 @@ def mkInvalidPathErr (raw : String.Slice) : Except ErroredSegment Segment :=
   let rawNes : NonEmptyStringSlice := (nes? raw).getD ⟨"?".toSlice, by simp⟩
   .error (.invalidCommand reason rawNes)
 
-def mkToolCallsSegment (codeTrimmed : String.Slice) : Except ErroredSegment Segment :=
+def mkToolCallsSegment (defaultTimeout : ValidMinutesDuration) (codeTrimmed : String.Slice) : Except ErroredSegment Segment :=
   if codeTrimmed.isEmpty || isEmptyToolCallJson codeTrimmed.copy then
     .error .emptyToolCalls
   else
     match coerceCalls codeTrimmed.copy with
     | some calls =>
-      match toolCallsToEntries calls with
+      match toolCallsToEntries defaultTimeout calls with
       | some nel => .ok (.toolCalls nel)
       | none => .error .emptyToolCalls
     | none =>
@@ -188,8 +189,8 @@ def processXmlExecute (st : FoldState) (attrsRaw : String.Slice) (body : XmlBody
     | some codeNes =>
       let execLang := resolveToExec langResolved codeTrimmed
       let timeout := match findTagAttr attrs ["timeout"] with
-        | some t => resolveTimeout t.copy
-        | none => ValidMinutesDuration.default1h
+        | some t => resolveTimeout t.copy st.defaultTimeout
+        | none => st.defaultTimeout
       pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
 
 def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
@@ -213,7 +214,8 @@ def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
       | some vp => { st with pending := .write vp }
       | none => pushSeg { st with pending := .none } (mkInvalidPathErr p)
     | .execute timeout? =>
-      { st with pending := .exec (resolveTimeout (timeout?.getD "1h".toSlice).copy) }
+      let dur := match timeout? with | some t => resolveTimeout t.copy st.defaultTimeout | none => st.defaultTimeout
+      { st with pending := .exec dur }
     | .ignorePrev =>
       let abandoned := match st.pending with | .write vp => some vp | _ => none
       pushSeg { st with pending := .none, abandonedWritePath := abandoned } (.ok .ignorePrev)
@@ -253,7 +255,7 @@ def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
             pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
         | .none =>
           if langResolved == .unknownOrEmpty "tool_calls".toSlice then
-            pushSeg st (mkToolCallsSegment codeTrimmed)
+            pushSeg st (mkToolCallsSegment st.defaultTimeout codeTrimmed)
           else
             match nes? codeTrimmed with
             | none => pushSeg st (.error (.emptyCodeBlock langResolved))
@@ -310,12 +312,12 @@ def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
           | some vp => pushSeg { st with pending := .none } (.ok (.command (.write vp codeNes langResolved)))
           | none =>
             let execLang := resolveToExec langResolved codeTrimmed
-            let timeout := match st.pending with | .exec t => t | _ => ValidMinutesDuration.default1h
+            let timeout := match st.pending with | .exec t => t | _ => st.defaultTimeout
             pushSeg { st with pending := .none } (.ok (.command (.execute execLang codeNes timeout)))
 
   | .xmlToolCalls dialect invokes _ _ _ =>
     let st := flushCommandProse st
-    match toolCallsToEntries (xmlInvokesToCalls dialect invokes) with
+    match toolCallsToEntries st.defaultTimeout (xmlInvokesToCalls dialect invokes) with
     | some nel => pushSeg st (.ok (.toolCalls nel))
     | none => pushSeg st (.error .emptyToolCalls)
 
@@ -323,11 +325,11 @@ def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
     let trimmed := jsonText.trimAscii
     if explicitHeader then
       let st := flushCommandProse st
-      pushSeg st (mkToolCallsSegment trimmed)
+      pushSeg st (mkToolCallsSegment st.defaultTimeout trimmed)
     else
       match coerceCalls trimmed.copy with
       | some calls =>
-        match toolCallsToEntries calls with
+        match toolCallsToEntries st.defaultTimeout calls with
         | some nel =>
           let st := flushCommandProse st
           pushSeg st (.ok (.toolCalls nel))
@@ -341,14 +343,14 @@ def processToken (st : FoldState) (tok : Lexer.ResponseToken) : FoldState :=
 abbrev TokIter := Std.Iterators.Types.ArrayIterator Lexer.ResponseToken
 abbrev TokP (α : Type) := Parser Error.Trivial TokIter Lexer.ResponseToken α
 
-def allTokensParser : TokP FoldState :=
-  foldl processToken {} anyToken
+def allTokensParser (defaultTimeout : ValidMinutesDuration) : TokP FoldState :=
+  foldl processToken { defaultTimeout := defaultTimeout } anyToken
 
-def parseResponseRaw (input : String) : ParseResult :=
+def parseResponseRaw (defaultTimeout : ValidMinutesDuration) (input : String) : ParseResult :=
   if input.trimAscii.isEmpty then []
   else
     let tokens := scanResponseTokens input.toSlice
-    match allTokensParser.parseArray tokens.toArray with
+    match (allTokensParser defaultTimeout).parseArray tokens.toArray with
     | .ok finalSt => (flushCommandProse finalSt).segmentsRev.toList
     | .error _ => []
 
@@ -387,7 +389,7 @@ def attachDetectedPaths (result : ParseResult) : ParseResult :=
 
 /-- Pass 2: Promote a single explicit `.python` `.code` block (without path hint) containing `ailib`
     into `.command (.execute .python ...)` when there are no other commands or code blocks. -/
-def promoteSingleAilibPython (result : ParseResult) : ParseResult :=
+def promoteSingleAilibPython (defaultTimeout : ValidMinutesDuration) (result : ParseResult) : ParseResult :=
   let hasExplicitCmd := result.any fun
     | .ok (.command _) => true
     | .ok (.toolCalls _) => true
@@ -402,7 +404,7 @@ def promoteSingleAilibPython (result : ParseResult) : ParseResult :=
       if containsWord code.toSlice "ailib".toSlice then
         result.map fun
           | .ok (.code (.known (.executable .python)) c none) =>
-            .ok (.command (.execute .python c ValidMinutesDuration.default1h))
+            .ok (.command (.execute .python c defaultTimeout))
           | other => other
       else result
     | _ => result
@@ -417,10 +419,10 @@ def resolveUntaggedCodeLangs (result : ParseResult) : ParseResult :=
         .ok (.code (.unknownOrEmpty s) code dp)
     | other => other
 
-def parseResponse (input : String) : ParseResult :=
-  parseResponseRaw input
+def parseResponseWithDefault (defaultTimeout : ValidMinutesDuration) (input : String) : ParseResult :=
+  parseResponseRaw defaultTimeout input
   |> attachDetectedPaths
-  |> promoteSingleAilibPython
+  |> promoteSingleAilibPython defaultTimeout
   |> resolveUntaggedCodeLangs
 
 end AiResponseParser

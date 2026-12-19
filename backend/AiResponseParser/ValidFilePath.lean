@@ -11,6 +11,9 @@ structure ValidFilePath where
   noControl : !(path.toString.any (fun c => c == '\x00' || c == '\n' || c == '\r'))
   deriving BEq, Repr
 
+instance : Hashable ValidFilePath where
+  hash p := hash p.path.toString
+
 @[inline] def ValidFilePath.toString (p : ValidFilePath) := p.path.toString
 
 @[inline] instance : ToString ValidFilePath where

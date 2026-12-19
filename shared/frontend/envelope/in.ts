@@ -15,6 +15,7 @@ import type { RunTurnCommandsIn } from "../run_turn_commands/in";
 import type { SelectVariantIn } from "../select_variant/in";
 import type { SendQueuedPromptNowIn } from "../send_queued_prompt_now/in";
 import type { SetAutoExecuteIn } from "../set_auto_execute/in";
+import type { SetChatTimeoutIn } from "../set_chat_timeout/in";
 import type { SetCwdIn } from "../set_cwd/in";
 import type { SetServerConfigIn } from "../set_server_config/in";
 import type { SubmitPromptIn } from "../submit_prompt/in";
@@ -81,4 +82,7 @@ export type FrontendWsIn = {
 } | {
   tag: "setServerConfig";
   value: SetServerConfigIn;
+} | {
+  tag: "setChatTimeout";
+  value: SetChatTimeoutIn;
 };

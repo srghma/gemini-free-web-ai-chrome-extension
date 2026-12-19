@@ -44,6 +44,7 @@ public import ApiTypes.Frontend.SelectVariant.Out
 public import ApiTypes.Frontend.SendQueuedPromptNow.In
 public import ApiTypes.Frontend.SendQueuedPromptNow.Out
 public import ApiTypes.Frontend.SetAutoExecute.In
+public import ApiTypes.Frontend.SetChatTimeout.In
 public import ApiTypes.Frontend.SetAutoExecute.Out
 public import ApiTypes.Frontend.SetCwd.In
 public import ApiTypes.Frontend.SetCwd.Out
@@ -62,7 +63,9 @@ public import ApiTypes.Frontend.WriteBlock.Out
 namespace ApiTypes
 
 def allTsDecls : List TsJsonCodecExtra.TsDecl :=
-  ApiTypes.Common.Turn.decls
+  [{ relFile := "common/valid_minutes_duration.ts", tsName := "ValidMinutesDuration",
+     body := .intersection [.number, .object [{ name := "__brand", type := .literal "ValidMinutesDuration" }]] }]
+  ++ ApiTypes.Common.Turn.decls
   ++ ApiTypes.Common.PreferenceVote.decls
   ++ ApiTypes.Extension.TabConnected.decls
   ++ ApiTypes.Extension.TabChatUpdate.decls
@@ -78,6 +81,7 @@ def allTsDecls : List TsJsonCodecExtra.TsDecl :=
   ++ ApiTypes.Frontend.SetCwd.inDecls
   ++ ApiTypes.Frontend.SetCwd.outDecls
   ++ ApiTypes.Frontend.SetAutoExecute.inDecls
+  ++ ApiTypes.Frontend.SetChatTimeout.inDecls
   ++ ApiTypes.Frontend.SetAutoExecute.outDecls
   ++ ApiTypes.Frontend.ExecuteBlock.inDecls
   ++ ApiTypes.Frontend.ExecuteBlock.outDecls

@@ -56,7 +56,7 @@ def ToolParamField.toPropertyPair (f : ToolParamField) : String × Json :=
 -- Descriptions metadata (single source of truth)
 -- ============================================================
 
-def timeoutDescription : String := "Execution timeout. Use a duration string for language execution or integer seconds for native commands."
+def timeoutDescription : String := "Execution timeout in whole minutes (integer), or a duration string such as '5m' or '1h'. Minimum is 1m; maximum is 24h."
 def tailDescription : String := "Maximum number of output lines to return."
 def checkDescription : String := "Whether to treat a non-zero exit code as an error."
 def argsDescription : String := "List of command-line arguments."
@@ -115,15 +115,21 @@ def validPath : ToolArgCodec ValidFilePath where
     (fun vp => .str vp.toString)
 
 def timeoutDuration : ToolArgCodec ValidMinutesDuration where
-  schema := .string
+  schema := .integer
   codec := Codec.codec'
     (fun j => match j with
       | .str s =>
         match ValidMinutesDuration.parse? s with
         | some vd => .ok vd
-        | none => .error (.named "InvalidTimeout" (.unexpectedValue (.str s)))
-      | _ => .error (.typeMismatch "String"))
-    (fun vd => .str (toString vd))
+        | none => .error (.named "InvalidTimeout" (.unexpectedValue j))
+      | .num n =>
+        if n.exponent == 0 && n.mantissa > 0 then
+          match ValidMinutesDuration.ofMinutes? n.mantissa.toNat with
+          | some vd => .ok vd
+          | none => .error (.named "InvalidTimeout" (.unexpectedValue j))
+        else .error (.named "InvalidTimeout" (.unexpectedValue j))
+      | _ => .error (.typeMismatch "String or Number"))
+    (fun vd => .num ⟨Int.ofNat vd.minutes, 0⟩)
 
 def maybeLang : ToolArgCodec MaybeLang where
   schema := .string
@@ -160,44 +166,44 @@ end ToolArgCodec
 -- ============================================================
 
 structure ToolParamsCodec (α : Type) where
-  decode : Json → Except JsonDecodeError α
+  decode : ValidMinutesDuration → Json → Except JsonDecodeError α
   fields : List ToolParamField
 
 namespace ToolParamsCodec
 
 instance : Functor ToolParamsCodec where
-  map f c := { decode := fun j => f <$> c.decode j, fields := c.fields }
+  map f c := { decode := fun timeout j => f <$> c.decode timeout j, fields := c.fields }
 
 instance : Applicative ToolParamsCodec where
-  pure x := { decode := fun _ => .ok x, fields := [] }
+  pure x := { decode := fun _ _ => .ok x, fields := [] }
   seq cf cx :=
     let c2 := cx ()
-    { decode := fun j => cf.decode j <*> c2.decode j
+    { decode := fun timeout j => cf.decode timeout j <*> c2.decode timeout j
       fields := cf.fields ++ c2.fields }
 
 def req {α : Type} (name : String) (aliases : List String := [])
     (c : ToolArgCodec α) (desc : String) : ToolParamsCodec α where
-  decode := (propAlias name aliases c.codec).decode
+  decode := fun _ => (propAlias name aliases c.codec).decode
   fields := [{ name, type := c.schema, description := desc, required := true }]
 
 def opt {α : Type} (name : String) (aliases : List String := [])
     (c : ToolArgCodec α) (desc : String) : ToolParamsCodec (Option α) where
-  decode := (propOptionalFirst (name :: aliases) c.codec).decode
+  decode := fun _ => (propOptionalFirst (name :: aliases) c.codec).decode
   fields := [{ name, type := c.schema, description := desc, required := false }]
 
 def defaulted {α : Type} (name : String) (aliases : List String := [])
     (defaultVal : α) (c : ToolArgCodec α) (desc : String) : ToolParamsCodec α where
-  decode := (propAliasDefaultTry name aliases defaultVal c.codec).decode
+  decode := fun _ => (propAliasDefaultTry name aliases defaultVal c.codec).decode
   fields := [{ name, type := c.schema, description := desc, required := false }]
 
 def defaultedStrict {α : Type} (name : String) (aliases : List String := [])
     (defaultVal : α) (c : ToolArgCodec α) (desc : String) : ToolParamsCodec α where
-  decode := (propAliasDefault name aliases defaultVal c.codec).decode
+  decode := fun _ => (propAliasDefault name aliases defaultVal c.codec).decode
   fields := [{ name, type := c.schema, description := desc, required := false }]
 
 def defaultedPath (name : String) (aliases : List String := [])
     (defaultStr : String) (desc : String) : ToolParamsCodec ValidFilePath where
-  decode j := do
+  decode _ j := do
     match ← (propAliasOptional name aliases ToolArgCodec.validPath.codec).decode j with
     | some vp => return vp
     | none =>
@@ -208,12 +214,17 @@ def defaultedPath (name : String) (aliases : List String := [])
 
 /-- Use `primary` for both schema generation and primary decoding, falling back to `fallback` at decode time. -/
 def withFallback {α : Type} (primary : ToolParamsCodec α)
-    (fallback : Json → Except JsonDecodeError α) : ToolParamsCodec α where
-  decode j :=
-    match primary.decode j with
+    (fallback : ValidMinutesDuration → Json → Except JsonDecodeError α) : ToolParamsCodec α where
+  decode timeout j :=
+    match primary.decode timeout j with
     | .ok v => .ok v
-    | .error _ => fallback j
+    | .error _ => fallback timeout j
   fields := primary.fields
+
+def mapWithContext {α β : Type} (f : ValidMinutesDuration → α → β)
+    (codec : ToolParamsCodec α) : ToolParamsCodec β where
+  decode timeout j := f timeout <$> codec.decode timeout j
+  fields := codec.fields
 
 end ToolParamsCodec
 
@@ -255,9 +266,11 @@ def patternKeys : List String := ["query", "regex", "glob", "text"]
 open ToolParamsCodec in
 def execParams (lang : ExecutableByServerCodeLang)
     (reqKey : String) (aliases : List String) (reqDesc : String) : ToolParamsCodec ToolCommand :=
-  (fun code timeout => .core (.execute lang code timeout))
+  mapWithContext (fun defaultTimeout (code, timeout) =>
+    .core (.execute lang code (timeout.getD defaultTimeout))) <|
+  (fun code timeout => (code, timeout))
     <$> req reqKey aliases ToolArgCodec.codeSlice reqDesc
-    <*> defaultedStrict "timeout" [] ValidMinutesDuration.default1h ToolArgCodec.timeoutDuration timeoutDescription
+    <*> opt "timeout" [] ToolArgCodec.timeoutDuration timeoutDescription
 
 open ToolParamsCodec in
 def grepPatternParams : ToolParamsCodec ToolCommand :=
@@ -465,9 +478,11 @@ def allTools : List ToolSpec := [
   { name := "run"
     description := "Run a native command."
     params :=
-      (fun cmdNes tout tail chk strip quiet => .ailib (.run cmdNes tout tail chk strip quiet))
+      mapWithContext (fun defaultTimeout (cmdNes, tout, tail, chk, strip, quiet) =>
+        .ailib (.run cmdNes (tout.getD defaultTimeout) tail chk strip quiet)) <|
+      (fun cmdNes tout tail chk strip quiet => (cmdNes, tout, tail, chk, strip, quiet))
         <$> req "cmd" ["command"] ToolArgCodec.nonEmptyString "Command to execute."
-        <*> defaulted "timeout" [] 300 ToolArgCodec.nat timeoutDescription
+        <*> opt "timeout" [] ToolArgCodec.timeoutDuration timeoutDescription
         <*> defaulted "tail" [] 30 ToolArgCodec.nat tailDescription
         <*> defaulted "check" [] false ToolArgCodec.bool checkDescription
         <*> defaulted "strip_ansi" [] true ToolArgCodec.bool "Whether to remove ANSI escape sequences from output."
@@ -609,14 +624,15 @@ def allTools : List ToolSpec := [
     params := withFallback globPatternParams fdArgsParams.decode },
   { name := "pwd"
     description := "Return the current working directory."
-    params := pure (.ailib (.run (nesStr "pwd") 30 30 false true false)) }
+    params := mapWithContext (fun timeout () =>
+      .ailib (.run (nesStr "pwd") timeout 30 false true false)) (pure ()) }
 ]
 
 -- ============================================================
 -- Derived artifacts: decoder registry & Google AI declarations
 -- ============================================================
 
-def toolRegistry : Std.HashMap String (Json → Except JsonDecodeError ToolCommand) :=
+def toolRegistry : Std.HashMap String (ValidMinutesDuration → Json → Except JsonDecodeError ToolCommand) :=
   allTools.foldl
     (fun acc spec =>
       let names := spec.name :: spec.aliases

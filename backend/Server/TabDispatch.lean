@@ -71,21 +71,21 @@ def extractCommandsFromParseResult (res : ParseResult) : Array ToolCommand :=
     | _ => acc) #[]
 
 /-- Extract explicit auto-exec commands from a turn (`EXECUTE`/`WRITE`/`CD`/`DELETE`/`tool_calls`/single `ailib` python). -/
-def extractTurnAutoCommands (turn : ExtractedTurn) : Array ToolCommand :=
-  extractCommandsFromParseResult (AiResponseParser.parseResponse (turnFullMarkdown turn))
+def extractTurnAutoCommands (defaultTimeout : ValidMinutesDuration) (turn : ExtractedTurn) : Array ToolCommand :=
+  extractCommandsFromParseResult (AiResponseParser.parseResponseWithDefault defaultTimeout (turnFullMarkdown turn))
 
-def formatAutoExecutionErrors (turn : ExtractedTurn) : String := Id.run do
-  let items := Common.extractExecutableItems (AiResponseParser.parseResponse (turnFullMarkdown turn))
+def formatAutoExecutionErrors (defaultTimeout : ValidMinutesDuration) (turn : ExtractedTurn) : String := Id.run do
+  let items := Common.extractExecutableItems (AiResponseParser.parseResponseWithDefault defaultTimeout (turnFullMarkdown turn))
   let errors := items.filterMap fun
     | .unsupportedTool err =>
       if err.name.isEmpty && err.path.isEmpty then
         some "Malformed tool_calls JSON at $; the call was preserved and not executed."
       else
         some s!"Unsupported tool call at {err.path} ({err.reason}): {err.name.copy}"
-    | .parseError err => some s!"Tool call parse error: {err}"
+    | .parseError err => some s!"Tool call parse error: {AiResponseParser.formatErroredSegment defaultTimeout err}"
     | .command _ => none
   if errors.isEmpty then return ""
-  return "The following tool calls were not executed. Use only supported tools and valid arguments:\n" ++
+  return "Invalid input: the following tool calls were rejected and were not executed. Use only supported tools and valid arguments:\n" ++
     String.intercalate "\n" errors
 
 def determineBatchAction (cmds : Array ToolCommand) : CodeBlockAction :=
@@ -95,8 +95,8 @@ def determineBatchAction (cmds : Array ToolCommand) : CodeBlockAction :=
   then .write else .execute
 
 /-- Extract manual commands from a turn (explicit commands if present, else runnable code blocks). -/
-def extractTurnManualCommands (turn : ExtractedTurn) : Array ToolCommand :=
-  let res := AiResponseParser.parseResponse (turnFullMarkdown turn)
+def extractTurnManualCommands (defaultTimeout : ValidMinutesDuration) (turn : ExtractedTurn) : Array ToolCommand :=
+  let res := AiResponseParser.parseResponseWithDefault defaultTimeout (turnFullMarkdown turn)
   let explicit := extractCommandsFromParseResult res
   if !explicit.isEmpty then
     explicit
@@ -104,13 +104,42 @@ def extractTurnManualCommands (turn : ExtractedTurn) : Array ToolCommand :=
     res.foldl (fun acc seg =>
       match seg with
       | .ok (.code (.known (.executable execLang)) codeNes _) =>
-        acc.push (.core (.execute execLang codeNes ValidMinutesDuration.default1h))
+        acc.push (.core (.execute execLang codeNes defaultTimeout))
       | _ => acc) #[]
+
+def segmentIndexForBlock (turnId blockId : String) : Option Nat :=
+  let segmentPrefix := turnId ++ "_seg_"
+  if blockId.startsWith segmentPrefix then
+    (blockId.drop segmentPrefix.length).toString.toNat?
+  else none
+
+def selectParseSegments (turnId : String) (selectedBlocks? : Option (Array SelectedBlockInput))
+    (result : ParseResult) : ParseResult :=
+  match selectedBlocks? with
+  | none => result
+  | some blocks =>
+    let selectedIndices := blocks.filterMap fun block => segmentIndexForBlock turnId block.blockId
+    result.zipIdx.filterMap fun (item, index) =>
+      if selectedIndices.contains index then some item
+      else match item with
+        | .error _ => some item
+        | .ok _ => none
+
+def manualPlanFromParseResult (defaultTimeout : ValidMinutesDuration) (result : ParseResult) : Plan :=
+  let plan := Plan.ofParseResult result
+  if !plan.commands.isEmpty then plan
+  else
+    result.filterMap fun
+      | .error err => some (.error err)
+      | .ok (.code (.known (.executable lang)) code _) =>
+        some (.ok (.command (.execute lang code defaultTimeout)))
+      | _ => none
 
 /-- Enqueue a batch of `ToolCommand`s onto the global sequential queue. -/
 def enqueueCommandBatch (rt : RuntimeState) (tabId : String) (cmds : Array ToolCommand)
     (autoSubmit : Bool := true) (blockId? : Option String := none)
-    (action : CodeBlockAction := .execute) (initialReplies : Array String := #[]) : IO (Option Nat) := do
+    (action : CodeBlockAction := .execute) (initialReplies : Array String := #[])
+    (plan? : Option Plan := none) : IO (Option Nat) := do
   if cmds.isEmpty then return none
   let action := if action == .execute then determineBatchAction cmds else action
   let batchId ← rt.allocBatch
@@ -121,6 +150,7 @@ def enqueueCommandBatch (rt : RuntimeState) (tabId : String) (cmds : Array ToolC
     autoSubmit := autoSubmit
     blockId? := blockId?
     action := action
+    plan? := plan?
     replies := initialReplies
   }
   rt.batchTrackers.atomically (modify ((batchId, tracker) :: ·))
@@ -142,29 +172,81 @@ def checkAndDispatchSettledTurns (rt : RuntimeState) (tabId : String) : IO Unit 
   if t.isPrinting || t.turns.isEmpty || t.pendingVariantChoice.isSome then
     return
   let some latest := t.turns.back? | return
+  let resetLoopHistory : Bool := match t.loopAutodetectionPrevRunTurnId with
+    | none => latest.type == .user
+    | some previousId =>
+      match t.turns.toList.dropWhile (fun turn => turn.id != previousId) with
+      | [] => true -- Previous turn disappeared from the retained conversation history.
+      | _ :: afterPrevious => afterPrevious.any (fun turn => turn.type == .user)
+  if resetLoopHistory then
+    discard <| rt.modifyTab tabId fun cur =>
+      { cur with
+        loopAutodetectionPrevRunData := .prevRunHadOnlyErrorsOrWasEmpty
+        loopAutodetectionPrevRunTurnId := none }
   if latest.type == .user || t.handledTurnIds.contains latest.id || latest.status != .completed then
     return
-  let cmds := extractTurnAutoCommands latest
-  let errors := formatAutoExecutionErrors latest
+  let previousRunData : LoopAutodetectionPrevRunData :=
+    if resetLoopHistory then .prevRunHadOnlyErrorsOrWasEmpty else t.loopAutodetectionPrevRunData
+  let effectiveTimeout ← rt.effectiveTimeout t
+  let parseRes := AiResponseParser.parseResponseWithDefault effectiveTimeout (turnFullMarkdown latest)
+  let plan := Plan.ofParseResult parseRes
+  if plan.isEmpty then
+    let wasAuto := t.autoExecute
+    discard <| rt.modifyTab tabId fun cur =>
+      { cur with
+        autoExecute := false
+        handledTurnIds := latest.id :: cur.handledTurnIds
+        loopAutodetectionPrevRunData := .prevRunHadOnlyErrorsOrWasEmpty
+        loopAutodetectionPrevRunTurnId := none }
+    if wasAuto then
+      rt.addLog s!"No executable commands or errors in turn {suffix6 latest.id}; stopped auto-execute for [{tabId}]" .info
+      rt.broadcastChatUpdated tabId
+      rt.bumpVersion
+    return
+  let cmds := plan.commands
   if cmds.isEmpty then
-    discard <| rt.modifyTab tabId fun cur => { cur with handledTurnIds := latest.id :: cur.handledTurnIds }
-    if t.autoExecute && !errors.isEmpty then
-      rt.addLog s!"Rejected unsupported or malformed tool calls in turn {suffix6 latest.id}" .error
-      if !(← rt.sendSubmitPrompt tabId errors) then
-        rt.addLog s!"Failed to send tool-call diagnostics to [{tabId}]" .warn
+    discard <| rt.modifyTab tabId fun cur =>
+      { cur with
+        handledTurnIds := latest.id :: cur.handledTurnIds
+        loopAutodetectionPrevRunData := .prevRunHadOnlyErrorsOrWasEmpty
+        loopAutodetectionPrevRunTurnId := none }
+    if t.autoExecute then
+      if let some fp := FulfilledPlan.ofPlanAndResults plan #[] then
+        if let some errReply := FulfilledPlan.render effectiveTimeout fp then
+          rt.addLog s!"Rejected unsupported or malformed tool calls in turn {suffix6 latest.id}" .error
+          if !(← rt.sendSubmitPrompt tabId errReply.toString) then
+            rt.addLog s!"Failed to send tool-call diagnostics to [{tabId}]" .warn
     return
   if !t.autoExecute then
     rt.addLog s!"Auto-execute disabled: {cmds.size} command(s) in turn {suffix6 latest.id} awaiting manual run" .warn
     return
-  discard <| rt.modifyTab tabId fun cur => { cur with handledTurnIds := latest.id :: cur.handledTurnIds }
+  let curRunData := LoopAutodetectionPrevRunData.ofPlan plan
+  let isLoop := match previousRunData, curRunData with
+    | .prevRunHadCommands prev, .prevRunHadCommands cur => prev == cur
+    | _, _ => false
+  if isLoop then
+    discard <| rt.modifyTab tabId fun cur =>
+      { cur with
+        autoExecute := false
+        handledTurnIds := latest.id :: cur.handledTurnIds }
+    rt.addLog s!"Detected repeated command batch in turn {suffix6 latest.id}; disabled auto-execute for [{tabId}]" .warn
+    rt.broadcastChatUpdated tabId
+    rt.bumpVersion
+    return
+  discard <| rt.modifyTab tabId fun cur =>
+    { cur with
+      handledTurnIds := latest.id :: cur.handledTurnIds
+      loopAutodetectionPrevRunData := curRunData
+      loopAutodetectionPrevRunTurnId := some latest.id }
   rt.addLog s!"Found {cmds.size} command(s) in turn {suffix6 latest.id} for [{tabId}]" .info
-  discard <| enqueueCommandBatch rt tabId cmds true none .execute (if errors.isEmpty then #[] else #[errors])
+  discard <| enqueueCommandBatch rt tabId cmds true none .execute #[] (some plan)
 
 def dispatchCodeBlockExecution (rt : RuntimeState) (tabId turnId blockId : String)
     (autoSubmit : Bool := false) : IO (Except String Unit) := do
   let some t ← rt.getTab? tabId | return .error "Tab not found"
   let some turn := t.turns.find? (·.id == turnId) | return .error s!"Turn not found: {turnId}"
-  let some cmds := extractTurnSegmentCommands turn blockId
+  let effectiveTimeout ← rt.effectiveTimeout t
+  let some cmds := extractTurnSegmentCommands effectiveTimeout turn blockId
     | return .error s!"Segment not found in turn {turnId}: {blockId}"
   if cmds.isEmpty then
     return .error s!"Segment {blockId} has no executable commands"
@@ -188,29 +270,29 @@ def dispatchTurnManualCommands (rt : RuntimeState) (tabId turnId : String)
     (selectedBlocks? : Option (Array SelectedBlockInput)) : IO (Except String Unit) := do
   let some t ← rt.getTab? tabId | return .error "Tab not found"
   let some turn := t.turns.find? (·.id == turnId) | return .error "Turn not found"
+  let effectiveTimeout ← rt.effectiveTimeout t
+  let parsed := AiResponseParser.parseResponseWithDefault effectiveTimeout (turnFullMarkdown turn)
+  let plan := manualPlanFromParseResult effectiveTimeout
+    (selectParseSegments turnId selectedBlocks? parsed)
+  let allCmds := plan.commands
+  if allCmds.isEmpty then
+    return .error "No executable commands found in turn"
   match selectedBlocks? with
   | some blocks =>
     if !blocks.isEmpty then
-      let mut allCmds : Array ToolCommand := #[]
       for b in blocks do
-        match extractTurnSegmentCommands turn b.blockId with
-        | some cmds => allCmds := allCmds ++ cmds
-        | none => return .error s!"Segment not found in turn {turnId}: {b.blockId}"
-      if allCmds.isEmpty then
-        return .error "No executable commands in selected block(s)"
+        if (segmentIndexForBlock turnId b.blockId).isNone then
+          return .error s!"Segment not found in turn {turnId}: {b.blockId}"
       let singleBlockId? := match blocks.toList with
         | [block] => some block.blockId
         | _ => none
       rt.addLog s!"Manually dispatched {allCmds.size} selected command(s) for [{tabId}]" .info
-      discard <| enqueueCommandBatch rt tabId allCmds true singleBlockId? .execute
+      discard <| enqueueCommandBatch rt tabId allCmds true singleBlockId? .execute #[] (some plan)
       return .ok ()
   | none => pure ()
 
-  let cmds := extractTurnManualCommands turn
-  if cmds.isEmpty then
-    return .error "No executable commands found in turn"
-  rt.addLog s!"Manually dispatched {cmds.size} command(s) from turn {suffix6 turn.id}" .info
-  discard <| enqueueCommandBatch rt tabId cmds true none .execute
+  rt.addLog s!"Manually dispatched {allCmds.size} command(s) from turn {suffix6 turn.id}" .info
+  discard <| enqueueCommandBatch rt tabId allCmds true none .execute #[] (some plan)
   return .ok ()
 
 def applyUserVariantChoice (rt : RuntimeState) (tabId : String) (variantIndex : Nat) : IO Bool := do

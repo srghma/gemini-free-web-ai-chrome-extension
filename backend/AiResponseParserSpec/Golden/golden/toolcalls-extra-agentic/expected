@@ -12,4 +12,4 @@
   * ailib.fd(["--max-depth", "1", ".", "."], tail=200, check=false)
   * ailib.rg(["foo", "src"], tail=30, check=false)
   * ailib.fd(["--glob", "*.ts", "."], tail=30, check=false)
-  * ailib.run("pwd", timeout=30, tail=30, check=false, strip_ansi=true, quiet=false)
+  * ailib.run("pwd", tail=30, check=false, strip_ansi=true, quiet=false)

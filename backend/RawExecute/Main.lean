@@ -2,6 +2,7 @@ module
 
 public import AiResponseParser
 public import Common
+public import Server.Settings
 
 @[expose] public section
 
@@ -66,6 +67,9 @@ def main (args : List String) : IO UInt32 := do
   if cli.showHelp then
     printUsage
     return 0
+  let serverCli ← IO.ofExcept (Server.parseCli [])
+  let serverConfig ← Server.resolveConfig serverCli
+  let settings ← Server.loadSettings serverConfig
   let input ← match cli.text, cli.file with
     | some t, _ => pure t
     | none, some f => IO.FS.readFile f
@@ -74,12 +78,12 @@ def main (args : List String) : IO UInt32 := do
     | some d => pure d
     | none => IO.currentDir
   let cwdRef ← IO.mkRef initCwd
-  let items := extractExecutableItems (parseResponse input)
+  let items := extractExecutableItems (parseResponseWithDefault settings.defaultTimeout input)
   let mut lastExit : UInt32 := 0
   for item in items do
     match item with
     | .parseError err =>
-      IO.eprintln s!"Parse error: {err}"
+      IO.eprintln s!"Parse error: {formatErroredSegment settings.defaultTimeout err}"
       lastExit := 1
       if cli.stopOnError then return 1
     | .unsupportedTool err =>

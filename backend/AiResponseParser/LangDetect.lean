@@ -49,7 +49,7 @@ def bashPipeFilters : Std.HashSet String.Slice :=
     "cat".toSlice
   ]
 
-def bashExecPathPrefixes : Array String.Slice := #[
+def bashExecPathPrefixes : Std.HashSet String.Slice := Std.HashSet.ofArray #[
   "./".toSlice, "../".toSlice, "~/".toSlice,
   "/usr/".toSlice, "/bin/".toSlice, "/sbin/".toSlice,
   "/etc/".toSlice, "/tmp/".toSlice, "/var/".toSlice,
@@ -366,8 +366,5 @@ def detectExecLangSlice (code : String.Slice) : ExecutableByServerCodeLang := Id
           return lang
       score := scoreLine line score
   if score.bash > score.python then .bash else .python
-
-@[inline] def detectExecLang (code : String) : ExecutableByServerCodeLang :=
-  detectExecLangSlice code.toSlice
 
 end AiResponseParser

@@ -31,7 +31,8 @@ def doRegen : IO Unit := do
       IO.println s!"[SKIP] {name}: no input file"
       continue
     let input ← IO.FS.readFile inputPath
-    let actual := normalizeOutput (formatParseResult (parseResponse input))
+    let timeout := ValidMinutesDuration.ofHours 1
+    let actual := normalizeOutput (formatParseResult timeout (parseResponseWithDefault timeout input))
     IO.FS.writeFile expectedPath (actual ++ "\n")
     IO.println s!"[REGEN] {name}"
 
@@ -42,7 +43,8 @@ def verifyGolden (name : String) (dir : FilePath) : IO Unit := do
     IO.println s!"[SKIP] {name}: no input file"
     return
   let input ← IO.FS.readFile inputPath
-  let actual := normalizeOutput (formatParseResult (parseResponse input))
+  let timeout := ValidMinutesDuration.ofHours 1
+  let actual := normalizeOutput (formatParseResult timeout (parseResponseWithDefault timeout input))
   if !(← expectedPath.pathExists) then
     throw <| IO.userError s!"{name}: no expected file"
   let expected ← IO.FS.readFile expectedPath

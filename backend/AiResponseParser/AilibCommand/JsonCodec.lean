@@ -2,6 +2,7 @@ module
 
 public import AiResponseParser.AilibCommand
 public import AiResponseParser.ValidFilePath.JsonCodec
+public import AiResponseParser.ValidMinutesDuration.JsonCodec
 public import NonEmptyExtra.JsonCodec
 
 @[expose] public section
@@ -96,7 +97,7 @@ def ailibCommandCodec : JsonCodec.JsonCodec AilibCommand :=
       }
     | .run => {
         prop "cmd" nonEmptyStringCodec,
-        propDefault "timeoutSec" 300 nat,
+        prop "timeout" validMinutesDurationCodec,
         propDefault "tail" 30 nat,
         propDefault "check" false boolean,
         propDefault "stripAnsi" true boolean,
@@ -154,7 +155,7 @@ def ailibCommandCodec : JsonCodec.JsonCodec AilibCommand :=
     | .patchelfGui => validFilePathCodec
     | .leanBeamEnsure => {
         prop "root" validFilePathCodec,
-        propDefault "timeoutSec" 15 nat
+        prop "timeoutSec" nat
       }
     | .leanBeamStop => validFilePathCodec
     | .leanBeam => {
@@ -167,7 +168,7 @@ def ailibCommandCodec : JsonCodec.JsonCodec AilibCommand :=
         propOptional "tool" nonEmptyStringCodec,
         propOptional "argumentsJson" string,
         prop "root" validFilePathCodec,
-        propDefault "timeoutSec" 60 nat
+        prop "timeoutSec" nat
       }
     | .groqChat => {
         prop "prompt" nonEmptyStringCodec,

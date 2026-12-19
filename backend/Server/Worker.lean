@@ -64,13 +64,21 @@ def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
   let replies := Common.groupReplies tr.replies.toList
   let writeOutput :=
     if tr.total > 1 then String.intercalate "\n\n" tr.batchOutputs.toList else tr.lastOutput
-  let fallback : NonEmpty.String.NonEmptyString :=
-    ⟨"Command batch completed without output.", by decide⟩
-  let fallback :=
-    if tr.action == .write && !writeOutput.isEmpty then
-      (NonEmpty.String.NonEmptyString.fromString? s!"OK (WRITE)\n{writeOutput}").getD fallback
-    else fallback
-  let autoComposite := (NonEmpty.String.NonEmptyString.fromString? replies).getD fallback
+  let chatTimeout ← match ← rt.getTab? tr.tabId with
+    | some tab => rt.effectiveTimeout tab
+    | none => do
+      let settings ← rt.settings.atomically get
+      pure settings.defaultTimeout
+  let autoComposite? : Option NonEmpty.String.NonEmptyString :=
+    match tr.plan?.bind (fun plan => AiResponseParser.FulfilledPlan.ofPlanAndResults plan tr.commandResults) with
+    | some fp => AiResponseParser.FulfilledPlan.render chatTimeout fp
+    | none =>
+      match NonEmpty.String.NonEmptyString.fromString? replies with
+      | some r => some r
+      | none =>
+        if tr.action == .write && !writeOutput.isEmpty then
+          NonEmpty.String.NonEmptyString.fromString? s!"OK (WRITE)\n{writeOutput}"
+        else none
   if tr.cancelled then
     -- Preserve captured output in codeResults (with cancelled = true) and never submit to AI.
     if let some bid := tr.blockId? then
@@ -114,17 +122,18 @@ def finishBatch (rt : RuntimeState) (tr : BatchTracker) : IO Unit := do
       formattedReply := if replies.isEmpty then none else some replies
     }
 
-  -- Only send auto-reply to AI when autoSubmit is enabled.
+  -- Only send auto-reply to AI when autoSubmit is enabled and there is non-empty output.
   if tr.autoSubmit then
-    let mut replySubmitted := false
-    if ← sendAutoReplyWithRateLimit rt tr.tabId autoComposite.toString then
-      replySubmitted := true
-      rt.addLog s!"Dispatched grouped replies ({tr.total} cmds) to prompt box [{tr.tabId}]" .success
-    else
-      rt.addLog s!"Failed to dispatch replies to [{tr.tabId}] (extension offline)" .warn
-    if !replySubmitted then
-      if !(← hasActiveOrQueuedCommandBatch rt tr.tabId) then
-        schedulePromptQueueDrain rt tr.tabId
+    if let some autoComposite := autoComposite? then
+      let mut replySubmitted := false
+      if ← sendAutoReplyWithRateLimit rt tr.tabId autoComposite.toString then
+        replySubmitted := true
+        rt.addLog s!"Dispatched grouped replies ({tr.total} cmds) to prompt box [{tr.tabId}]" .success
+      else
+        rt.addLog s!"Failed to dispatch replies to [{tr.tabId}] (extension offline)" .warn
+      if !replySubmitted then
+        if !(← hasActiveOrQueuedCommandBatch rt tr.tabId) then
+          schedulePromptQueueDrain rt tr.tabId
   rt.broadcastTaskUpdated
   rt.broadcastChatUpdated tr.tabId
   rt.bumpVersion
@@ -147,7 +156,7 @@ def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Opt
     if r'.exitCode == 0 && !isCancelled then
       discard <| rt.modifyTab task.tabId fun cur => { cur with cwd := nextCwd }
       let curSettings ← rt.settings.atomically get
-      let nextSettings ← patchAndSaveSettings rt.config curSettings { cwd := some nextCwd }
+      let nextSettings ← patchAndSaveSettings rt.config curSettings { cwd := some nextCwd, defaultTimeout := none }
       rt.settings.atomically (set nextSettings)
 
   rt.currentTask.atomically (set (none : Option ActiveTaskDto))
@@ -182,7 +191,14 @@ def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Opt
     rot
   rt.logger.logRawWs "EVENT" task.tabId s!"TASK_END: Exit {r'.exitCode} in {elapsedMs}ms" rot
 
-  let reply ← formatTaskOutputReply task r' combinedOut
+  let truncatedForPrompt ← saveAndTruncateOutput task.langLabel combinedOut task.tabId
+  let cleanOutput := Common.stripAnsi truncatedForPrompt
+  let outcome : AiResponseParser.ExecuteOutcome :=
+    if isCancelled then .cancelled cleanOutput
+    else if r'.timedOut then .timedOut cleanOutput
+    else if r'.exitCode != 0 then .failed r'.exitCode cleanOutput
+    else .ok cleanOutput
+  let reply := Common.formatExecutionReply task.langLabel r'.exitCode r'.timedOut truncatedForPrompt
 
   let failurePolicy ← rt.batchFailurePolicy.get
   -- Failure policy drops only the pending commands selected by the configured mode.
@@ -208,6 +224,11 @@ def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Opt
 
   let tr? ← updateBatchTracker rt task.batchId fun tr =>
     let nextCompleted := tr.completedCount + 1 + droppedTasks.size
+    let fulfilledResult := AiResponseParser.FulfilledToolCommand.fromCommandAndResult
+      task.cmd outcome (newCwd?.map System.FilePath.mk)
+    let skippedResults := droppedTasks.map fun dropped =>
+      AiResponseParser.FulfilledToolCommand.fromCommandAndResult dropped.cmd .skipped
+    let nextCommandResults := tr.commandResults.push fulfilledResult ++ skippedResults
     let nextReplies := tr.replies.push reply.toString
     let nextOutputs :=
       if tr.total > 1 then
@@ -215,6 +236,7 @@ def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Opt
       else tr.batchOutputs
     { tr with
       completedCount := nextCompleted
+      commandResults := nextCommandResults
       replies := nextReplies
       batchOutputs := nextOutputs
       allOk := tr.allOk && isOk

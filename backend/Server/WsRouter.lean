@@ -160,7 +160,7 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
       let nextCwd := resolved.toString
       discard <| rt.modifyTab inp.tabId fun cur => { cur with cwd := nextCwd }
       let curSettings ← rt.settings.atomically get
-      let nextSettings ← patchAndSaveSettings rt.config curSettings { cwd := some nextCwd }
+      let nextSettings ← patchAndSaveSettings rt.config curSettings { cwd := some nextCwd, defaultTimeout := none }
       rt.settings.atomically (set nextSettings)
       discard <| RuntimeState.sendUiConn conn (.cwdResult { ok := true, tabId := inp.tabId, cwd := nextCwd, error := "" })
       rt.broadcastChatUpdated inp.tabId
@@ -173,9 +173,13 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
     let some _ ← rt.getTab? inp.tabId
       | rt.addLog s!"setAutoExecute failed: tab not found ({inp.tabId})" .error
         return
-    discard <| rt.modifyTab inp.tabId fun cur => { cur with autoExecute := inp.autoExecute }
+    discard <| rt.modifyTab inp.tabId fun cur =>
+      { cur with
+        autoExecute := inp.autoExecute
+        loopAutodetectionPrevRunData := if inp.autoExecute then .prevRunHadOnlyErrorsOrWasEmpty else cur.loopAutodetectionPrevRunData
+        loopAutodetectionPrevRunTurnId := if inp.autoExecute then none else cur.loopAutodetectionPrevRunTurnId }
     let curSettings ← rt.settings.atomically get
-    let nextSettings ← patchAndSaveSettings rt.config curSettings { autoExecute := some inp.autoExecute }
+    let nextSettings ← patchAndSaveSettings rt.config curSettings { autoExecute := some inp.autoExecute, defaultTimeout := none }
     rt.settings.atomically (set nextSettings)
     rt.addLog s!"[{inp.tabId}] Auto-execute {if inp.autoExecute then "enabled" else "paused"}" .info
     if inp.autoExecute then
@@ -282,7 +286,9 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
         discard <| RuntimeState.sendUiConn conn (.extractPlan { tabId := inp.tabId, items := #[] })
         return
     let items ← match t.turns.find? (·.id == inp.turnId) with
-      | some turn => pure (extractTurnFilesForPlan turn)
+      | some turn => do
+        let timeout ← rt.effectiveTimeout t
+        pure (extractTurnFilesForPlan timeout turn)
       | none =>
         rt.addLog s!"planExtract failed [{inp.tabId}]: turn {inp.turnId} not found" .error
         pure #[]
@@ -330,6 +336,7 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
       maxRpm := inp.maxRpm
       promptQueue := inp.promptQueue
       logRotation := inp.logRotation
+      defaultTimeout := inp.defaultTimeout
     }
     rt.settings.atomically (set nextSettings)
     rt.batchFailurePolicy.set nextSettings.batchFailurePolicy
@@ -339,6 +346,22 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
     let tabsList ← rt.tabs.atomically get
     for (tid, _) in tabsList do
       schedulePromptQueueDrain rt tid true
+    rt.bumpVersion
+
+  | .setChatTimeout inp =>
+    let some _ ← rt.getTab? inp.tabId
+      | rt.addLog s!"setChatTimeout failed: tab not found ({inp.tabId})" .error
+        return
+    let override :=
+      if inp.inheritServerDefault then none
+      else some inp.timeout
+    discard <| rt.modifyTab inp.tabId fun cur =>
+      { cur with timeoutOverride := override }
+    let shown := match override with
+      | some duration => toString duration
+      | none => "server default"
+    rt.addLog s!"[{inp.tabId}] timeout set to {shown}" .info
+    rt.broadcastChatUpdated inp.tabId
     rt.bumpVersion
 
 def wsRouter (rt : RuntimeState) : Router := fun req => do

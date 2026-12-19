@@ -48,7 +48,7 @@ def decodeErrToUnsupported
     | .named "InvalidTimeout" _ =>
       let arg := lastKey.getD (⟨"timeout".toSlice, by simp⟩)
       { path := curPath, name := rawName
-        reason := .invalidArgument arg (⟨"duration between 1m and 1440m".toSlice, by simp⟩) }
+        reason := .invalidArgument arg (⟨"whole minutes between 1 and 1440 (24h)".toSlice, by simp⟩) }
     | .named _ inner =>
       go curPath lastKey inner
     | .typeMismatch expected =>
@@ -63,7 +63,8 @@ def decodeErrToUnsupported
       { path := curPath, name := rawName, reason := .missingArgument arg }
   go (argsPath base) none err
 
-def toolCallToEntry (call : ExtractedToolCall) : Except UnsupportedToolCommand ToolCommand :=
+def toolCallToEntry (defaultTimeout : ValidMinutesDuration) (call : ExtractedToolCall) :
+    Except UnsupportedToolCommand ToolCommand :=
   let rawName := call.name.trimAscii
   let base := call.basePath
   match NonEmptyStringSlice.fromSlice? rawName with
@@ -78,13 +79,14 @@ def toolCallToEntry (call : ExtractedToolCall) : Except UnsupportedToolCommand T
       | none =>
         .error { path := base, name := rawName, reason := .unknownTool nameNes }
       | some decoder =>
-        match decoder argsObj with
-        | .ok cmd => .ok cmd
+        match decoder defaultTimeout argsObj with
+        | .ok cmd =>
+          .ok cmd
         | .error err => .error (decodeErrToUnsupported base rawName err)
 
-def toolCallsToEntries (calls : List ExtractedToolCall) :
+def toolCallsToEntries (defaultTimeout : ValidMinutesDuration) (calls : List ExtractedToolCall) :
     Option (NonEmptyList (Except UnsupportedToolCommand ToolCommand)) :=
-  match calls.map toolCallToEntry with
+  match calls.map (toolCallToEntry defaultTimeout) with
   | [] => none
   | x :: xs => some ⟨x, xs⟩
 

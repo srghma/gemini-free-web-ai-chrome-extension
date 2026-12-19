@@ -15,7 +15,7 @@ apply extension-relevant settings (e.g. deepseekContinueDelayMs) without any
 DEVTOOLS-only override. -/
 structure ServerConfigOut where
   serverConfig : ServerConfigDto
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq
 
 def relFile_ApiTypes_Extension_ServerConfig_Out := "extension/server_config/out.ts"
 

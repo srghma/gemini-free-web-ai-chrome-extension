@@ -4,6 +4,7 @@ public import Lean.Data.Json
 public import ApiTypes.Frontend.GetState.Out
 public import ApiTypes.Frontend.SetServerConfig.In
 public import Server.Config
+public import AiResponseParser.ValidMinutesDuration
 
 @[expose] public section
 
@@ -12,6 +13,7 @@ namespace Server
 open Lean
 open ApiTypes.Frontend.GetState
 open ApiTypes.Frontend.SetServerConfig
+open AiResponseParser
 
 structure PersistedDefaultSettings where
   autoExecute : Bool := true
@@ -21,7 +23,8 @@ structure PersistedDefaultSettings where
   promptQueue : PromptQueueConfig := {}
   logRotation : LogRotationConfig := {}
   deepseekContinueDelayMs : Nat := 3000
-  deriving Repr, BEq, Inhabited
+  defaultTimeout : ValidMinutesDuration
+  deriving Repr, BEq
 
 structure PersistedDefaultSettingsPatch where
   autoExecute : Option Bool := none
@@ -31,9 +34,11 @@ structure PersistedDefaultSettingsPatch where
   promptQueue : Option PromptQueueConfigPatch := none
   logRotation : Option LogRotationConfigPatch := none
   deepseekContinueDelayMs : Option Nat := none
+  defaultTimeout : Option ValidMinutesDuration
   deriving Repr, BEq, Inhabited
 
-def defaultSettings (fallbackCwd : String) (batchFailurePolicy : BatchFailurePolicy := .continueAll) (maxRpm : Nat := 15) :
+def defaultSettings (fallbackCwd : String) (defaultTimeout : ValidMinutesDuration)
+    (batchFailurePolicy : BatchFailurePolicy := .continueAll) (maxRpm : Nat := 15) :
     PersistedDefaultSettings :=
   { autoExecute := true
     cwd := fallbackCwd
@@ -41,14 +46,16 @@ def defaultSettings (fallbackCwd : String) (batchFailurePolicy : BatchFailurePol
     maxRpm := maxRpm
     promptQueue := {}
     logRotation := {}
-    deepseekContinueDelayMs := 3000 }
+    deepseekContinueDelayMs := 3000
+    defaultTimeout := defaultTimeout }
 
 def PersistedDefaultSettings.toServerConfigDto (s : PersistedDefaultSettings) : ServerConfigDto :=
   { batchFailurePolicy := s.batchFailurePolicy
     maxRpm := s.maxRpm
     promptQueue := s.promptQueue
     logRotation := s.logRotation
-    deepseekContinueDelayMs := s.deepseekContinueDelayMs }
+    deepseekContinueDelayMs := s.deepseekContinueDelayMs
+    defaultTimeout := s.defaultTimeout }
 
 def normalizePromptQueuePatch (patch? : Option PromptQueueConfigPatch)
     (fallback : PromptQueueConfig) : PromptQueueConfig :=
@@ -85,6 +92,7 @@ def applySettingsPatch (current : PersistedDefaultSettings) (patch : PersistedDe
     promptQueue := normalizePromptQueuePatch patch.promptQueue current.promptQueue
     logRotation := normalizeLogRotationPatch patch.logRotation current.logRotation
     deepseekContinueDelayMs := min 120000 (patch.deepseekContinueDelayMs.getD current.deepseekContinueDelayMs)
+    defaultTimeout := patch.defaultTimeout.getD current.defaultTimeout
   }
 
 def getOptBool (j : Json) (k : String) : Option Bool :=
@@ -96,9 +104,21 @@ def getOptNat (j : Json) (k : String) : Option Nat :=
 def getOptString (j : Json) (k : String) : Option String :=
   (j.getObjValAs? String k).toOption
 
+def decodeTimeoutValue (j : Json) : Option ValidMinutesDuration :=
+  match j with
+  | .num n =>
+    if n.exponent == 0 && n.mantissa > 0 then
+      ValidMinutesDuration.ofMinutes? n.mantissa.toNat
+    else none
+  | .str raw => ValidMinutesDuration.parse? raw
+  | _ => none
+
 def decodeSettings (j : Json) (fallbackCwd : String) (dirExists : String → IO Bool)
     (defaultBatchFailurePolicy : BatchFailurePolicy := .continueAll) (defaultMaxRpm : Nat := 15) : IO PersistedDefaultSettings := do
-  let defaults := defaultSettings fallbackCwd defaultBatchFailurePolicy defaultMaxRpm
+  let timeout := (j.getObjVal? "defaultTimeout").toOption.bind decodeTimeoutValue <|>
+    (getOptNat j "defaultTimeoutMinutes").bind ValidMinutesDuration.ofMinutes?
+  let some timeout := timeout | throw <| IO.userError "settings.json must contain a valid defaultTimeout in whole minutes (1 to 1440)"
+  let defaults := defaultSettings fallbackCwd timeout defaultBatchFailurePolicy defaultMaxRpm
   let pqPatch? : Option PromptQueueConfigPatch :=
     match j.getObjVal? "promptQueue" with
     | .ok pqJson => some {
@@ -131,6 +151,7 @@ def decodeSettings (j : Json) (fallbackCwd : String) (dirExists : String → IO 
     promptQueue := pqPatch?
     logRotation := lrPatch?
     deepseekContinueDelayMs := getOptNat j "deepseekContinueDelayMs"
+    defaultTimeout := some timeout
   } dirExists
 
 def encodeSettings (s : PersistedDefaultSettings) : Json :=
@@ -144,7 +165,8 @@ def encodeSettings (s : PersistedDefaultSettings) : Json :=
     ("maxRpm", Json.num (s.maxRpm : Int)),
     ("promptQueue", Codec.encodeRaw promptQueueConfigNamed.codec.codec s.promptQueue),
     ("logRotation", Codec.encodeRaw logRotationConfigNamed.codec.codec s.logRotation),
-    ("deepseekContinueDelayMs", Json.num (s.deepseekContinueDelayMs : Int))
+    ("deepseekContinueDelayMs", Json.num (s.deepseekContinueDelayMs : Int)),
+    ("defaultTimeout", Json.num ⟨Int.ofNat s.defaultTimeout.minutes, 0⟩)
   ]
 
 def resolveSettingsPath (cfg : ServerConfig) : IO System.FilePath := do
@@ -164,20 +186,13 @@ def checkDirExists (p : String) : IO Bool := do
   fp.isDir
 
 def loadSettings (cfg : ServerConfig) : IO PersistedDefaultSettings := do
-  let defaults := defaultSettings cfg.workspaceRoot
   let filePath ← resolveSettingsPath cfg
-  try
-    if !(← filePath.pathExists) then
-      return defaults
-    let content ← IO.FS.readFile filePath
-    match Json.parse content with
-    | .ok j => decodeSettings j cfg.workspaceRoot checkDirExists
-    | .error e =>
-      IO.eprintln s!"[Settings] Failed to parse settings JSON from {filePath}: {e}"
-      return defaults
-  catch e =>
-    IO.eprintln s!"[Settings] Failed to load settings from {filePath}: {e}"
-    return defaults
+  if !(← filePath.pathExists) then
+    throw <| IO.userError s!"Settings file does not exist: {filePath}; configure defaultTimeout in settings.json"
+  let content ← IO.FS.readFile filePath
+  match Json.parse content with
+  | .ok j => decodeSettings j cfg.workspaceRoot checkDirExists
+  | .error e => throw <| IO.userError s!"Failed to parse settings JSON from {filePath}: {e}"
 
 def saveSettingsFile (cfg : ServerConfig) (settings : PersistedDefaultSettings) : IO Unit := do
   let filePath ← resolveSettingsPath cfg

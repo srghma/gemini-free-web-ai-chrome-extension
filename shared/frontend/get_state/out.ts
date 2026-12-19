@@ -2,6 +2,7 @@
 
 import type { PreferenceVoteData } from "../../common/preference_vote/types";
 import type { ExtractedTurn, ParsedTurnDto } from "../../common/turn/types";
+import type { ValidMinutesDuration } from "../../common/valid_minutes_duration";
 
 export interface QueuedPromptItem {
   id: string;
@@ -31,6 +32,7 @@ export interface ServerConfigDto {
   promptQueue: PromptQueueConfig;
   logRotation: LogRotationConfig;
   deepseekContinueDelayMs: number;
+  defaultTimeout: ValidMinutesDuration;
 }
 
 export type LogLevel = "info" | "success" | "warn" | "error";
@@ -86,6 +88,7 @@ export interface TabSessionDto {
   tasksFailed: number;
   queueDepth: number;
   promptQueue: QueuedPromptItem[];
+  timeoutOverride?: ValidMinutesDuration;
 }
 
 export interface GetStateOut {

@@ -27,6 +27,7 @@ public import Server.TurnParser
 
 namespace Server
 
+open AiResponseParser
 open Std.Async
 open ApiTypes.Common.Turn
 open ApiTypes.Common.PreferenceVote
@@ -51,10 +52,15 @@ structure TabState where
   promptText : String := ""
   cwd : String
   autoExecute : Bool := true
+  /-- Optional chat timeout override. `none` inherits the global setting. -/
+  timeoutOverride : Option AiResponseParser.ValidMinutesDuration
   lastSeen : String := ""
   turns : Array ExtractedTurn := #[]
   editedTurnIds : List String := []
   handledTurnIds : List String := []
+  /-- Previous auto-executed plan (without errors), used to detect consecutive AI command loops. -/
+  loopAutodetectionPrevRunData : AiResponseParser.LoopAutodetectionPrevRunData := .prevRunHadOnlyErrorsOrWasEmpty
+  loopAutodetectionPrevRunTurnId : Option String := none
   pendingVariantChoice : Option PreferenceVoteData := none
   tasksCompleted : Nat := 0
   tasksFailed : Nat := 0
@@ -70,6 +76,8 @@ structure BatchTracker where
   autoSubmit : Bool := true
   blockId? : Option String := none
   action : CodeBlockAction := .execute
+  plan? : Option AiResponseParser.Plan := none
+  commandResults : Array AiResponseParser.FulfilledToolCommand := #[]
   replies : Array String := #[]
   batchOutputs : Array String := #[]
   allOk : Bool := true
@@ -246,6 +254,7 @@ def RuntimeState.getOrCreateTabWithFlag (rt : RuntimeState) (tabId : String) : I
         createdAt := createdSeq
         cwd := st.cwd
         autoExecute := st.autoExecute
+        timeoutOverride := none
         lastSeen := ts
       }
       set (list ++ [(tabId, tab)])
@@ -335,7 +344,8 @@ def RuntimeState.sendSelectVariant (rt : RuntimeState) (tabId : String) (variant
 def RuntimeState.sendTriggerExport (rt : RuntimeState) (tabId : String) : IO Bool :=
   rt.sendWsCodec tabId triggerExportOutNamed { tabId := tabId }
 
-def buildTabDto (q : QueueState) (curTask : Option ActiveTaskDto) (t : TabState) :
+def buildTabDto (q : QueueState) (curTask : Option ActiveTaskDto)
+    (globalTimeout : ValidMinutesDuration) (t : TabState) :
     TabSessionDto :=
   let tabPending := q.pending.foldl (fun acc task =>
     if task.tabId == t.tabId then acc + 1 else acc) 0
@@ -353,24 +363,33 @@ def buildTabDto (q : QueueState) (curTask : Option ActiveTaskDto) (t : TabState)
     autoExecute := t.autoExecute
     lastSeen := t.lastSeen
     turns := t.turns
-    parsedTurns := t.turns.map parseTurnToDto
+    parsedTurns := t.turns.map (parseTurnToDto (t.timeoutOverride.getD globalTimeout))
     pendingVariantChoice := t.pendingVariantChoice
     tasksCompleted := t.tasksCompleted
     tasksFailed := t.tasksFailed
     queueDepth := tabPending + tabRunning
-    promptQueue := t.promptQueue }
+    promptQueue := t.promptQueue
+    timeoutOverride := t.timeoutOverride }
+
+def RuntimeState.effectiveTimeout (rt : RuntimeState) (t : TabState) : IO ValidMinutesDuration := do
+  let s ← rt.settings.atomically get
+  return t.timeoutOverride.getD s.defaultTimeout
 
 def RuntimeState.broadcastChatCreated (rt : RuntimeState) (tabId : String) : IO Unit := do
   let some t ← rt.getTab? tabId | return
   let q ← rt.queue.atomically get
   let curTask ← rt.currentTask.atomically get
-  rt.broadcastUi (.chatCreated (buildTabDto q curTask t))
+  let s ← rt.settings.atomically get
+  let globalTimeout := s.defaultTimeout
+  rt.broadcastUi (.chatCreated (buildTabDto q curTask globalTimeout t))
 
 def RuntimeState.broadcastChatUpdated (rt : RuntimeState) (tabId : String) : IO Unit := do
   let some t ← rt.getTab? tabId | return
   let q ← rt.queue.atomically get
   let curTask ← rt.currentTask.atomically get
-  rt.broadcastUi (.chatUpdated (buildTabDto q curTask t))
+  let s ← rt.settings.atomically get
+  let globalTimeout := s.defaultTimeout
+  rt.broadcastUi (.chatUpdated (buildTabDto q curTask globalTimeout t))
 
 def RuntimeState.broadcastChatRemoved (rt : RuntimeState) (tabId : String) : IO Unit :=
   rt.broadcastUi (.chatRemoved { tabId })
@@ -399,6 +418,7 @@ def RuntimeState.broadcastSettingsUpdated (rt : RuntimeState) : IO Unit := do
     maxRpm := rpm
     promptQueue := s.promptQueue
     logRotation := s.logRotation
+    defaultTimeout := s.defaultTimeout
   })
 
 def RuntimeState.broadcastCodeResult (rt : RuntimeState) (res : CodeBlockResultDto) : IO Unit :=
@@ -418,9 +438,11 @@ def RuntimeState.toGetStateOut (rt : RuntimeState) : IO GetStateOut := do
     maxRpm := rpm
     promptQueue := s.promptQueue
     logRotation := s.logRotation
+    defaultTimeout := s.defaultTimeout
   }
   let tabsList ← rt.tabs.atomically get
-  let tabDtos : Array TabSessionDto := tabsList.toArray.map (fun (_, t) => buildTabDto q curTask t)
+  let globalTimeout := s.defaultTimeout
+  let tabDtos : Array TabSessionDto := tabsList.toArray.map (fun (_, t) => buildTabDto q curTask globalTimeout t)
   let logs ← rt.logs.atomically get
   let codeResults ← rt.codeResults.atomically get
   let runningBlockIds ← rt.runningBlockIds.atomically get

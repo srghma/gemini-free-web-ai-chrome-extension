@@ -13,7 +13,7 @@ open ApiTypes.Frontend.GetState
 structure SetServerConfigOut where
   ok : Bool
   serverConfig : ServerConfigDto
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq
 
 def relFile_ApiTypes_Frontend_SetServerConfig_Out := "frontend/set_server_config/out.ts"
 

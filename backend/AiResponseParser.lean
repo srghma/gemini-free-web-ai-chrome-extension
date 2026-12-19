@@ -9,7 +9,14 @@ public import AiResponseParser.KnownCodeLanguages.JsonCodec
 public import AiResponseParser.KnownCodeLanguages.LexSpec
 public import AiResponseParser.KnownCodeLanguages.ToFence
 public import AiResponseParser.KnownCodeLanguages.Types
+public import AiResponseParser.FulfilledAilibCommand
+public import AiResponseParser.FulfilledCommand
+public import AiResponseParser.FulfilledPlan
+public import AiResponseParser.FulfilledToolCommand
 public import AiResponseParser.LangDetect
+public import AiResponseParser.LoopDetection
+public import AiResponseParser.Plan
+public import AiResponseParser.PlanWithoutErrors
 public import AiResponseParser.Lexer
 public import AiResponseParser.Lexer.Attrs
 public import AiResponseParser.Lexer.Directives

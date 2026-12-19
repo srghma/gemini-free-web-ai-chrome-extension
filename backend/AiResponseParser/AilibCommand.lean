@@ -2,6 +2,7 @@ module
 
 public import NonEmpty.String.Basic
 public import AiResponseParser.ValidFilePath
+public import AiResponseParser.ValidMinutesDuration
 
 @[expose] public section
 
@@ -27,7 +28,7 @@ inductive AilibCommand where
   | insertAfter (path : ValidFilePath) (anchor : NonEmptyString) (text : NonEmptyString)
   | writeNewFile (path : ValidFilePath) (content : String) (skipIfExists : Bool := false)
   -- Commands / Search / Git / Rust
-  | run (cmd : NonEmptyString) (timeoutSec : Nat := 300) (tail : Nat := 30) (check : Bool := false) (stripAnsi : Bool := true) (quiet : Bool := false)
+  | run (cmd : NonEmptyString) (timeout : ValidMinutesDuration) (tail : Nat := 30) (check : Bool := false) (stripAnsi : Bool := true) (quiet : Bool := false)
   | git (args : List String) (tail : Nat := 30) (check : Bool := false) (rtk : Option Bool := none) (quiet : Bool := false)
   | gitBranch
   | gitRev (ref : NonEmptyString)
@@ -43,13 +44,13 @@ inductive AilibCommand where
   | rustfmtCheck (paths : List ValidFilePath := [])
   | patchelfGui (binary : ValidFilePath)
   -- Lean 4
-  | leanBeamEnsure (root : ValidFilePath) (timeoutSec : Nat := 15)
+  | leanBeamEnsure (root : ValidFilePath) (timeoutSec : Nat)
   | leanBeamStop (root : ValidFilePath)
   | leanBeam (args : List String) (root : ValidFilePath) (tail : Nat := 40) (check : Bool := false)
-  | leanLsp (tool : Option NonEmptyString := none) (argumentsJson : Option String := none) (root : ValidFilePath) (timeoutSec : Nat := 60)
+  | leanLsp (tool : Option NonEmptyString := none) (argumentsJson : Option String := none) (root : ValidFilePath) (timeoutSec : Nat)
   -- Groq
   | groqChat (prompt : NonEmptyString) (model : Option NonEmptyString := none) (maxTokens : Nat := 4096)
-  | groqAgent (task : NonEmptyString) (model : Option NonEmptyString := none) (cwd : Option ValidFilePath := none) (maxSteps : Nat := 20) (commandTimeoutSec : Nat := 300)
-  deriving Repr, BEq
+  | groqAgent (task : NonEmptyString) (model : Option NonEmptyString := none) (cwd : Option ValidFilePath := none) (maxSteps : Nat := 20) (commandTimeoutSec : Nat)
+  deriving Repr, BEq, Hashable
 
 end AiResponseParser

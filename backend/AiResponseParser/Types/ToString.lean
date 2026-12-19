@@ -56,15 +56,17 @@ instance : ToString UnsupportedToolReason where
 @[inline] def formatLangSuffix (lang : MaybeLang) : String :=
   if isDefaultPlainLang lang then "" else s!", lang={lang}"
 
-@[inline] def formatTimeoutSuffix (timeout : ValidMinutesDuration) : String :=
-  if timeout == ValidMinutesDuration.default1h then "" else s!", timeout={timeout}"
+@[inline] def formatTimeoutSuffix (timeout defaultTimeout : ValidMinutesDuration) : String :=
+  if timeout == defaultTimeout then "" else s!", timeout={timeout}"
 
 @[inline] def formatExceptPath : Except String.Slice ValidFilePath → String
   | .ok p => quoteStr p.toString
   | .error raw => if raw.isEmpty then "missing_path" else s!"invalid({raw.copy})"
 
-@[inline] def formatExceptTimeoutSuffix : Except ValidMinutesDuration String.Slice → String
-  | .error t => formatTimeoutSuffix t
+@[inline] def formatExceptTimeoutSuffix (x : Except ValidMinutesDuration String.Slice)
+    (defaultTimeout : ValidMinutesDuration) : String :=
+  match x with
+  | .error t => formatTimeoutSuffix t defaultTimeout
   | .ok raw => if raw.isEmpty then "" else s!", timeout=invalid({raw.copy})"
 
 @[inline] def formatAilibCall (fmt : BlockFormat) (name : String) (args : String := "") : String :=
@@ -90,9 +92,10 @@ def formatAilibCallWithLabeledBodies (fmt : BlockFormat) (name args : String)
 -- Pretty ToString formatting for golden `expected` files
 -- ============================================================
 
-def formatCommand (fmt : BlockFormat) : Command → String
+def formatCommand (fmt : BlockFormat) (cmd : Command) (defaultTimeout : ValidMinutesDuration) : String :=
+  match cmd with
   | .execute lang code timeout =>
-      appendPipeBody fmt.pipeIndent s!"{fmt.bullet} execute({lang}{formatTimeoutSuffix timeout})" code.toString
+      appendPipeBody fmt.pipeIndent s!"{fmt.bullet} execute({lang}{formatTimeoutSuffix timeout defaultTimeout})" code.toString
   | .write path code lang =>
       appendPipeBody fmt.pipeIndent s!"{fmt.bullet} write({repr path.toString}{formatLangSuffix lang})" code.toString
   | .cd path =>
@@ -100,10 +103,9 @@ def formatCommand (fmt : BlockFormat) : Command → String
   | .delete path =>
       s!"{fmt.bullet} delete {repr path.toString}"
 
-instance : ToString Command where
-  toString := formatCommand topLevelBlockFormat
-
-def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
+def formatAilibCommand (fmt : BlockFormat) (cmd : AilibCommand)
+    (perChatTimeoutMin : ValidMinutesDuration) : String :=
+  match cmd with
   | .showLines p fromL toL num =>
       formatAilibCall fmt "show_lines" s!"{repr p.toString}, {fromL}, {toL}, numbered={num}"
   | .showMatch p pat bef aft rx num =>
@@ -136,8 +138,9 @@ def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
       formatAilibCallWithBody fmt "insert_after" s!"{repr p.toString}, {repr anc.toString}" txt.toString
   | .writeNewFile p content skip =>
       formatAilibCallWithBody fmt "write_new_file" s!"{repr p.toString}, skip_if_exists={skip}" content
-  | .run cmd timeoutSec tail chk strip quiet =>
-      formatAilibCall fmt "run" s!"{repr cmd.toString}, timeout={timeoutSec}, tail={tail}, check={chk}, strip_ansi={strip}, quiet={quiet}"
+  | .run cmd timeout tail chk strip quiet =>
+      let timeoutStr := if timeout == perChatTimeoutMin then "" else s!", timeout={timeout}"
+      formatAilibCall fmt "run" s!"{repr cmd.toString}{timeoutStr}, tail={tail}, check={chk}, strip_ansi={strip}, quiet={quiet}"
   | .git args tail chk rtk quiet =>
       formatAilibCall fmt "git" s!"{repr args}, tail={tail}, check={chk}, rtk={repr rtk}, quiet={quiet}"
   | .gitBranch =>
@@ -179,38 +182,36 @@ def formatAilibCommand (fmt : BlockFormat) : AilibCommand → String
   | .groqAgent task model cwd maxSteps cmdTimeout =>
       formatAilibCall fmt "groq_agent" s!"{repr task.toString}, model={repr (model.map fun x => x.toString)}, cwd={repr (cwd.map fun x => x.toString)}, max_steps={maxSteps}, timeout={cmdTimeout}"
 
-def formatToolEntry : Except UnsupportedToolCommand ToolCommand → String
-  | .ok (.core cmd) => formatCommand toolEntryBlockFormat cmd
-  | .ok (.ailib cmd) => formatAilibCommand toolEntryBlockFormat cmd
+def formatToolEntry (defaultTimeout : ValidMinutesDuration) : Except UnsupportedToolCommand ToolCommand → String
+  | .ok (.core cmd) => formatCommand toolEntryBlockFormat cmd defaultTimeout
+  | .ok (.ailib cmd) => formatAilibCommand toolEntryBlockFormat cmd defaultTimeout
   | .error err =>
       let nStr := if err.name.isEmpty then "" else s!", name={repr err.name.copy}"
       s!"  ! unsupported(path={err.path}{nStr}, reason={err.reason})"
 
-def formatToolEntriesLines (cmds : NonEmptyList (Except UnsupportedToolCommand ToolCommand)) : String :=
+def formatToolEntriesLines (defaultTimeout : ValidMinutesDuration)
+    (cmds : NonEmptyList (Except UnsupportedToolCommand ToolCommand)) : String :=
   let lines := (cmds.head :: cmds.tail).map fun entry =>
-    (formatToolEntry entry).trimAsciiStart.copy
+    (formatToolEntry defaultTimeout entry).trimAsciiStart.copy
   joinLines lines
 
-def formatSegment : Segment → String
+def formatSegment (defaultTimeout : ValidMinutesDuration) : Segment → String
   | .markdown text =>
       appendPipeBody defaultPipeIndent "- markdown" text.toString
   | .code lang code path =>
       let pathStr := match path with | some p => s!", path={repr p.toString}" | none => ""
       appendPipeBody defaultPipeIndent s!"- code({lang}{pathStr})" code.toString
   | .command cmd =>
-      formatCommand topLevelBlockFormat cmd
+      formatCommand topLevelBlockFormat cmd defaultTimeout
   | .toolCalls cmds =>
-      let lines := (cmds.head :: cmds.tail).map formatToolEntry
+      let lines := (cmds.head :: cmds.tail).map (formatToolEntry defaultTimeout)
       "- tool_calls\n" ++ joinLines lines
   | .ignorePrev =>
       "- ignore_prev"
 
-instance : ToString Segment where
-  toString := formatSegment
-
-def formatUnterminatedXmlTagOfCommand : UnterminatedXmlTagOfCommand → String
+def formatUnterminatedXmlTagOfCommand (defaultTimeout : ValidMinutesDuration) : UnterminatedXmlTagOfCommand → String
   | .execute lang body timeout =>
-      formatErrorBlock s!"unterminated_xml_tag_of_execute_command({lang}{formatExceptTimeoutSuffix timeout})" body.copy
+      formatErrorBlock s!"unterminated_xml_tag_of_execute_command({lang}{formatExceptTimeoutSuffix timeout defaultTimeout})" body.copy
   | .write path body lang =>
       formatErrorBlock s!"unterminated_xml_tag_of_write_command({formatExceptPath path}{formatLangSuffix lang})" body.copy
   | .cd path =>
@@ -218,13 +219,13 @@ def formatUnterminatedXmlTagOfCommand : UnterminatedXmlTagOfCommand → String
   | .delete path =>
       formatErrorBlock s!"unterminated_xml_tag_of_delete_command({formatExceptPath path})"
 
-def formatErroredSegment : ErroredSegment → String
+def formatErroredSegment (defaultTimeout : ValidMinutesDuration) : ErroredSegment → String
   | .unterminatedFence fl body =>
       formatErrorBlock s!"unterminated_fence({fl})" body.copy
   | .unterminatedCodeBlock lang body =>
       formatErrorBlock s!"unterminated_code_block({lang})" body.copy
   | .unterminatedXmlTagOfCommand partialCmd =>
-      formatUnterminatedXmlTagOfCommand partialCmd
+      formatUnterminatedXmlTagOfCommand defaultTimeout partialCmd
   | .emptyCodeBlock lang =>
       formatErrorBlock s!"empty_code_block({lang})"
   | .emptyToolCalls =>
@@ -232,14 +233,11 @@ def formatErroredSegment : ErroredSegment → String
   | .invalidCommand reason raw =>
       formatErrorBlock s!"invalid_command({reason.toString})" raw.toString
 
-instance : ToString ErroredSegment where
-  toString := formatErroredSegment
-
-def formatParseResult (res : ParseResult) : String :=
+def formatParseResult (defaultTimeout : ValidMinutesDuration) (res : ParseResult) : String :=
   if res.isEmpty then emptyInputStr
   else
     joinLines <| res.map fun
-      | .ok seg => formatSegment seg
-      | .error err => formatErroredSegment err
+      | .ok seg => formatSegment defaultTimeout seg
+      | .error err => formatErroredSegment defaultTimeout err
 
 end AiResponseParser

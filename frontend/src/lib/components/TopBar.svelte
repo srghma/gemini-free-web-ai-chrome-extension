@@ -13,7 +13,22 @@
 		XCircle,
 		Zap
 	} from '@lucide/svelte';
+	import { assertNever } from '../../../../core/asserts';
 	import type { ActiveTaskDto, TabSessionDto } from '../../../../shared/frontend/get_state/out';
+
+	type Provider = 'aistudio' | 'qwen' | 'deepseek' | 'chatgpt';
+
+	function normalizeProvider(raw?: string): Provider {
+		switch (raw) {
+			case 'qwen':
+			case 'deepseek':
+			case 'chatgpt':
+			case 'aistudio':
+				return raw;
+			default:
+				return 'aistudio';
+		}
+	}
 
 	interface Props {
 		connected: boolean;
@@ -32,6 +47,7 @@
 		onToggleQueue: () => void;
 		onToggleLogs: () => void;
 		onOpenSettings: () => void;
+		onOpenTabSettings?: (tabId: string) => void;
 	}
 
 	let {
@@ -50,8 +66,47 @@
 		onExportTab,
 		onToggleQueue,
 		onToggleLogs,
-		onOpenSettings
+		onOpenSettings,
+		onOpenTabSettings
 	}: Props = $props();
+
+	function providerColor(provider: Provider, active: boolean): string {
+		switch (provider) {
+			case 'qwen':
+				return active
+					? 'border-purple-500/60 bg-purple-500/15 text-purple-200'
+					: 'border-purple-900/50 bg-purple-950/20 text-purple-300/80 hover:border-purple-700/60 hover:text-purple-200';
+			case 'deepseek':
+				return active
+					? 'border-blue-500/60 bg-blue-500/15 text-blue-200'
+					: 'border-blue-900/50 bg-blue-950/20 text-blue-300/80 hover:border-blue-700/60 hover:text-blue-200';
+			case 'chatgpt':
+				return active
+					? 'border-yellow-500/60 bg-yellow-500/15 text-yellow-200'
+					: 'border-yellow-900/50 bg-yellow-950/20 text-yellow-300/80 hover:border-yellow-700/60 hover:text-yellow-200';
+			case 'aistudio':
+				return active
+					? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+					: 'border-emerald-900/50 bg-emerald-950/20 text-emerald-300/80 hover:border-emerald-700/60 hover:text-emerald-200';
+			default:
+				return assertNever(provider);
+		}
+	}
+
+	function providerFullName(provider: Provider): string {
+		switch (provider) {
+			case 'aistudio':
+				return 'Google AI Studio';
+			case 'qwen':
+				return 'Qwen';
+			case 'deepseek':
+				return 'DeepSeek';
+			case 'chatgpt':
+				return 'ChatGPT';
+			default:
+				return assertNever(provider);
+		}
+	}
 
 	const displayCompleted = $derived(selectedTab ? selectedTab.tasksCompleted : tasksCompleted);
 	const displayFailed = $derived(selectedTab ? selectedTab.tasksFailed : tasksFailed);
@@ -79,12 +134,12 @@
 
 		{#each tabs as tab (tab.tabId)}
 			{@const active = selectedTab?.tabId === tab.tabId}
+			{@const provider = normalizeProvider(tab.provider)}
 			<button
 				type="button"
+				title={`${providerFullName(provider)} — ${tab.title}`}
 				onclick={() => onSelectTab(tab.tabId)}
-				class="flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition {active
-					? 'border-indigo-500/60 bg-indigo-500/15 text-indigo-200'
-					: 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'}"
+				class="flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition {providerColor(provider, active)}"
 			>
 				<span
 					class="h-1.5 w-1.5 rounded-full {tab.isPrinting
@@ -93,9 +148,6 @@
 							? 'bg-purple-400'
 							: 'bg-emerald-400'}"
 				></span>
-				<span class="rounded bg-zinc-800 px-1 font-mono text-[9px] text-zinc-300 uppercase">
-					{tab.provider === 'deepseek' ? 'DS' : tab.provider === 'chatgpt' ? 'CG' : 'AI'}
-				</span>
 				<span class="max-w-32 truncate">{tab.title}</span>
 				<span class="font-mono text-[10px] text-zinc-400">{tab.turns.length}t</span>
 				{#if tab.promptQueue.length > 0}
@@ -108,6 +160,27 @@
 						? `~${tab.cwd.slice(homeDir.length) || ''}`
 						: tab.cwd}
 				</span>
+				{#if onOpenTabSettings}
+					<span
+						role="button"
+						tabindex="0"
+						title="Chat settings"
+						onclick={(e) => {
+							e.stopPropagation();
+							onOpenTabSettings(tab.tabId);
+						}}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' || e.key === ' ') {
+								e.preventDefault();
+								e.stopPropagation();
+								onOpenTabSettings(tab.tabId);
+							}
+						}}
+						class="ml-0.5 rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+					>
+						<Settings class="h-3 w-3" />
+					</span>
+				{/if}
 			</button>
 		{/each}
 		{#if tabs.length === 0}

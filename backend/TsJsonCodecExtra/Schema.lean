@@ -23,6 +23,7 @@ mutual
     | array (elem : TsType)
     | nullable (inner : TsType)
     | union (members : List TsType)
+    | intersection (members : List TsType)
     | object (fields : List TsField)
     | ref (relFile : String) (tsName : String)
     deriving Repr
@@ -45,6 +46,8 @@ mutual
     | .array x, .array y => TsType.beq x y
     | .nullable x, .nullable y => TsType.beq x y
     | .union xs, .union ys =>
+      xs.length == ys.length && (xs.zip ys).all (fun (x, y) => TsType.beq x y)
+    | .intersection xs, .intersection ys =>
       xs.length == ys.length && (xs.zip ys).all (fun (x, y) => TsType.beq x y)
     | .object xs, .object ys =>
       xs.length == ys.length && (xs.zip ys).all (fun (x, y) => TsField.beq x y)
@@ -79,6 +82,7 @@ def renderFieldName (s : String) : String :=
 
 def needsArrayParens : TsType → Bool
   | .union _ => true
+  | .intersection _ => true
   | .nullable _ => true
   | _ => false
 
@@ -98,6 +102,10 @@ partial def renderTsType (indent : Nat) : TsType → String
     match members with
     | [] => "never"
     | ms => String.intercalate " | " (ms.map (renderTsType indent))
+  | .intersection members =>
+    match members with
+    | [] => "unknown"
+    | ms => String.intercalate " & " (ms.map (renderTsType indent))
   | .object fields =>
     if fields.isEmpty then "{}"
     else
@@ -128,6 +136,7 @@ mutual
     | .array e => collectRefsType e
     | .nullable i => collectRefsType i
     | .union ms => ms.flatMap collectRefsType
+    | .intersection ms => ms.flatMap collectRefsType
     | .object fs => fs.flatMap collectRefsField
     | .ref rf tn => [(rf, tn)]
     | _ => []

@@ -22,7 +22,7 @@ structure Task where
   autoSubmit : Bool := true
   displayPath : String := ""
   langLabel : String := ""
-  timeoutSec : Nat := 60
+  timeoutSec : Nat
 
 /-- Construct a `Task` deriving display metadata from `ToolCommand`. -/
 def Task.ofToolCommand (id : Nat) (tabId : String) (cmd : ToolCommand) (batchId : Nat)

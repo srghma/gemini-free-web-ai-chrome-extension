@@ -15,6 +15,7 @@
 	let queueOpen = $state(false);
 	let logsOpen = $state(false);
 	let settingsOpen = $state(false);
+	let settingsTabId = $state<string | null>(null);
 
 	let followBottom = $state(true);
 	let chatContainer = $state<HTMLElement | null>(null);
@@ -67,7 +68,14 @@
 		onExportTab={(id) => bridge.exportTab(id)}
 		onToggleQueue={() => (queueOpen = !queueOpen)}
 		onToggleLogs={() => (logsOpen = !logsOpen)}
-		onOpenSettings={() => (settingsOpen = true)}
+		onOpenSettings={() => {
+			settingsTabId = bridge.selectedTab?.tabId ?? null;
+			settingsOpen = true;
+		}}
+		onOpenTabSettings={(id) => {
+			settingsTabId = id;
+			settingsOpen = true;
+		}}
 
 	/>
 
@@ -199,11 +207,13 @@
 
 	<SettingsModal
 		open={settingsOpen}
-		selectedTab={bridge.selectedTab}
+		selectedTab={bridge.tabs.find((tab) => tab.tabId === settingsTabId) ?? null}
 		serverConfig={bridge.serverConfig}
 		onClose={() => (settingsOpen = false)}
 		onToggleAutoExec={(id, enabled) => bridge.setAutoExecute(id, enabled)}
 		onUpdateServerConfig={(patch) => bridge.setServerConfig(patch)}
+		onSetChatTimeout={(tabId, timeout, inheritServerDefault) =>
+			bridge.setChatTimeout({ tabId, timeout, inheritServerDefault })}
 	/>
 
 	<ExtractModal

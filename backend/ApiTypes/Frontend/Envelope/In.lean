@@ -21,6 +21,7 @@ public import ApiTypes.Frontend.ClearPromptQueue.In
 public import ApiTypes.Frontend.MoveQueuedPrompt.In
 public import ApiTypes.Frontend.SendQueuedPromptNow.In
 public import ApiTypes.Frontend.SetServerConfig.In
+public import ApiTypes.Frontend.SetChatTimeout.In
 
 @[expose] public section
 
@@ -47,6 +48,7 @@ open ApiTypes.Frontend.ClearPromptQueue
 open ApiTypes.Frontend.MoveQueuedPrompt
 open ApiTypes.Frontend.SendQueuedPromptNow
 open ApiTypes.Frontend.SetServerConfig
+open ApiTypes.Frontend.SetChatTimeout
 
 inductive FrontendWsIn where
   | setCwd (value : SetCwdIn)
@@ -69,6 +71,7 @@ inductive FrontendWsIn where
   | moveQueuedPrompt (value : MoveQueuedPromptIn)
   | sendQueuedPromptNow (value : SendQueuedPromptNowIn)
   | setServerConfig (value : SetServerConfigIn)
+  | setChatTimeout (value : SetChatTimeoutIn)
   deriving Inhabited
 
 def relFile_ApiTypes_Frontend_Envelope_In := "frontend/envelope/in.ts"
@@ -96,6 +99,7 @@ def frontendWsInNamed : TsNamedCodec FrontendWsIn :=
       | .moveQueuedPrompt => moveQueuedPromptInNamed.codec
       | .sendQueuedPromptNow => sendQueuedPromptNowInNamed.codec
       | .setServerConfig => setServerConfigInNamed.codec
+      | .setChatTimeout => setChatTimeoutInNamed.codec
 
 def inDecls : List TsDecl := [frontendWsInNamed.decl]
 

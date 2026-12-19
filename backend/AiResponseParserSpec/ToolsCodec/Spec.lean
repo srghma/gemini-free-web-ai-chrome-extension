@@ -33,7 +33,7 @@ def decodeOk (name : String) (argsJson : String) : Bool :=
   match Json.parse argsJson with
   | .error _ => false
   | .ok args =>
-    match toolCallToEntry { name := name.toSlice, args } with
+    match toolCallToEntry (ValidMinutesDuration.ofHours 1) { name := name.toSlice, args } with
     | .ok _ => true
     | .error _ => false
 

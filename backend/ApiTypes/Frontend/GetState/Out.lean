@@ -3,6 +3,7 @@ module
 public import TsJsonCodecExtra
 public import ApiTypes.Common.Turn.Types
 public import ApiTypes.Common.PreferenceVote.Types
+public import AiResponseParser.ValidMinutesDuration.JsonCodec
 
 @[expose] public section
 
@@ -11,6 +12,10 @@ namespace ApiTypes.Frontend.GetState
 open TsJsonCodecExtra
 open ApiTypes.Common.Turn
 open ApiTypes.Common.PreferenceVote
+open AiResponseParser
+
+def validMinutesDurationTsCodec : TsJsonCodec ValidMinutesDuration :=
+  { codec := validMinutesDurationCodec, ts := .ref "common/valid_minutes_duration.ts" "ValidMinutesDuration" }
 
 structure QueuedPromptItem where
   id : String
@@ -46,7 +51,8 @@ structure ServerConfigDto where
   /-- Delay before auto-clicking the DeepSeek "Continue" button after a
   transient server error ("Servidor no disponible temporalmente"). -/
   deepseekContinueDelayMs : Nat := 3000
-  deriving Repr, BEq, Inhabited
+  defaultTimeout : ValidMinutesDuration
+  deriving Repr, BEq
 
 inductive LogLevel where
   | info
@@ -109,6 +115,7 @@ structure TabSessionDto where
   tasksFailed : Nat
   queueDepth : Nat
   promptQueue : Array QueuedPromptItem
+  timeoutOverride : Option ValidMinutesDuration
   deriving Repr, BEq, Inhabited
 
 structure GetStateOut where
@@ -123,7 +130,7 @@ structure GetStateOut where
   logs : Array LogEntryDto
   codeResults : Array CodeBlockResultDto
   runningBlockIds : Array String
-  deriving Repr, BEq, Inhabited
+  deriving Repr, BEq
 
 def relFile_ApiTypes_Frontend_GetState_Out := "frontend/get_state/out.ts"
 
@@ -169,6 +176,7 @@ def serverConfigDtoNamed : TsNamedCodec ServerConfigDto :=
         <*> (·.promptQueue) ~: prop "promptQueue" promptQueueConfigNamed.codec
         <*> (·.logRotation) ~: prop "logRotation" logRotationConfigNamed.codec
         <*> (·.deepseekContinueDelayMs) ~: propDefaultReq "deepseekContinueDelayMs" 3000 nat
+        <*> (·.defaultTimeout) ~: prop "defaultTimeout" validMinutesDurationTsCodec
 
 def logLevelNamed : TsNamedCodec LogLevel :=
   named relFile_ApiTypes_Frontend_GetState_Out "LogLevel" <|
@@ -242,6 +250,7 @@ def tabSessionDtoNamed : TsNamedCodec TabSessionDto :=
         <*> (·.tasksFailed) ~: prop "tasksFailed" nat
         <*> (·.queueDepth) ~: prop "queueDepth" nat
         <*> (·.promptQueue) ~: prop "promptQueue" (array queuedPromptItemNamed.codec)
+        <*> (·.timeoutOverride) ~: propOptional "timeoutOverride" validMinutesDurationTsCodec
 
 def getStateOutNamed : TsNamedCodec GetStateOut :=
   named relFile_ApiTypes_Frontend_GetState_Out "GetStateOut" <|

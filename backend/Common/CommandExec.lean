@@ -75,7 +75,7 @@ def toolCommandTimeoutSec : ToolCommand → Nat
   | .core (.write ..) | .core (.cd _) | .core (.delete _) => 60
   | .ailib cmd =>
     match cmd with
-    | .run _ timeoutSec .. => timeoutSec
+    | .run _ timeout .. => timeout.minutes * 60
     | .leanBeamEnsure _ timeoutSec => timeoutSec
     | .leanLsp _ _ _ timeoutSec => timeoutSec
     | .groqAgent _ _ _ _ timeoutSec => timeoutSec
@@ -409,9 +409,9 @@ def runAilibCommand (cmd : AilibCommand) (cwd : System.FilePath)
     if skipIfExists && (← target.pathExists) then
       return (okResult s!"SKIPPED (exists): {target}", none)
     return (← execWriteFile cwd (toString path) content, none)
-  | .run cmdStr timeoutSec _ _ _ _ =>
+  | .run cmdStr timeout _ _ _ _ =>
     if dryRun then return (okResult s!"[DRY-RUN] RUN {cmdStr.toString}", none)
-    let r ← runCodeForLang .bash cmdStr.toString cwd.toString (timeoutSec * 1000) cancelToken? onOut onErr
+    let r ← runCodeForLang .bash cmdStr.toString cwd.toString (timeout.minutes * 60 * 1000) cancelToken? onOut onErr
     return (r, none)
   | .git args tail check rtk quiet =>
     let stmt := s!"ailib.git(*{pyStrList args}, tail={tail}, check={pyBool check}, rtk={pyOptBool rtk}, quiet={pyBool quiet})"

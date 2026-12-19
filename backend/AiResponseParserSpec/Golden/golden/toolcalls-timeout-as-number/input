@@ -1,0 +1,32 @@
+```tool_calls
+[
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "pwd && printf '\\n--- execution / autoexec references ---\\n' && rg -n -i 'auto.?exec|execute|commandsToExec|commands_to_exec|runTurnCommands|RunTurnCommands|executeBlock|ExecuteBlock' backend/Server backend/ApiTypes backend/AiResponseParser.lean backend/AiResponseParser",
+      "timeout": 1
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "pwd && printf '\\n--- execution / autoexec references ---\\n' && rg -n -i 'auto.?exec|execute|commandsToExec|commands_to_exec|runTurnCommands|RunTurnCommands|executeBlock|ExecuteBlock' backend/Server backend/ApiTypes backend/AiResponseParser.lean backend/AiResponseParser",
+      "timeout": "1"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "for f in backend/Server/Runner.lean backend/Server/Worker.lean backend/Server/TurnParser.lean backend/Server/Task.lean backend/Server/State.lean backend/Server/TabDispatch.lean backend/ApiTypes/Frontend/RunTurnCommands/In.lean backend/ApiTypes/Frontend/ExecuteBlock/In.lean; do if [ -f \"$f\" ]; then printf '\\n--- %s ---\\n' \"$f\"; sed -n '1,260p' \"$f\"; fi; done",
+      "timeout": 1
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "for f in backend/Server/Runner.lean backend/Server/Worker.lean backend/Server/TurnParser.lean backend/Server/Task.lean backend/Server/State.lean backend/Server/TabDispatch.lean backend/ApiTypes/Frontend/RunTurnCommands/In.lean backend/ApiTypes/Frontend/ExecuteBlock/In.lean; do if [ -f \"$f\" ]; then printf '\\n--- %s ---\\n' \"$f\"; sed -n '1,260p' \"$f\"; fi; done",
+      "timeout": 61
+    }
+  }
+]
+```

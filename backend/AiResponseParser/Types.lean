@@ -1,6 +1,8 @@
 module
 
 public import NonEmpty.StringSlice.Basic
+public import NonEmpty.ListCorrectByConstruction.Basic
+public import Lean.Data.Json
 public import AiResponseParser.ValidMinutesDuration
 public import AiResponseParser.AilibCommand
 public import AiResponseParser.KnownCodeLanguages.Types
@@ -17,7 +19,7 @@ open KnownCodeLanguages
 inductive MaybeLang where
   | known (lang : KnownCodeLang)
   | unknownOrEmpty (lang : String.Slice) -- TODO: ascii without spaces. can be empty String
-  deriving BEq, Inhabited
+  deriving BEq, Hashable, Inhabited
 
 /-- Typed JSON path segment for pointing to faulty tool calls / arguments. -/
 inductive JsonPathSegment where
@@ -44,6 +46,7 @@ structure UnsupportedToolCommand where
   reason : UnsupportedToolReason
   deriving BEq
 
+-- TODO: move out
 /-- Extracted tool call before command mapping (holds parsed `Lean.Json` directly). -/
 structure ExtractedToolCall where
   name : String.Slice
@@ -63,13 +66,13 @@ inductive Command where
       (language : MaybeLang)
   | cd (path : ValidFilePath)
   | delete (path : ValidFilePath)
-  deriving BEq
+  deriving BEq, Hashable
 
 /-- Command inside a `tool_calls` segment (core command or native `ailib` command). -/
 inductive ToolCommand where
   | core (cmd : Command)
   | ailib (cmd : AilibCommand)
-  deriving BEq
+  deriving BEq, Hashable
 
 local instance {ε : Type _} {α : Type _} [BEq ε] [BEq α] : BEq (Except ε α) where
   beq
