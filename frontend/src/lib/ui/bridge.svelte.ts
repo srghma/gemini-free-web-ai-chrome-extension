@@ -6,9 +6,10 @@ import type {
   CodeBlockResultDto,
   GetStateOut,
   LogEntryDto,
-  ServerConfigDto,
-  TabSessionDto,
 } from "../../../../shared/frontend/get_state/out";
+import type { ServerConfigDto } from "../../../../shared/frontend/settings/global";
+import type { TabSessionDto } from "../../../../shared/frontend/settings/chat";
+import type { PromptQueueConfig } from "../../../../shared/frontend/settings/global";
 import type { MoveDirection } from "../../../../shared/frontend/move_queued_prompt/in";
 import type { PlannedWriteItem } from "../../../../shared/frontend/plan_extract/out";
 import type { SelectedBlockInput } from "../../../../shared/frontend/run_turn_commands/in";
@@ -64,6 +65,7 @@ class BridgeUiStore {
   currentTask = $state<ActiveTaskDto | null>(null);
   homeDir = $state("");
   serverConfig = $state<ServerConfigDto>({
+    autoExecute: true,
     batchFailurePolicy: "continueAll",
     maxRpm: 15,
     defaultTimeout: 0 as ValidMinutesDuration,

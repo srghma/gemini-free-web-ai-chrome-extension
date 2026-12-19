@@ -159,9 +159,6 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
     | .ok resolved =>
       let nextCwd := resolved.toString
       discard <| rt.modifyTab inp.tabId fun cur => { cur with cwd := nextCwd }
-      let curSettings ← rt.settings.atomically get
-      let nextSettings ← patchAndSaveSettings rt.config curSettings { cwd := some nextCwd, defaultTimeout := none }
-      rt.settings.atomically (set nextSettings)
       discard <| RuntimeState.sendUiConn conn (.cwdResult { ok := true, tabId := inp.tabId, cwd := nextCwd, error := "" })
       rt.broadcastChatUpdated inp.tabId
       rt.addLog s!"[{inp.tabId}] pwd -> {nextCwd}" .info
@@ -178,9 +175,6 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
         autoExecute := inp.autoExecute
         loopAutodetectionPrevRunData := if inp.autoExecute then .prevRunHadOnlyErrorsOrWasEmpty else cur.loopAutodetectionPrevRunData
         loopAutodetectionPrevRunTurnId := if inp.autoExecute then none else cur.loopAutodetectionPrevRunTurnId }
-    let curSettings ← rt.settings.atomically get
-    let nextSettings ← patchAndSaveSettings rt.config curSettings { autoExecute := some inp.autoExecute, defaultTimeout := none }
-    rt.settings.atomically (set nextSettings)
     rt.addLog s!"[{inp.tabId}] Auto-execute {if inp.autoExecute then "enabled" else "paused"}" .info
     if inp.autoExecute then
       checkAndDispatchSettledTurns rt inp.tabId
@@ -332,6 +326,7 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
   | .setServerConfig inp =>
     let curSettings ← rt.settings.atomically get
     let nextSettings ← patchAndSaveSettings rt.config curSettings {
+      autoExecute := inp.autoExecute
       batchFailurePolicy := inp.batchFailurePolicy
       maxRpm := inp.maxRpm
       promptQueue := inp.promptQueue

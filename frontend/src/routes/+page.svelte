@@ -69,7 +69,7 @@
 		onToggleQueue={() => (queueOpen = !queueOpen)}
 		onToggleLogs={() => (logsOpen = !logsOpen)}
 		onOpenSettings={() => {
-			settingsTabId = bridge.selectedTab?.tabId ?? null;
+			settingsTabId = null;
 			settingsOpen = true;
 		}}
 		onOpenTabSettings={(id) => {
@@ -164,6 +164,7 @@
 					isPrinting={bridge.selectedTab.isPrinting}
 					tabHasActiveTask={bridge.hasActiveTask(bridge.selectedTab.tabId)}
 					showJumpToBottom={!followBottom}
+					promptQueueDelayMs={bridge.selectedTab.promptQueueDelayMs}
 					promptQueue={bridge.selectedTab.promptQueue}
 					promptQueueConfig={bridge.serverConfig.promptQueue}
 					onJumpToBottom={jumpToBottom}

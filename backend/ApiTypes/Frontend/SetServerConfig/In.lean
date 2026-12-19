@@ -30,6 +30,7 @@ structure LogRotationConfigPatch where
   deriving Repr, BEq, Inhabited
 
 structure SetServerConfigIn where
+  autoExecute : Option Bool := none
   batchFailurePolicy : Option BatchFailurePolicy := none
   maxRpm : Option Nat := none
   promptQueue : Option PromptQueueConfigPatch := none
@@ -62,7 +63,8 @@ def setServerConfigInNamed : TsNamedCodec SetServerConfigIn :=
   named relFile_ApiTypes_Frontend_SetServerConfig_In "SetServerConfigIn" <|
     object "SetServerConfigIn" <|
       SetServerConfigIn.mk
-        <$> (·.batchFailurePolicy) ~: propOptional "batchFailurePolicy" batchFailurePolicyNamed.codec
+        <$> (·.autoExecute) ~: propOptional "autoExecute" boolean
+        <*> (·.batchFailurePolicy) ~: propOptional "batchFailurePolicy" batchFailurePolicyNamed.codec
         <*> (·.maxRpm) ~: propOptional "maxRpm" nat
         <*> (·.promptQueue) ~: propOptional "promptQueue" promptQueueConfigPatchNamed.codec
         <*> (·.logRotation) ~: propOptional "logRotation" logRotationConfigPatchNamed.codec

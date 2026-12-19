@@ -1,10 +1,8 @@
 <script lang="ts">
 	import { RotateCcw, Settings, X } from '@lucide/svelte';
 	import type { SetServerConfigIn } from '../../../../shared/frontend/set_server_config/in';
-	import type {
-		ServerConfigDto,
-		TabSessionDto
-	} from '../../../../shared/frontend/get_state/out';
+	import type { ServerConfigDto } from '../../../../shared/frontend/settings/global';
+	import type { TabSessionDto } from '../../../../shared/frontend/settings/chat';
 	import type { ValidMinutesDuration } from '../../../../shared/common/valid_minutes_duration';
 	import { uiConfig } from '../ui/uiConfig.svelte';
 
@@ -67,6 +65,7 @@
 			</header>
 
 			<div class="max-h-[75vh] space-y-4 overflow-y-auto p-4 text-xs">
+				{#if !selectedTab}
 				<section class="space-y-2">
 					<h3 class="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
 						UI Display
@@ -113,6 +112,7 @@
 						/>
 					</label>
 				</section>
+				{/if}
 
 				<section class="space-y-2">
 					<h3 class="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
@@ -120,8 +120,8 @@
 					</h3>
 
 					{#if selectedTab}
-						<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
-							<span class="text-zinc-200">Auto-Execute for active tab ({selectedTab.title})</span>
+						<label class="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 {selectedTab.autoExecute !== serverConfig.autoExecute ? 'border-amber-700/70 bg-amber-950/30' : 'border-zinc-800/80 bg-zinc-900/50'}">
+							<span class="text-zinc-200">Auto-Execute for this chat</span>
 							<input
 								type="checkbox"
 								checked={selectedTab.autoExecute}
@@ -135,6 +135,16 @@
 						</label>
 					{/if}
 
+					{#if !selectedTab}
+					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+						<div>
+							<div class="text-zinc-200">Auto-execute by default for new chats</div>
+							<div class="text-[10px] text-zinc-500">Existing chats keep their own setting</div>
+						</div>
+						<input type="checkbox" checked={serverConfig.autoExecute}
+							onchange={(e) => onUpdateServerConfig({ autoExecute: (e.currentTarget as HTMLInputElement).checked })}
+							class="h-4 w-4 accent-emerald-500" />
+					</label>
 					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
 						<div>
 							<div class="text-zinc-200">Global default timeout</div>
@@ -147,6 +157,7 @@
 							}}
 							class="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100" />
 					</label>
+					{/if}
 
 					{#if selectedTab}
 						{@const inheritsTimeout = selectedTab.timeoutOverride == null}
@@ -157,7 +168,7 @@
 								class="h-4 w-4 accent-indigo-500" />
 						</label>
 						{#if !inheritsTimeout}
-							<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
+							<label class="flex items-center justify-between gap-2 rounded-lg border border-amber-700/70 bg-amber-950/30 px-3 py-2">
 								<span class="text-zinc-200">Chat timeout</span>
 								<input type="text" value={formatDuration(selectedTab.timeoutOverride ?? serverConfig.defaultTimeout)}
 									onchange={(e) => {
@@ -169,6 +180,7 @@
 						{/if}
 					{/if}
 
+					{#if !selectedTab}
 					<label class="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/50 px-3 py-2">
 						<div>
 							<div class="text-zinc-200">After a command fails</div>
@@ -207,8 +219,10 @@
 							class="w-20 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right font-mono text-zinc-100 focus:border-indigo-500 focus:outline-none"
 						/>
 					</label>
+					{/if}
 				</section>
 
+				{#if !selectedTab}
 				<section class="space-y-2">
 					<h3 class="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
 						Prompt Queue
@@ -285,7 +299,9 @@
 						/>
 					</label>
 				</section>
+				{/if}
 
+				{#if !selectedTab}
 				<section class="space-y-2">
 					<h3 class="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
 						Log Rotation
@@ -342,16 +358,22 @@
 						/>
 					</label>
 				</section>
+				{/if}
 			</div>
 
 			<footer class="flex items-center justify-between border-t border-zinc-800 px-4 py-2.5">
+				{#if selectedTab && (selectedTab.timeoutOverride != null || selectedTab.autoExecute !== serverConfig.autoExecute)}
 				<button
 					type="button"
-					onclick={() => uiConfig.reset()}
+					onclick={() => {
+						if (selectedTab!.timeoutOverride != null) onSetChatTimeout(selectedTab!.tabId, serverConfig.defaultTimeout, true);
+						if (selectedTab!.autoExecute !== serverConfig.autoExecute) onToggleAutoExec(selectedTab!.tabId, serverConfig.autoExecute);
+					}}
 					class="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200"
 				>
-					<RotateCcw class="h-3.5 w-3.5" /> Reset Defaults
+					<RotateCcw class="h-3.5 w-3.5" /> Reset to current global settings
 				</button>
+				{:else}<span></span>{/if}
 				<button
 					type="button"
 					onclick={onClose}

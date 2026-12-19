@@ -29,6 +29,8 @@ public import ApiTypes.Frontend.ExecuteBlock.Out
 public import ApiTypes.Frontend.ExportTab.In
 public import ApiTypes.Frontend.ExportTab.Out
 public import ApiTypes.Frontend.GetState.Out
+public import ApiTypes.Frontend.GetState.GlobalSettings
+public import ApiTypes.Frontend.GetState.ChatSettings
 public import ApiTypes.Frontend.ListDirs.In
 public import ApiTypes.Frontend.ListDirs.Out
 public import ApiTypes.Frontend.MoveQueuedPrompt.In
@@ -78,6 +80,8 @@ def allTsDecls : List TsJsonCodecExtra.TsDecl :=
   ++ ApiTypes.Extension.SelectVariant.decls
   ++ ApiTypes.Extension.TriggerExport.decls
   ++ ApiTypes.Frontend.GetState.outDecls
+  ++ ApiTypes.Frontend.GetState.globalSettingsOutDecls
+  ++ ApiTypes.Frontend.GetState.chatSettingsOutDecls
   ++ ApiTypes.Frontend.SetCwd.inDecls
   ++ ApiTypes.Frontend.SetCwd.outDecls
   ++ ApiTypes.Frontend.SetAutoExecute.inDecls

@@ -73,6 +73,12 @@ def bumpPromptQueueGen (rt : RuntimeState) (tabId : String) : IO Nat :=
 def cancelPromptQueueTimer (rt : RuntimeState) (tabId : String) : IO Unit :=
   discard <| bumpPromptQueueGen rt tabId
 
+def setPromptQueueDelayStatus (rt : RuntimeState) (tabId : String) (delayMs : Option Nat) : IO Unit := do
+  let some tab ← rt.getTab? tabId | return
+  if tab.promptQueueDelayMs == delayMs then return
+  discard <| rt.modifyTab tabId fun cur => { cur with promptQueueDelayMs := delayMs }
+  rt.broadcastChatUpdated tabId
+
 def isCurrentGen (rt : RuntimeState) (tabId : String) (gen : Nat) : IO Bool :=
   rt.promptQueueGen.atomically do
     let list ← get
@@ -101,6 +107,7 @@ mutual
     match decideQueueDrain timeout t s.promptQueue hasBatch with
     | .skip =>
       cancelPromptQueueTimer rt tabId
+      setPromptQueueDelayStatus rt tabId none
     | _ =>
       let alreadyScheduled ← rt.promptQueueGen.atomically do
         let list ← get
@@ -109,6 +116,7 @@ mutual
         return
       let gen ← bumpPromptQueueGen rt tabId
       let delayMs := s.promptQueue.delayMs
+      setPromptQueueDelayStatus rt tabId (if delayMs > 0 then some delayMs else none)
       spawnDrainTimer rt tabId gen delayMs
 
   partial def spawnDrainTimer (rt : RuntimeState) (tabId : String) (gen delayMs : Nat) :
@@ -124,6 +132,7 @@ mutual
   partial def drainPromptQueueNow (rt : RuntimeState) (tabId : String) (gen : Nat) :
       IO Unit := do
     if !(← isCurrentGen rt tabId gen) then return
+    setPromptQueueDelayStatus rt tabId none
     let some t ← rt.getTab? tabId | return
     let s ← rt.settings.atomically get
     let timeout ← rt.effectiveTimeout t

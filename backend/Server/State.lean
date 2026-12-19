@@ -66,6 +66,8 @@ structure TabState where
   tasksFailed : Nat := 0
   lastCommandFailed : Bool := false
   promptQueue : Array QueuedPromptItem := #[]
+  /-- A server-scheduled auto-send delay currently in progress. -/
+  promptQueueDelayMs : Option Nat := none
   deriving Inhabited
 
 structure BatchTracker where
@@ -369,7 +371,8 @@ def buildTabDto (q : QueueState) (curTask : Option ActiveTaskDto)
     tasksFailed := t.tasksFailed
     queueDepth := tabPending + tabRunning
     promptQueue := t.promptQueue
-    timeoutOverride := t.timeoutOverride }
+    timeoutOverride := t.timeoutOverride
+    promptQueueDelayMs := t.promptQueueDelayMs }
 
 def RuntimeState.effectiveTimeout (rt : RuntimeState) (t : TabState) : IO ValidMinutesDuration := do
   let s ← rt.settings.atomically get
@@ -434,6 +437,7 @@ def RuntimeState.toGetStateOut (rt : RuntimeState) : IO GetStateOut := do
   let failurePolicy ← rt.batchFailurePolicy.get
   let rpm ← rt.maxRpm.get
   let serverCfg : ServerConfigDto := {
+    autoExecute := s.autoExecute
     batchFailurePolicy := failurePolicy
     maxRpm := rpm
     promptQueue := s.promptQueue

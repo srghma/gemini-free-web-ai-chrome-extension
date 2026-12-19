@@ -4,6 +4,8 @@ public import TsJsonCodecExtra
 public import ApiTypes.Common.Turn.Types
 public import ApiTypes.Common.PreferenceVote.Types
 public import AiResponseParser.ValidMinutesDuration.JsonCodec
+public import ApiTypes.Frontend.GetState.GlobalSettings
+public import ApiTypes.Frontend.GetState.ChatSettings
 
 @[expose] public section
 
@@ -16,43 +18,6 @@ open AiResponseParser
 
 def validMinutesDurationTsCodec : TsJsonCodec ValidMinutesDuration :=
   { codec := validMinutesDurationCodec, ts := .ref "common/valid_minutes_duration.ts" "ValidMinutesDuration" }
-
-structure QueuedPromptItem where
-  id : String
-  text : String
-  createdAt : String
-  deriving Repr, BEq, Inhabited
-
-structure PromptQueueConfig where
-  autoSend : Bool := true
-  onlyIfNoCommands : Bool := true
-  combineAll : Bool := false
-  delayMs : Nat := 500
-  pauseOnError : Bool := true
-  deriving Repr, BEq, Inhabited
-
-structure LogRotationConfig where
-  maxLines : Nat := 1000000
-  maxChars : Nat := 50000000
-  maxBackups : Nat := 3
-  deriving Repr, BEq, Inhabited
-
-inductive BatchFailurePolicy where
-  | continueAll
-  | skipUnsafeScripts
-  | stopAll
-  deriving Repr, BEq, Inhabited
-
-structure ServerConfigDto where
-  batchFailurePolicy : BatchFailurePolicy := .continueAll
-  maxRpm : Nat := 15
-  promptQueue : PromptQueueConfig := {}
-  logRotation : LogRotationConfig := {}
-  /-- Delay before auto-clicking the DeepSeek "Continue" button after a
-  transient server error ("Servidor no disponible temporalmente"). -/
-  deepseekContinueDelayMs : Nat := 3000
-  defaultTimeout : ValidMinutesDuration
-  deriving Repr, BEq
 
 inductive LogLevel where
   | info
@@ -97,27 +62,6 @@ structure CodeBlockResultDto where
   formattedReply : Option String := none
   deriving Repr, BEq, Inhabited
 
-structure TabSessionDto where
-  tabId : String
-  createdAt : Nat := 0
-  provider : Option String := none
-  title : String
-  isPrinting : Bool
-  buttonLabel : String
-  promptText : String
-  cwd : String
-  autoExecute : Bool
-  lastSeen : String
-  turns : Array ExtractedTurn
-  parsedTurns : Array ParsedTurnDto := #[]
-  pendingVariantChoice : Option PreferenceVoteData := none
-  tasksCompleted : Nat
-  tasksFailed : Nat
-  queueDepth : Nat
-  promptQueue : Array QueuedPromptItem
-  timeoutOverride : Option ValidMinutesDuration
-  deriving Repr, BEq, Inhabited
-
 structure GetStateOut where
   version : Nat
   tasksCompleted : Nat
@@ -133,50 +77,6 @@ structure GetStateOut where
   deriving Repr, BEq
 
 def relFile_ApiTypes_Frontend_GetState_Out := "frontend/get_state/out.ts"
-
-def queuedPromptItemNamed : TsNamedCodec QueuedPromptItem :=
-  named relFile_ApiTypes_Frontend_GetState_Out "QueuedPromptItem" <|
-    object "QueuedPromptItem" <|
-      QueuedPromptItem.mk
-        <$> (·.id) ~: prop "id" string
-        <*> (·.text) ~: prop "text" string
-        <*> (·.createdAt) ~: prop "createdAt" string
-
-def promptQueueConfigNamed : TsNamedCodec PromptQueueConfig :=
-  named relFile_ApiTypes_Frontend_GetState_Out "PromptQueueConfig" <|
-    object "PromptQueueConfig" <|
-      PromptQueueConfig.mk
-        <$> (·.autoSend) ~: prop "autoSend" boolean
-        <*> (·.onlyIfNoCommands) ~: prop "onlyIfNoCommands" boolean
-        <*> (·.combineAll) ~: prop "combineAll" boolean
-        <*> (·.delayMs) ~: prop "delayMs" nat
-        <*> (·.pauseOnError) ~: prop "pauseOnError" boolean
-
-def logRotationConfigNamed : TsNamedCodec LogRotationConfig :=
-  named relFile_ApiTypes_Frontend_GetState_Out "LogRotationConfig" <|
-    object "LogRotationConfig" <|
-      LogRotationConfig.mk
-        <$> (·.maxLines) ~: prop "maxLines" nat
-        <*> (·.maxChars) ~: prop "maxChars" nat
-        <*> (·.maxBackups) ~: prop "maxBackups" nat
-
-def batchFailurePolicyNamed : TsNamedCodec BatchFailurePolicy :=
-  named relFile_ApiTypes_Frontend_GetState_Out "BatchFailurePolicy" <|
-    tsEnumCodec BatchFailurePolicy
-      | .continueAll => "continueAll"
-      | .skipUnsafeScripts => "skipUnsafeScripts"
-      | .stopAll => "stopAll"
-
-def serverConfigDtoNamed : TsNamedCodec ServerConfigDto :=
-  named relFile_ApiTypes_Frontend_GetState_Out "ServerConfigDto" <|
-    object "ServerConfigDto" <|
-      ServerConfigDto.mk
-        <$> (·.batchFailurePolicy) ~: prop "batchFailurePolicy" batchFailurePolicyNamed.codec
-        <*> (·.maxRpm) ~: prop "maxRpm" nat
-        <*> (·.promptQueue) ~: prop "promptQueue" promptQueueConfigNamed.codec
-        <*> (·.logRotation) ~: prop "logRotation" logRotationConfigNamed.codec
-        <*> (·.deepseekContinueDelayMs) ~: propDefaultReq "deepseekContinueDelayMs" 3000 nat
-        <*> (·.defaultTimeout) ~: prop "defaultTimeout" validMinutesDurationTsCodec
 
 def logLevelNamed : TsNamedCodec LogLevel :=
   named relFile_ApiTypes_Frontend_GetState_Out "LogLevel" <|
@@ -229,29 +129,6 @@ def codeBlockResultDtoNamed : TsNamedCodec CodeBlockResultDto :=
         <*> (·.path) ~: prop "path" string
         <*> (·.formattedReply) ~: propOptional "formattedReply" string
 
-def tabSessionDtoNamed : TsNamedCodec TabSessionDto :=
-  named relFile_ApiTypes_Frontend_GetState_Out "TabSessionDto" <|
-    object "TabSessionDto" <|
-      TabSessionDto.mk
-        <$> (·.tabId) ~: prop "tabId" string
-        <*> (·.createdAt) ~: propDefaultReq "createdAt" 0 nat
-        <*> (·.provider) ~: propOptional "provider" string
-        <*> (·.title) ~: prop "title" string
-        <*> (·.isPrinting) ~: prop "isPrinting" boolean
-        <*> (·.buttonLabel) ~: prop "buttonLabel" string
-        <*> (·.promptText) ~: prop "promptText" string
-        <*> (·.cwd) ~: prop "cwd" string
-        <*> (·.autoExecute) ~: prop "autoExecute" boolean
-        <*> (·.lastSeen) ~: prop "lastSeen" string
-        <*> (·.turns) ~: prop "turns" (array extractedTurnNamed.codec)
-        <*> (·.parsedTurns) ~: propDefaultReq "parsedTurns" #[] (array parsedTurnDtoNamed.codec)
-        <*> (·.pendingVariantChoice) ~: prop "pendingVariantChoice" (nullable preferenceVoteDataNamed.codec)
-        <*> (·.tasksCompleted) ~: prop "tasksCompleted" nat
-        <*> (·.tasksFailed) ~: prop "tasksFailed" nat
-        <*> (·.queueDepth) ~: prop "queueDepth" nat
-        <*> (·.promptQueue) ~: prop "promptQueue" (array queuedPromptItemNamed.codec)
-        <*> (·.timeoutOverride) ~: propOptional "timeoutOverride" validMinutesDurationTsCodec
-
 def getStateOutNamed : TsNamedCodec GetStateOut :=
   named relFile_ApiTypes_Frontend_GetState_Out "GetStateOut" <|
     object "GetStateOut" <|
@@ -269,17 +146,11 @@ def getStateOutNamed : TsNamedCodec GetStateOut :=
         <*> (·.runningBlockIds) ~: prop "runningBlockIds" (array string)
 
 def outDecls : List TsDecl := [
-  queuedPromptItemNamed.decl,
-  promptQueueConfigNamed.decl,
-  logRotationConfigNamed.decl,
-  batchFailurePolicyNamed.decl,
-  serverConfigDtoNamed.decl,
   logLevelNamed.decl,
   logEntryDtoNamed.decl,
   activeTaskDtoNamed.decl,
   codeBlockActionNamed.decl,
   codeBlockResultDtoNamed.decl,
-  tabSessionDtoNamed.decl,
   getStateOutNamed.decl
 ]
 

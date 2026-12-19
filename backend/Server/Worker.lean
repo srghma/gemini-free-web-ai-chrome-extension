@@ -155,9 +155,6 @@ def finishTask (rt : RuntimeState) (task : Task) (r : TaskResult) (newCwd? : Opt
   if let some nextCwd := newCwd? then
     if r'.exitCode == 0 && !isCancelled then
       discard <| rt.modifyTab task.tabId fun cur => { cur with cwd := nextCwd }
-      let curSettings ← rt.settings.atomically get
-      let nextSettings ← patchAndSaveSettings rt.config curSettings { cwd := some nextCwd, defaultTimeout := none }
-      rt.settings.atomically (set nextSettings)
 
   rt.currentTask.atomically (set (none : Option ActiveTaskDto))
   rt.queue.atomically (modify (complete · r'))

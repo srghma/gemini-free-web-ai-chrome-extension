@@ -14,7 +14,8 @@
 		Zap
 	} from '@lucide/svelte';
 	import { assertNever } from '../../../../core/asserts';
-	import type { ActiveTaskDto, TabSessionDto } from '../../../../shared/frontend/get_state/out';
+	import type { ActiveTaskDto } from '../../../../shared/frontend/get_state/out';
+	import type { TabSessionDto } from '../../../../shared/frontend/settings/chat';
 
 	type Provider = 'aistudio' | 'qwen' | 'deepseek' | 'chatgpt';
 

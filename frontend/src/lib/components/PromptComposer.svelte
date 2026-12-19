@@ -9,13 +9,15 @@
 		Trash2,
 		X
 	} from '@lucide/svelte';
-	import type { PromptQueueConfig, QueuedPromptItem } from '../../../../shared/frontend/get_state/out';
+	import type { PromptQueueConfig } from '../../../../shared/frontend/settings/global';
+	import type { QueuedPromptItem } from '../../../../shared/frontend/settings/chat';
 
 	interface Props {
 		tabId: string;
 		isPrinting: boolean;
 		tabHasActiveTask: boolean;
 		showJumpToBottom: boolean;
+		promptQueueDelayMs?: number;
 		promptQueue: QueuedPromptItem[];
 		promptQueueConfig: PromptQueueConfig;
 		onJumpToBottom: () => void;
@@ -34,6 +36,7 @@
 		isPrinting,
 		tabHasActiveTask,
 		showJumpToBottom,
+		promptQueueDelayMs,
 		promptQueue,
 		promptQueueConfig,
 		onJumpToBottom,
@@ -52,6 +55,21 @@
 	let textareaEl = $state<HTMLTextAreaElement | null>(null);
 	let editingId = $state<string | null>(null);
 	let editingText = $state('');
+	let delayRemainingMs = $state(0);
+
+	$effect(() => {
+		const delayMs = promptQueueDelayMs;
+		if (delayMs == null || delayMs <= 0) {
+			delayRemainingMs = 0;
+			return;
+		}
+		const deadline = Date.now() + delayMs;
+		delayRemainingMs = delayMs;
+		const timer = setInterval(() => {
+			delayRemainingMs = Math.max(0, deadline - Date.now());
+		}, 50);
+		return () => clearInterval(timer);
+	});
 
 	const text = $derived(drafts[tabId] ?? '');
 	const isBusy = $derived(isPrinting || tabHasActiveTask);
@@ -116,6 +134,14 @@
 						<span class="font-semibold text-indigo-300">
 							Queued Prompts ({promptQueue.length})
 						</span>
+						{#if promptQueueDelayMs != null && promptQueueDelayMs > 0}
+							<svg class="h-4 w-4 -rotate-90" viewBox="0 0 20 20" role="img" aria-label="Waiting before auto-send">
+								<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2" class="text-zinc-700" />
+								<circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" stroke-width="2"
+									class="text-indigo-400 transition-[stroke-dashoffset] duration-75"
+									stroke-dasharray="50.27" stroke-dashoffset={50.27 * (1 - Math.max(0, delayRemainingMs) / promptQueueDelayMs)} />
+							</svg>
+						{/if}
 						<label class="inline-flex items-center gap-1.5 text-[11px] text-zinc-300">
 							<input
 								type="checkbox"

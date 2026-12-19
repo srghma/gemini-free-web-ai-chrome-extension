@@ -50,7 +50,8 @@ def defaultSettings (fallbackCwd : String) (defaultTimeout : ValidMinutesDuratio
     defaultTimeout := defaultTimeout }
 
 def PersistedDefaultSettings.toServerConfigDto (s : PersistedDefaultSettings) : ServerConfigDto :=
-  { batchFailurePolicy := s.batchFailurePolicy
+  { autoExecute := s.autoExecute
+    batchFailurePolicy := s.batchFailurePolicy
     maxRpm := s.maxRpm
     promptQueue := s.promptQueue
     logRotation := s.logRotation
