@@ -8,39 +8,38 @@ namespace AiResponseParser
 
 open NonEmpty.ListCorrectByConstruction
 
+def Except.mapM {m : Type _ → Type _} [Monad m] {ε α β : Type _}
+    (f : α → m β) : Except ε α → m (Except ε β)
+  | .error err => pure (.error err)
+  | .ok val => .ok <$> f val
+
+def consumeNextM {α β : Type} (xs : Array α) (f : α → Option β) : StateT Nat Option β := do
+  let idx ← get
+  let x ← xs[idx]?
+  let y ← f x
+  set (idx + 1)
+  pure y
+
+def runConsumingAll {α β : Type} (xs : Array α) (act : StateT Nat Option β) : Option β := do
+  let (val, idx) ← act.run 0
+  if idx == xs.size then some val else none
+
 def FulfilledPlan.ofPlanAndResults (plan : Plan)
-    (results : Array FulfilledToolCommand) : Option FulfilledPlan := Id.run do
-  let mut itemsRev : List (Except ErroredSegment FulfilledCommandsFromSegment) := []
-  let mut resultIndex := 0
-  for item in plan do
-    match item with
-    | .error err => itemsRev := .error err :: itemsRev
-    | .ok (.command _) =>
-      match results[resultIndex]? with
-      | some (FulfilledToolCommand.core fulfilled) =>
-        itemsRev := .ok (.command fulfilled) :: itemsRev
-        resultIndex := resultIndex + 1
-      | _ => return none
-    | .ok (.toolCalls commands) =>
-      let mut fulfilledRev : List (Except UnsupportedToolCommand FulfilledToolCommand) := []
-      for entry in commands.toList do
-        match entry with
-        | .error err => fulfilledRev := .error err :: fulfilledRev
-        | .ok expected =>
-          let some actual := results[resultIndex]? | return none
-          let shapeMatches := match expected, actual with
-            | .core _, FulfilledToolCommand.core _ => true
-            | .ailib _, FulfilledToolCommand.ailib _ => true
-            | _, _ => false
-          if !shapeMatches then return none
-          fulfilledRev := .ok actual :: fulfilledRev
-          resultIndex := resultIndex + 1
-      let fulfilledList := fulfilledRev.reverse
-      let some head := fulfilledList.head? | return none
-      itemsRev := .ok (.toolCalls ⟨head, fulfilledList.drop 1⟩) :: itemsRev
-  if resultIndex != results.size then return none
-  match itemsRev.reverse with
-  | [] => return none
-  | head :: tail => return some ⟨head, tail⟩
+    (results : Array FulfilledToolCommand) : Option FulfilledPlan :=
+  runConsumingAll results do
+    let items : List (Except ErroredSegment FulfilledCommandsFromSegment) ←
+      plan.mapM (Except.mapM fun
+        | .command _ =>
+          .command <$> consumeNextM results fun
+            | .core fulfilled => some fulfilled
+            | _ => none
+        | .toolCalls commands =>
+          .toolCalls <$> commands.mapM (Except.mapM fun expected =>
+            consumeNextM results fun actual =>
+              match expected, actual with
+              | .core _, .core _
+              | .ailib _, .ailib _ => some actual
+              | _, _ => none))
+    NonEmptyList.fromList? items
 
 end AiResponseParser
