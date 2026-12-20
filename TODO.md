@@ -1,21 +1,233 @@
-1. there was this problem
+1. one time I got
 
-on deepseek we should handle the continue button (extension should click on it automatically after waiting 3 seconds (should be globally configurable))
+cd backend && lake exe server --port 5173 --static-dir ../frontend/build
+[server] starting on http://127.0.0.1:5173 (static=/home/srghma/projects/gemini-free-web-ai/frontend/build, state=/home/srghma/.local/state/gemini-bridge)
+serving (concurrent, keep-alive) on http://127.0.0.1:5173/
+[State] Failed to send message to UI socket 1: resource vanished (error code: 32, broken pipe)
 
-<div class="ds-flex _0a3d93b" style="align-items: center; gap: 10px; flex-wrap: wrap-reverse;"><div class="ds-flex _965abe9 _54866f7" style="align-items: center; gap: 10px;"><div role="button" class="ds-button ds-button--iconLabelTertiary ds-button--icon ds-button--capsule ds-button--xs ds-button--icon-relative-l db183363" tabindex="0"><div class="ds-button__background"></div><div class="ds-button__icon ds-button__icon--last-child"><div class="ds-cross-fade"><span aria-hidden="true" class="_3ec07d9 ea97c74a"></span></div></div></div><div aria-disabled="false" role="button" class="ds-button ds-button--iconLabelTertiary ds-button--icon ds-button--capsule ds-button--xs ds-button--icon-relative-l db183363" tabindex="0"><div class="ds-button__background"></div><div class="ds-button__icon ds-button__icon--last-child"><span aria-hidden="true" class="_3ec07d9 _2d88257"></span></div></div><div role="button" class="ds-button ds-button--iconLabelTertiary ds-button--icon ds-button--capsule ds-button--xs ds-button--icon-relative-l db183363" tabindex="0"><div class="ds-button__background"></div><div class="ds-button__icon ds-button__icon--last-child"><span aria-hidden="true" class="_3ec07d9 e996ff6d"></span></div></div><div role="button" class="ds-button ds-button--iconLabelTertiary ds-button--icon ds-button--capsule ds-button--xs ds-button--icon-relative-l db183363" tabindex="0"><div class="ds-button__background"></div><div class="ds-button__icon ds-button__icon--last-child"><span aria-hidden="true" class="_3ec07d9 _95fcad4"></span></div></div><div role="button" class="ds-button ds-button--iconLabelTertiary ds-button--icon ds-button--capsule ds-button--xs ds-button--icon-relative-l db183363" tabindex="0"><div class="ds-button__background"></div><div class="ds-button__icon ds-button__icon--last-child"><span aria-hidden="true" class="_3ec07d9 _878ccd3"></span></div></div><div aria-label="Consumo de esta ronda" aria-expanded="false" role="button" class="ds-button ds-button--iconLabelTertiary ds-button--icon ds-button--capsule ds-button--xs ds-button--icon-relative-l db183363" tabindex="0"><span aria-hidden="true" class="_2ee987f"></span><div class="ds-button__background"></div><div class="ds-button__icon ds-button__icon--last-child"><span aria-hidden="true" class="_3ec07d9 _6d82c3b"></span></div></div></div><div style="flex: 1 1 0%;"></div><div class="_8e85838"><div role="button" class="ds-button ds-button--outlinedNeutral ds-button--outlined ds-button--capsule ds-button--s ds-button--icon-relative-m ds-button--min-width _6eef0b0" tabindex="0"><div class="ds-button__background"></div><div class="ds-button__border"></div><span class="ds-button__content">Continuar</span></div></div></div>
+and on web in chrome
 
-bc rn error
-Error: [Bridge] deepseek parser returned 0 candidates (8252 chars)
-{
-    "tail": "t_status\ndata: {\"generated_at\":1797550771.267,\"mute\":null,\"quotas\":[]}\n\ndata: {\"p\":\"response/status\",\"o\":\"SET\",\"v\":\"INCOMPLETE\"}\n\nevent: hint\ndata: {\"type\":\"error\",\"content\":\"Servidor no disponible temporalmente.\",\"clear_response\":false,\"finish_reason\":\"generation_err\"}\n\nevent: update_session\ndata: {\"updated_at\":1797550771.272054}\n\nevent: close\ndata: {\"click_behavior\":\"none\",\"auto_resume\":false}\n\n"
-}
+500
+Internal Error
 
-check the current solution.
+in devtools console I see
 
-2. it is possible that deepseek generated only thinking without any response - in this case extension should send that latest generated thinking
+app.Di0VnW4a.js:2 Error: https://svelte.dev/e/each_key_duplicate
+    at CQX-zvY3.js:3:3463
+    at CQX-zvY3.js:3:3512
+    at gc (CQX-zvY3.js:1:19487)
+    at ul (CQX-zvY3.js:1:22933)
+    at pa (CQX-zvY3.js:1:13952)
+    at io (CQX-zvY3.js:1:14808)
+    at ph (CQX-zvY3.js:3:2904)
+    at P (2.DxN7rdjk.js:108:3546)
+    at CQX-zvY3.js:2:1699
+    at gc (CQX-zvY3.js:1:19487)
+handleError	@	app.Di0VnW4a.js:2
 
-wanna I run some js on already existing chat https://chat.deepseek.com/a/chat/s/ab7ba907-7daf-4dfa-9bfd-647d0813873b (which currently in "only thinking + continue button" state)
+at this func
 
-3. need to make this test pass
+```js
+    var _ = {
+        effect: io( () => {
+            var e = ++p === 1
+              , c = q(d)
+              , g = c.length;
+            let _ = !1;
+            T && ce(o) === `[!` != (g === 0) && (o = se(),
+            O(o),
+            E(!1),
+            _ = !0);
+            for (var v = new Set, y = N, b = _u() || !1, x = 0; x < g; x += 1) {
+                T && X(D) === 8 && dd(D) === `]` && (o = D,
+                _ = !0,
+                E(!1));
+                var ee = c[x]
+                  , S = r(ee, x)
+                  , C = e ? null : s.get(S);
+                C ? (C.v && fr(C.v, ee),
+                C.i && fr(C.i, x),
+                b && y.unskip_effect(C.e)) : (C = gh(s, e ? o : fh(), ee, S, x, i, t, n),
+                e || (C.e.f |= l),
+                b && y.unskip_new_effect(C.e),
+                s.set(S, C)),
+                v.add(S)
+            }
+            if (g === 0 && a && !u && (e ? u = L( () => a(o)) : (u = L( () => a(fh())),
+            u.f |= l,
+            b && y.unskip_new_effect(u))),
+            b && u !== null && (g === 0 ? y.unskip_effect(u) : y.skip_effect(u)),
+            g > v.size && function(e, t, n) {
+                throw Error(`https://svelte.dev/e/each_key_duplicate`)
+            }(``, ``, ``),
+```
 
-==== FILE: backend/AiResponseParserSpec/Golden/golden/toolcalls-deepseek-realworld/expected ====
+when interacted with chatgpt
+
+sun 20/12 12:35
+
+though the autoexec continued to work
+
+why did it happen? in logs I didnt find anything by "resource vanished" or "socket". why could it happen? how to show to stderr next time it will happen more info
+
+2.
+
+ON WEB GENERATED RESPONSE WAS
+
+```
+[
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== PAGE 1 =====' && sed -n '1,115p' src/routes/+page.svelte && echo '===== PAGE 2 =====' && sed -n '116,240p' src/routes/+page.svelte && echo '===== LINKS 1 =====' && sed -n '1,100p' src/lib/utils/links.ts && echo '===== LINKS 2 =====' && sed -n '101,220p' src/lib/utils/links.ts",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== ROUTE =====' && cat src/routes/open-local/+server.ts && echo '===== LAYOUT =====' && cat src/routes/+layout.svelte && echo '===== DRAWER =====' && sed -n '1,180p' src/lib/components/LogicDetailDrawer.svelte && echo '===== MATRIX SCRIPT =====' && sed -n '1,190p' src/lib/components/LogicMatrixTable.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== TREE HEAD INFO =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json | sed -n '1,100p' && echo '===== TREE DATA STRUCTURE =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json | sed -n '1,100p' && echo '===== DOCUMENT 01 FULL =====' && cat docs/01-all-logics.md",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== DOCUMENT 02 FULL =====' && cat docs/02-all-logics-table.md && echo '===== UNITY DIAGRAM =====' && sed -n '1,180p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/RequestProject/Logics/Diagram.lean && echo '===== UNITY GRAMMARS =====' && sed -n '40,105p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/map-of-grammars.typ",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== FILTER AREA =====' && sed -n '1,150p' src/lib/components/LogicMatrixTable.svelte && echo '===== APP FILTERS =====' && sed -n '1,193p' src/routes/+page.svelte && echo '===== PAGE FILTER CHECK =====' && rg -n 'checkbox|Linear only|linear' src/**/*.svelte",
+      "timeout": "2m"
+    }
+  }
+]
+```
+
+```
+[
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,220p' src/lib/utils/links.ts && sed -n '1,220p' src/routes/open-local/+server.ts && sed -n '1,220p' src/routes/+page.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,180p' src/lib/components/LogicMatrixTable.svelte && sed -n '1,100p' src/lib/components/LogicDetailDrawer.svelte && sed -n '1,100p' src/lib/components/RepoTreeExplorer.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json | sed -n '1,100p' && echo '===== TREE DATA SHAPE =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json | sed -n '1,70p' && echo '===== UNITY FORMULAS =====' && sed -n '1,240p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/RequestProject/Logics/Formulas.lean",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,190p' docs/01-all-logics.md && echo '===== TABLE =====' && cat docs/02-all-logics-table.md && echo '===== MATRIX FILTER =====' && rg -n -C 3 'checkbox|Linear only|linearOnly|linear' src/lib/components/LogicMatrixTable.svelte src/routes/+page.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json > /tmp/logic-info-original.json && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json > /tmp/logic-tree-original.json && python - <<'PY'\nimport json\nfor p in ['/tmp/logic-info-original.json','/tmp/logic-tree-original.json']:\n d=json.load(open(p)); print('\\n',p, type(d).__name__, list(d) if isinstance(d,dict) else len(d));\n if isinstance(d,dict):\n  for k,v in d.items(): print(k, type(v).__name__, len(v) if hasattr(v,'__len__') else v)\nPY",
+      "timeout": "2m"
+    }
+  }
+]
+```
+
+BUT EXTENSION SENT TO SERVER THE
+
+[
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== PAGE 1 =====' && sed -n '1,115p' src/routes/+page.svelte && echo '===== PAGE 2 =====' && sed -n '116,240p' src/routes/+page.svelte && echo '===== LINKS 1 =====' && sed -n '1,100p' src/lib/utils/links.ts && echo '===== LINKS 2 =====' && sed -n '101,220p' src/lib/utils/links.ts",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== ROUTE =====' && cat src/routes/open-local/+server.ts && echo '===== LAYOUT =====' && cat src/routes/+layout.svelte && echo '===== DRAWER =====' && sed -n '1,180p' src/lib/components/LogicDetailDrawer.svelte && echo '===== MATRIX SCRIPT =====' && sed -n '1,190p' src/lib/components/LogicMatrixTable.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== TREE HEAD INFO =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json | sed -n '1,100p' && echo '===== TREE DATA STRUCTURE =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json | sed -n '1,100p' && echo '===== DOCUMENT 01 FULL =====' && cat docs/01-all-logics.md",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== DOCUMENT 02 FULL =====' && cat docs/02-all-logics-table.md && echo '===== UNITY DIAGRAM =====' && sed -n '1,180p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/RequestProject/Logics/Diagram.lean && echo '===== UNITY GRAMMARS =====' && sed -n '40,105p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/map-of-grammars.typ",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== FILTER AREA =====' && sed -n '1,150p' src/lib/components/LogicMatrixTable.svelte && echo '===== APP FILTERS =====' && sed -n '1,193p' src/routes/+page.svelte && echo '===== PAGE FILTER CHECK =====' && rg -n 'checkbox|Linear only|linear' src/**/*.svelte",
+      "timeout": "2m"
+    }
+  }
+][
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,220p' src/lib/utils/links.ts && sed -n '1,220p' src/routes/open-local/+server.ts && sed -n '1,220p' src/routes/+page.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,180p' src/lib/components/LogicMatrixTable.svelte && sed -n '1,100p' src/lib/components/LogicDetailDrawer.svelte && sed -n '1,100p' src/lib/components/RepoTreeExplorer.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json | sed -n '1,100p' && echo '===== TREE DATA SHAPE =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json | sed -n '1,70p' && echo '===== UNITY FORMULAS =====' && sed -n '1,240p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/RequestProject/Logics/Formulas.lean",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,190p' docs/01-all-logics.md && echo '===== TABLE =====' && cat docs/02-all-logics-table.md && echo '===== MATRIX FILTER =====' && rg -n -C 3 'checkbox|Linear only|linearOnly|linear' src/lib/components/LogicMatrixTable.svelte src/routes/+page.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json > /tmp/logic-info-original.json && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json > /tmp/logic-tree-original.json && python - <<'PY'\nimport json\nfor p in ['/tmp/logic-info-original.json','/tmp/logic-tree-original.json']:\n d=json.load(open(p)); print('\\n',p, type(d).__name__, list(d) if isinstance(d,dict) else len(d));\n if isinstance(d,dict):\n  for k,v in d.items(): print(k, type(v).__name__, len(v) if hasattr(v,'__len__') else v)\nPY",
+      "timeout": "2m"
+    }
+  }
+]
+
+WHY?
