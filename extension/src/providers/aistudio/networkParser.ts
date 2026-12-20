@@ -191,7 +191,7 @@ export function parseTurnsFromRequest(rawRequest: unknown): ExtractedTurn[] {
     if (!combined) return [];
     return [
       {
-        id: `net_turn_${i}`,
+        id: `from_aistudio_network_parser_${i}`,
         type: role,
         status: "completed",
         userContent: role === "user" ? combined : undefined,

@@ -104,6 +104,18 @@ class BridgeUiStore {
     results: null,
   });
 
+  exportNotice = $state<{ ok: boolean; message: string } | null>(null);
+  private exportNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private showExportNotice(ok: boolean, message: string): void {
+    this.exportNotice = { ok, message };
+    if (this.exportNoticeTimer) clearTimeout(this.exportNoticeTimer);
+    this.exportNoticeTimer = setTimeout(() => {
+      this.exportNotice = null;
+      this.exportNoticeTimer = null;
+    }, 8000);
+  }
+
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private manuallyDisconnected = false;
@@ -290,6 +302,16 @@ class BridgeUiStore {
           results: msg.value.results,
         };
         return;
+
+      case "exportTabResult": {
+        const v = msg.value;
+        if (v.ok) {
+          this.showExportNotice(true, `Export saved: ${v.filePath ?? "unknown path"}`);
+        } else {
+          this.showExportNotice(false, `Export failed: ${v.error ?? "unknown error"}`);
+        }
+        return;
+      }
     }
   }
 

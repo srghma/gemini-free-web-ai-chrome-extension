@@ -25,15 +25,79 @@
 		return () => bridge.disconnect();
 	});
 
-	$effect(() => {
-		const tab = bridge.selectedTab;
-		const turnCount = tab?.turns.length ?? 0;
-		const lastLen = tab?.turns[turnCount - 1]?.chatContent?.length ?? 0;
-		void turnCount;
-		void lastLen;
-		if (followBottom && chatContainer) {
-			chatContainer.scrollTop = chatContainer.scrollHeight;
+	function inspectDuplicateTurnKeys<T extends { id: string }>(turns: readonly T[]) {
+		const firstIndexById = new Map<string, number>();
+
+		for (let i = 0; i < turns.length; i++) {
+			const turn = turns[i]!;
+			const firstIndex = firstIndexById.get(turn.id);
+
+			if (firstIndex !== undefined) {
+				const firstTurn = turns[firstIndex]!;
+
+				console.error('[DUPLICATE TURN ID]', {
+					id: turn.id,
+					firstIndex,
+					duplicateIndex: i,
+					sameObject: firstTurn === turn,
+					firstTurn,
+					duplicateTurn: turn,
+				});
+
+				debugger;
+			} else {
+				firstIndexById.set(turn.id, i);
+			}
 		}
+
+		return turns;
+	}
+
+	function debugDuplicateKeys<T>(
+  	label: string,
+  	items: readonly T[],
+  	getKey: (item: T) => unknown
+	) {
+  	const firstIndex = new Map<unknown, number>();
+
+  	items.forEach((item, index) => {
+    	const key = getKey(item);
+    	const previousIndex = firstIndex.get(key);
+
+    	if (previousIndex !== undefined) {
+      	console.error(`[DUPLICATE KEY] ${label}`, {
+        	key,
+        	firstIndex: previousIndex,
+        	duplicateIndex: index,
+        	firstItem: items[previousIndex],
+        	duplicateItem: item,
+        	allItems: items
+      	});
+    	} else {
+      	firstIndex.set(key, index);
+    	}
+  	});
+	}
+
+	$effect(() => {
+  	const tab = bridge.selectedTab;
+  	const turns = tab?.turns ?? [];
+
+  	debugDuplicateKeys(
+    	'+page.svelte: bridge.selectedTab.turns (turn.id)',
+    	turns,
+    	turn => turn.id
+  	);
+
+  	const turnCount = turns.length;
+  	const lastLen = turns[turnCount - 1]?.chatContent?.length ?? 0;
+
+  	void turnCount;
+  	void lastLen;
+
+  	if (followBottom && chatContainer) {
+    	chatContainer.scrollTop = chatContainer.scrollHeight;
+  	}
 	});
 
 	function handleScroll() {
@@ -97,7 +161,7 @@
 					</div>
 				{:else}
 					<div class="mx-auto max-w-5xl space-y-2">
-						{#each bridge.selectedTab.turns as turn (turn.id)}
+						{#each inspectDuplicateTurnKeys(bridge.selectedTab.turns) as turn (turn.id)}
 							<TurnCard
 								tabId={bridge.selectedTab.tabId}
 								provider={bridge.selectedTab.provider}
@@ -224,4 +288,15 @@
 		onSetAllUpdates={(checked) => bridge.setExtractAllUpdates(checked)}
 		onApply={() => bridge.applySelectedExtract()}
 	/>
+
+	{#if bridge.exportNotice}
+		<div
+			class="fixed top-12 right-3 z-50 max-w-md rounded-lg border px-3 py-2 text-xs shadow-lg {bridge.exportNotice.ok
+				? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
+				: 'border-rose-500/40 bg-rose-950/90 text-rose-200'}"
+			role="status"
+		>
+			{bridge.exportNotice.message}
+		</div>
+	{/if}
 </div>

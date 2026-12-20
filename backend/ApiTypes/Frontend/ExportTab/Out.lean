@@ -11,6 +11,7 @@ open TsJsonCodecExtra
 def relFile_ApiTypes_Frontend_ExportTab_Out := "frontend/export_tab/out.ts"
 
 structure ExportTabOut where
+  tabId : String
   ok : Bool
   filePath : Option String := none
   error : Option String := none
@@ -20,7 +21,8 @@ def exportTabOutNamed : TsNamedCodec ExportTabOut :=
   named relFile_ApiTypes_Frontend_ExportTab_Out "ExportTabOut" <|
     object "ExportTabOut" <|
       ExportTabOut.mk
-        <$> (·.ok) ~: prop "ok" boolean
+        <$> (·.tabId) ~: prop "tabId" string
+        <*> (·.ok) ~: prop "ok" boolean
         <*> (·.filePath) ~: propOptional "filePath" string
         <*> (·.error) ~: propOptional "error" string
 

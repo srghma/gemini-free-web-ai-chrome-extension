@@ -6,6 +6,7 @@ public import ApiTypes.Frontend.ListDirs.Out
 public import ApiTypes.Frontend.SetCwd.Out
 public import ApiTypes.Frontend.PlanExtract.Out
 public import ApiTypes.Frontend.ApplyExtract.Out
+public import ApiTypes.Frontend.ExportTab.Out
 
 @[expose] public section
 
@@ -17,6 +18,7 @@ open ApiTypes.Frontend.ListDirs
 open ApiTypes.Frontend.SetCwd
 open ApiTypes.Frontend.PlanExtract
 open ApiTypes.Frontend.ApplyExtract
+open ApiTypes.Frontend.ExportTab
 
 def relOutFile := "frontend/envelope/out.ts"
 
@@ -61,6 +63,7 @@ inductive FrontendWsOut where
   | cwdResult (value : SetCwdOut)
   | extractPlan (value : PlanExtractOut)
   | extractApplied (value : ApplyExtractOut)
+  | exportTabResult (value : ExportTabOut)
   deriving Inhabited
 
 def frontendWsOutNamed : TsNamedCodec FrontendWsOut :=
@@ -78,6 +81,7 @@ def frontendWsOutNamed : TsNamedCodec FrontendWsOut :=
       | .cwdResult => setCwdOutNamed.codec
       | .extractPlan => planExtractOutNamed.codec
       | .extractApplied => applyExtractOutNamed.codec
+      | .exportTabResult => exportTabOutNamed.codec
 
 def outDecls : List TsDecl := [
   chatRemovedDtoNamed.decl,

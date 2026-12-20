@@ -124,10 +124,17 @@ def handleExtensionFrame (rt : RuntimeState) (conn : Conn)
     let expDir : System.FilePath := ⟨rt.config.exportsDir⟩
     IO.FS.createDirAll expDir
     let ts ← nowIsoCompact
-    let fileName := s!"{tabId}_{ts}.json"
+    let uniqueMs ← IO.monoMsNow
+    let fileName := s!"{tabId}_{ts}-{uniqueMs}.json"
     let outPath := expDir / fileName
-    IO.FS.writeFile outPath (payload.exportJson.pretty)
-    rt.addLog s!"Saved chat JSON export for [{tabId}] -> {fileName}" .success
+    try
+      IO.FS.writeFile outPath (payload.exportJson.pretty)
+      rt.addLog s!"Saved chat JSON export for [{tabId}] -> {fileName}" .success
+      rt.broadcastUi (.exportTabResult { tabId, ok := true, filePath := some outPath.toString, error := none })
+    catch e =>
+      let errMsg := s!"{e}"
+      rt.addLog s!"Failed saving chat JSON export for [{tabId}]: {errMsg}" .error
+      rt.broadcastUi (.exportTabResult { tabId, ok := false, filePath := none, error := some errMsg })
 
   | .tabDisconnected payload =>
     let tabId := payload.tabId
@@ -257,11 +264,15 @@ def handleUiFrame (rt : RuntimeState) (conn : Conn) (rawText : String) : IO Unit
 
   | .exportTab inp =>
     let some _ ← rt.getTab? inp.tabId
-      | rt.addLog s!"exportTab failed: tab not found ({inp.tabId})" .error
+      | discard <| RuntimeState.sendUiConn conn
+          (.exportTabResult { tabId := inp.tabId, ok := false, filePath := none, error := some s!"Tab not found ({inp.tabId})" })
+        rt.addLog s!"exportTab failed: tab not found ({inp.tabId})" .error
         return
     if ← rt.sendTriggerExport inp.tabId then
       rt.addLog s!"Requested export for [{inp.tabId}]" .info
     else
+      discard <| RuntimeState.sendUiConn conn
+        (.exportTabResult { tabId := inp.tabId, ok := false, filePath := none, error := some "Extension socket not connected" })
       rt.addLog s!"exportTab failed [{inp.tabId}]: extension socket not connected" .error
 
   | .cancelTask inp =>

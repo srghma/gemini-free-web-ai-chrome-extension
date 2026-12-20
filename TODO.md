@@ -70,6 +70,96 @@ though the autoexec continued to work
 
 why did it happen? in logs I didnt find anything by "resource vanished" or "socket". why could it happen? how to show to stderr next time it will happen more info
 
+I think it happens after I click "Show all lines" on tool_calls block
+
+I added
+
+  build: {
+    minify: false,
+    sourcemap: true,
+  },
+and dev mode, testing now
+
+the error now is
+
+app.js:16 Error: https://svelte.dev/e/each_key_duplicate
+    at each_key_duplicate (errors.js:163:9)
+    at each.js:490:5
+    at update_reaction (runtime.js:721:46)
+    at update_effect (runtime.js:1393:18)
+    at #traverse (batch.js:987:6)
+    at #process_step (batch.js:715:11)
+    at #process (batch.js:624:18)
+    at Batch.flush (batch.js:1247:9)
+    at Array.<anonymous> (batch.js:1465:13)
+    at run_all (utils.js:47:9)
+(anonymous)	@	app.js:16
+
+happens in here
+
+export const hooks = {
+	handleError: (({ kind, error }) => { if (kind === 'unknown') { console.error(error); } }),
+
+	reroute: (() => {}),
+	transport: {}
+};
+
+Svelte error: each_key_duplicate
+Keyed each block has duplicate key `net_turn_54` at indexes 49 and 54
+https://svelte.dev/e/each_key_duplicate
+    at +page.svelte:100:14
+
+(anonymous) @ app.js:16
+
+at  						{#each bridge.selectedTab.turns as turn (turn.id)}
+
+				{:else}
+					<div class="mx-auto max-w-5xl space-y-2">
+						{#each bridge.selectedTab.turns as turn (turn.id)}
+							<TurnCard
+								tabId={bridge.selectedTab.tabId}
+								provider={bridge.selectedTab.provider}
+								{turn}
+								parsedTurn={bridge.selectedTab.parsedTurns.find((p) => p.turnId === turn.id)}
+								autoExecute={bridge.selectedTab.autoExecute}
+								runningBlocks={bridge.runningBlocks}
+								codeResults={bridge.codeResults}
+								onExecuteBlock={(turnId, bId) =>
+									bridge.executeBlock(bridge.selectedTab!.tabId, turnId, bId, false)}
+								onWriteBlock={(bId, path, code) =>
+									bridge.writeBlock(bridge.selectedTab!.tabId, bId, path, code)}
+								onExtractMessage={(tId, turnId) => bridge.openExtractModal(tId, turnId)}
+								onRunTurnCommands={(tId, turnId, selectedBlocks) =>
+									bridge.runTurnCommands(tId, turnId, selectedBlocks)}
+								onCancelBlock={(bId) => bridge.cancelTask(undefined, bId)}
+								onSendResult={(tId, res) => bridge.sendExecutionResults(tId, [res])}
+								onSendBatchResults={(tId, results) => bridge.sendExecutionResults(tId, results)}
+								onEditTurn={(tId, turnId, chatContent) => bridge.editTurn(tId, turnId, chatContent)}
+							/>
+						{/each}
+
+
+I have changed
+
+Δ extension/src/content.ts
+• 195: interface BridgeGenerationErrorDetail {
+    text: string,
+    status: "streaming" | "completed" = "completed"
+  ): ExtractedTurn => ({
+    -id: `net_turn_${turnsHistory.length}`,
+    +id: `local_ai_${crypto.randomUUID()}`,
+    type: "ai_chat",
+    status,
+    chatContent: text,
+
+but sometimes still same error, please modify other 2 places
+
+extension/src/content.ts|275 col 42-51| turnsHistory.push({ ...t, id: `net_turn_${turnsHistory.length}` });
+extension/src/providers/aistudio/networkParser.ts|194 col 14-23| id: `net_turn_${i}`,
+
+so I changed one to id: `from_aistudio_network_parser_${i}`,
+
+
 2.
 
 ON WEB GENERATED RESPONSE WAS
@@ -230,4 +320,6 @@ BUT EXTENSION SENT TO SERVER THE
   }
 ]
 
-WHY?
+WHY? To see the dump see /home/srghma/projects/gemini-free-web-ai/.git/chatgpt-debug.json
+
+3. when ai successfully finishes and responds with without any tool_calls etc - server puts autoexec to off. expected - should not touch autoexec

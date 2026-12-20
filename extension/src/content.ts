@@ -195,7 +195,7 @@ interface BridgeGenerationErrorDetail {
     text: string,
     status: "streaming" | "completed" = "completed"
   ): ExtractedTurn => ({
-    id: `net_turn_${turnsHistory.length}`,
+    id: `local_ai_${crypto.randomUUID()}`,
     type: "ai_chat",
     status,
     chatContent: text,
@@ -537,11 +537,37 @@ interface BridgeGenerationErrorDetail {
   });
 
   wsClient.onCommand("trigger_export", () => {
-    const exportJson = provider.buildExportJson(turnsHistory, currentModel, lastNetworkReqPayload);
-    wsClient.send({
-      event: "export_chat_json",
-      tabId,
-      exportJson,
-    });
+    try {
+      // Export should work even when the history observer has not populated its
+      // cache yet (for example, immediately after opening a conversation).
+      if (turnsHistory.length === 0) {
+        const extracted = provider.extractDomTurns();
+        if (extracted.t === "error") {
+          throw new Error(`Could not extract chat history: ${extracted.error}`);
+        }
+        turnsHistory = extracted.v;
+      }
+
+      const exportJson = provider.buildExportJson(turnsHistory, currentModel, lastNetworkReqPayload);
+      const sent = wsClient.send({
+        event: "export_chat_json",
+        tabId,
+        exportJson,
+      });
+      recordDiagnostic("export_chat_json_sent", {
+        sent,
+        provider: provider.id,
+        turnCount: turnsHistory.length,
+      });
+      if (!sent) {
+        throw new Error("Export could not be sent: extension WebSocket is not connected");
+      }
+      statusBadge.setReady("Chat export sent to daemon");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("[Bridge] Chat export failed:", err);
+      recordDiagnostic("export_chat_json_failed", { provider: provider.id, error: message });
+      statusBadge.setError(`Export failed: ${message}`);
+    }
   });
 })();

@@ -1,0 +1,79 @@
+```tool_calls
+[
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== PAGE 1 =====' && sed -n '1,115p' src/routes/+page.svelte && echo '===== PAGE 2 =====' && sed -n '116,240p' src/routes/+page.svelte && echo '===== LINKS 1 =====' && sed -n '1,100p' src/lib/utils/links.ts && echo '===== LINKS 2 =====' && sed -n '101,220p' src/lib/utils/links.ts",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== ROUTE =====' && cat src/routes/open-local/+server.ts && echo '===== LAYOUT =====' && cat src/routes/+layout.svelte && echo '===== DRAWER =====' && sed -n '1,180p' src/lib/components/LogicDetailDrawer.svelte && echo '===== MATRIX SCRIPT =====' && sed -n '1,190p' src/lib/components/LogicMatrixTable.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== TREE HEAD INFO =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json | sed -n '1,100p' && echo '===== TREE DATA STRUCTURE =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json | sed -n '1,100p' && echo '===== DOCUMENT 01 FULL =====' && cat docs/01-all-logics.md",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== DOCUMENT 02 FULL =====' && cat docs/02-all-logics-table.md && echo '===== UNITY DIAGRAM =====' && sed -n '1,180p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/RequestProject/Logics/Diagram.lean && echo '===== UNITY GRAMMARS =====' && sed -n '40,105p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/map-of-grammars.typ",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && echo '===== FILTER AREA =====' && sed -n '1,150p' src/lib/components/LogicMatrixTable.svelte && echo '===== APP FILTERS =====' && sed -n '1,193p' src/routes/+page.svelte && echo '===== PAGE FILTER CHECK =====' && rg -n 'checkbox|Linear only|linear' src/**/*.svelte",
+      "timeout": "2m"
+    }
+  }
+]
+```
+
+```tool_calls
+[
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,220p' src/lib/utils/links.ts && sed -n '1,220p' src/routes/open-local/+server.ts && sed -n '1,220p' src/routes/+page.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,180p' src/lib/components/LogicMatrixTable.svelte && sed -n '1,100p' src/lib/components/LogicDetailDrawer.svelte && sed -n '1,100p' src/lib/components/RepoTreeExplorer.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json | sed -n '1,100p' && echo '===== TREE DATA SHAPE =====' && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json | sed -n '1,70p' && echo '===== UNITY FORMULAS =====' && sed -n '1,240p' /home/srghma/projects/lean-melearning-2001.06138-sequent-calculi-for-a-unity-of-logic/RequestProject/Logics/Formulas.lean",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && sed -n '1,190p' docs/01-all-logics.md && echo '===== TABLE =====' && cat docs/02-all-logics-table.md && echo '===== MATRIX FILTER =====' && rg -n -C 3 'checkbox|Linear only|linearOnly|linear' src/lib/components/LogicMatrixTable.svelte src/routes/+page.svelte",
+      "timeout": "2m"
+    }
+  },
+  {
+    "name": "bash",
+    "arguments": {
+      "command": "cd /home/srghma/projects/notes/2026-12-04/cslib-alike-libs/logic-projects && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files-info.json > /tmp/logic-info-original.json && git show HEAD:src/lib/data/projects-with-logics-dirs-and-files.json > /tmp/logic-tree-original.json && python - <<'PY'\nimport json\nfor p in ['/tmp/logic-info-original.json','/tmp/logic-tree-original.json']:\n d=json.load(open(p)); print('\\n',p, type(d).__name__, list(d) if isinstance(d,dict) else len(d));\n if isinstance(d,dict):\n  for k,v in d.items(): print(k, type(v).__name__, len(v) if hasattr(v,'__len__') else v)\nPY",
+      "timeout": "2m"
+    }
+  }
+]
+```
