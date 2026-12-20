@@ -321,5 +321,3 @@ BUT EXTENSION SENT TO SERVER THE
 ]
 
 WHY? To see the dump see /home/srghma/projects/gemini-free-web-ai/.git/chatgpt-debug.json
-
-3. when ai successfully finishes and responds with without any tool_calls etc - server puts autoexec to off. expected - should not touch autoexec

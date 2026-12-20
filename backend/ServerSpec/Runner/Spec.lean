@@ -746,6 +746,65 @@ def e2eServerSpec : Spec :=
             | _ => none
           check "clear-prompt-queue updated chat" (qClr.promptQueue.isEmpty)
 
+          -- 9. A plain AI response without tool calls must NOT disable auto-execute,
+          --    and a subsequent command turn must still auto-execute.
+          let plainTurnMsg := Json.mkObj [
+            ("event", .str "tab_chat_update"), ("tabId", .str "tab_e2e"), ("isPrinting", .bool false),
+            ("turns", .arr #[
+              Json.mkObj [
+                ("id", .str "hist_1"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```\n\nWRITE sub/new.txt\n```txt\nabc\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "turn_cancel"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "```bash\necho before_stop; sleep 30; echo after_stop\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "plain_turn"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "Just a plain answer with no commands."), ("codeBlocks", .arr #[])
+              ]
+            ])
+          ]
+          LeanTea.Net.WebSocket.sendText ws plainTurnMsg.compress
+          let plainUpdated ← recvUiUntil uiWs fun
+            | .chatUpdated c => if c.turns.any (·.id == "plain_turn") then some c else none
+            | _ => none
+          check "plain response keeps auto-execute on" plainUpdated.autoExecute
+
+          let afterPlainMsg := Json.mkObj [
+            ("event", .str "tab_chat_update"), ("tabId", .str "tab_e2e"), ("isPrinting", .bool false),
+            ("turns", .arr #[
+              Json.mkObj [
+                ("id", .str "hist_1"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho should_not_autorun\n```\n\nWRITE sub/new.txt\n```txt\nabc\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "turn_cancel"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "```bash\necho before_stop; sleep 30; echo after_stop\n```"),
+                ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "plain_turn"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "Just a plain answer with no commands."), ("codeBlocks", .arr #[])
+              ],
+              Json.mkObj [
+                ("id", .str "after_plain"), ("type", .str "ai_chat"), ("status", .str "completed"),
+                ("chatContent", .str "EXECUTE\n```bash\necho autoexec_still_on\n```"), ("codeBlocks", .arr #[])
+              ]
+            ])
+          ]
+          LeanTea.Net.WebSocket.sendText ws afterPlainMsg.compress
+          let mut apFrames : List String := []
+          for _ in [0:8] do
+            if apFrames.any (·.contains "autoexec_still_on") then break
+            apFrames := (← LeanTea.Net.WebSocket.recvText ws) :: apFrames
+          let apAll := apFrames.foldl (· ++ ·) ""
+          check "auto-exec still runs after plain response"
+            (apAll.contains "submit_prompt" && apAll.contains "autoexec_still_on")
+
           LeanTea.Net.WebSocket.close uiWs
           LeanTea.Net.WebSocket.close ws
       finally

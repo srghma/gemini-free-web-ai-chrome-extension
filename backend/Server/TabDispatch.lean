@@ -191,17 +191,16 @@ def checkAndDispatchSettledTurns (rt : RuntimeState) (tabId : String) : IO Unit 
   let parseRes := AiResponseParser.parseResponseWithDefault effectiveTimeout (turnFullMarkdown latest)
   let plan := Plan.ofParseResult parseRes
   if plan.isEmpty then
-    let wasAuto := t.autoExecute
+    -- A plain AI response without tool calls or errors is a successfully
+    -- finished turn: mark it handled and reset loop history, but leave
+    -- auto-execute untouched.
     discard <| rt.modifyTab tabId fun cur =>
       { cur with
-        autoExecute := false
         handledTurnIds := latest.id :: cur.handledTurnIds
         loopAutodetectionPrevRunData := .prevRunHadOnlyErrorsOrWasEmpty
         loopAutodetectionPrevRunTurnId := none }
-    if wasAuto then
-      rt.addLog s!"No executable commands or errors in turn {suffix6 latest.id}; stopped auto-execute for [{tabId}]" .info
-      rt.broadcastChatUpdated tabId
-      rt.bumpVersion
+    if t.autoExecute then
+      rt.addLog s!"No executable commands or errors in turn {suffix6 latest.id}; left auto-execute unchanged for [{tabId}]" .info
     return
   let cmds := plan.commands
   if cmds.isEmpty then
