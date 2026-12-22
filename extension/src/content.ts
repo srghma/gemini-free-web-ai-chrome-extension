@@ -76,26 +76,42 @@ interface BridgeGenerationErrorDetail {
       .trim()
       .replace(/\s+/g, " ");
 
+  const turnKey = (turn: ExtractedTurn): string => `${turn.type}\u0000${turnText(turn)}`;
+
   const mergeHydratedTurns = (
-    domTurns: ExtractedTurn[],
-    networkTurns: ExtractedTurn[]
+    domTurns: readonly ExtractedTurn[],
+    networkTurns: readonly ExtractedTurn[]
   ): ExtractedTurn[] => {
-    const merged = [...domTurns];
-    const available = new Map<string, number>();
-    for (const turn of domTurns) {
-      const key = `${turn.type}\u0000${turnText(turn)}`;
-      available.set(key, (available.get(key) ?? 0) + 1);
-    }
-    for (const turn of networkTurns) {
-      const key = `${turn.type}\u0000${turnText(turn)}`;
-      const duplicateCount = available.get(key) ?? 0;
-      if (duplicateCount > 0) {
-        available.set(key, duplicateCount - 1);
-      } else {
-        merged.push(turn);
+    const initialCounts = domTurns.reduce<Readonly<Record<string, number>>>((counts, turn) => {
+      const key = turnKey(turn);
+      return { ...counts, [key]: (counts[key] ?? 0) + 1 };
+    }, {});
+
+    const { kept } = networkTurns.reduce(
+      (state, turn) => {
+        if (state.seenIds.has(turn.id)) return state;
+        const key = turnKey(turn);
+        const duplicateCount = state.remaining[key] ?? 0;
+        if (duplicateCount > 0) {
+          return {
+            ...state,
+            remaining: { ...state.remaining, [key]: duplicateCount - 1 },
+          };
+        }
+        return {
+          kept: [...state.kept, turn],
+          seenIds: new Set([...state.seenIds, turn.id]),
+          remaining: state.remaining,
+        };
+      },
+      {
+        kept: [] as readonly ExtractedTurn[],
+        seenIds: new Set<string>(domTurns.map((turn) => turn.id)) as ReadonlySet<string>,
+        remaining: initialCounts,
       }
-    }
-    return merged;
+    );
+
+    return [...domTurns, ...kept];
   };
 
   const tryHydrateFromDom = (): boolean => {
@@ -272,7 +288,7 @@ interface BridgeGenerationErrorDetail {
         for (const t of parsedTurns) {
           const prev = turnsHistory[turnsHistory.length - 1];
           if (prev && prev.type === "user" && prev.userContent === t.userContent) continue;
-          turnsHistory.push({ ...t, id: `net_turn_${turnsHistory.length}` });
+          turnsHistory.push({ ...t, id: `net_turn_${crypto.randomUUID()}` });
         }
       }
     }
