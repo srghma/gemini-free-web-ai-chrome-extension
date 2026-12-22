@@ -141,4 +141,17 @@ describe("ChatGPT SSE & Request Parser", () => {
     ].join("\n");
     expect(parseChatGptSse(sse)).toEqual({ t: "ok", v: "Answer" });
   });
+
+  it("ignores /message/content/thoughts append patches with array payloads", () => {
+    const sse = [
+      'event: delta',
+      'data: {"v":{"message":{"id":"t1","author":{"role":"assistant"},"content":{"content_type":"thoughts","thoughts":[]}}}}',
+      'event: delta',
+      'data: {"p":"/message/content/thoughts","o":"append","v":[{"summary":"Thinking","content":"Details","chunks":[],"finished":true}]}',
+      'event: delta',
+      'data: {"v":{"message":{"id":"a1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Final"]}}}}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(parseChatGptSse(sse)).toEqual({ t: "ok", v: "Final" });
+  });
 });

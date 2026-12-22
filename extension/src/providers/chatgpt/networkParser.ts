@@ -39,6 +39,8 @@ function isKnownIgnoredPatchPath(path: string): boolean {
     path === "/message/update_time" ||
     path === "/message/create_time" ||
     path === "/message/content/content_type" ||
+    path === "/message/content/thoughts" ||
+    path.startsWith("/message/content/thoughts/") ||
     path === "/message/metadata" ||
     path.startsWith("/message/metadata/") ||
     path === "/conversation_id" ||
@@ -291,7 +293,10 @@ function stepChatGptEvent(
 
   const obj = parsed as Record<string, unknown>;
 
-  if (Array.isArray(obj.v)) {
+  if (
+    Array.isArray(obj.v) &&
+    (obj.o === "patch" || (typeof obj.p !== "string" && typeof obj.o !== "string"))
+  ) {
     let next = state;
     for (const entry of obj.v) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) {

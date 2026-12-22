@@ -22,7 +22,15 @@ function extractChatGptDomTurns(): ExtractedTurn[] {
       if (!el) continue;
       const role = el.getAttribute("data-message-author-role");
       const msgId = el.getAttribute("data-message-id") || `cgpt_dom_${i}`;
-      const text = (el.textContent || "").trim();
+      const text =
+        role === "assistant"
+          ? extractMarkdownFromDom(el, {
+              shouldSkipElement: (child) =>
+                child.hasAttribute("data-conversation-role") ||
+                child.classList.contains("sr-only") ||
+                child.getAttribute("data-markdown-copy") === "exclude",
+            }).trim()
+          : (el.textContent || "").trim();
       if (!text) continue;
       if (role === "user") {
         turns.push({
