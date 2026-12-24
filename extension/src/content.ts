@@ -82,34 +82,26 @@ interface BridgeGenerationErrorDetail {
     domTurns: readonly ExtractedTurn[],
     networkTurns: readonly ExtractedTurn[]
   ): ExtractedTurn[] => {
-    const initialCounts = domTurns.reduce<Readonly<Record<string, number>>>((counts, turn) => {
+    const remaining = new Map<string, number>();
+    const seenIds = new Set<string>();
+    for (const turn of domTurns) {
+      seenIds.add(turn.id);
       const key = turnKey(turn);
-      return { ...counts, [key]: (counts[key] ?? 0) + 1 };
-    }, {});
+      remaining.set(key, (remaining.get(key) ?? 0) + 1);
+    }
 
-    const { kept } = networkTurns.reduce(
-      (state, turn) => {
-        if (state.seenIds.has(turn.id)) return state;
-        const key = turnKey(turn);
-        const duplicateCount = state.remaining[key] ?? 0;
-        if (duplicateCount > 0) {
-          return {
-            ...state,
-            remaining: { ...state.remaining, [key]: duplicateCount - 1 },
-          };
-        }
-        return {
-          kept: [...state.kept, turn],
-          seenIds: new Set([...state.seenIds, turn.id]),
-          remaining: state.remaining,
-        };
-      },
-      {
-        kept: [] as readonly ExtractedTurn[],
-        seenIds: new Set<string>(domTurns.map((turn) => turn.id)) as ReadonlySet<string>,
-        remaining: initialCounts,
+    const kept: ExtractedTurn[] = [];
+    for (const turn of networkTurns) {
+      if (seenIds.has(turn.id)) continue;
+      const key = turnKey(turn);
+      const duplicateCount = remaining.get(key) ?? 0;
+      if (duplicateCount > 0) {
+        remaining.set(key, duplicateCount - 1);
+        continue;
       }
-    );
+      seenIds.add(turn.id);
+      kept.push(turn);
+    }
 
     return [...domTurns, ...kept];
   };
@@ -564,7 +556,11 @@ interface BridgeGenerationErrorDetail {
         turnsHistory = extracted.v;
       }
 
-      const exportJson = provider.buildExportJson(turnsHistory, currentModel, lastNetworkReqPayload);
+      const exportJson = provider.buildExportJson(
+        turnsHistory,
+        currentModel,
+        lastNetworkReqPayload
+      );
       const sent = wsClient.send({
         event: "export_chat_json",
         tabId,

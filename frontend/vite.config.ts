@@ -13,7 +13,7 @@ export default defineConfig({
       compilerOptions: {
         dev: true,
       },
-    })
+    }),
   ],
   resolve: {
     alias: {
