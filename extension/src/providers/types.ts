@@ -2,32 +2,32 @@ import type { Except } from "@core/types";
 import type { ExtractedTurn, PreferenceVoteData, PromptBoxStatus, ProviderId } from "../types";
 
 export interface HeaderMount {
-  container: HTMLElement;
-  floating: boolean;
+  readonly container: HTMLElement;
+  readonly floating: boolean;
 }
 
 export type GenerationPolicy = {
   isCancelled(rawResponse: string): boolean;
-  transientRecovery:
-    | { kind: "unsupported" }
+  readonly transientRecovery:
+    | { readonly kind: "unsupported" }
     | {
-        kind: "supported";
+        readonly kind: "supported";
         isTransient(rawResponse: string): boolean;
         continue(rawResponse: string, onProgress: (msg: string) => void): Promise<boolean>;
       };
 };
 
 export type PreferenceVoteCapability =
-  | { kind: "unsupported" }
+  | { readonly kind: "unsupported" }
   | {
-      kind: "supported";
+      readonly kind: "supported";
       detect(): PreferenceVoteData | null;
     };
 
 export type VariantSelectionCapability =
-  | { kind: "unsupported" }
+  | { readonly kind: "unsupported" }
   | {
-      kind: "supported";
+      readonly kind: "supported";
       click(index: number): Promise<boolean>;
     };
 
@@ -46,9 +46,9 @@ export interface ChatProvider {
   ): Promise<Except<string, null>>;
   parseRequestTurns(payload: unknown): ExtractedTurn[];
   parseStreamCandidates(rawResponse: string): Except<string, string[]>;
-  generation: GenerationPolicy;
+  readonly generation: GenerationPolicy;
   extractDomTurns(): Except<string, ExtractedTurn[]>;
-  preferenceVote: PreferenceVoteCapability;
-  variantSelection: VariantSelectionCapability;
+  readonly preferenceVote: PreferenceVoteCapability;
+  readonly variantSelection: VariantSelectionCapability;
   buildExportJson(turns: ExtractedTurn[], model: string, requestPayload: unknown): unknown;
 }
