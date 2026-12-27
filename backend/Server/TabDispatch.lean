@@ -28,8 +28,25 @@ open ApiTypes.Frontend.CancelTask
 def suffix6 (s : String) : String :=
   if s.length <= 6 then s else (s.toSlice.takeEnd 6).copy
 
+/-- Preserve every turn while giving ID collisions deterministic, unique IDs. -/
+def ensureUniqueTurnIds (turns : Array ExtractedTurn) : Array ExtractedTurn :=
+  Id.run do
+    let reservedIds : List String := turns.toList.map (·.id)
+    let mut usedIds : List String := []
+    let mut result : Array ExtractedTurn := #[]
+    for turn in turns do
+      let mut id := turn.id
+      let mut suffix := 1
+      while usedIds.contains id || (id != turn.id && reservedIds.contains id) do
+        id := s!"{turn.id}_{suffix}"
+        suffix := suffix + 1
+      usedIds := id :: usedIds
+      result := result.push (if id == turn.id then turn else { turn with id := id })
+    return result
+
 def mergeTabTurns (session : TabState) (incoming : Array ExtractedTurn) : TabState :=
   let edited := session.editedTurnIds
+  let incoming := ensureUniqueTurnIds incoming
   let merged := incoming.map fun t =>
     if edited.contains t.id then
       match session.turns.find? (·.id == t.id) with

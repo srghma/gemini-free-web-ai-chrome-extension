@@ -1,7 +1,9 @@
 import { Except_error, Except_ok } from "@core/types";
 import { CONFIG } from "../../config";
+import { hashText, recordDiagnostic } from "../../diagnostics";
 import type { ExtractedTurn } from "../../types";
 import { isVisible, sleep } from "../../utils/dom";
+import { domMessageKey, stableDomMessageId } from "../shared/domIdentity";
 import { buildDefaultExportJson } from "../shared/export";
 import { extractMarkdownFromDom } from "../shared/markdown";
 import type { ChatProvider } from "../types";
@@ -99,8 +101,108 @@ function extractMarkdownFromElement(root: HTMLElement): string {
   });
 }
 
+const MAX_DOM_DIAGNOSTIC_NODES = 50;
+// Enable with localStorage.setItem("gemini_bridge_debug_deepseek_dom", "true") and reload.
+const DEEPSEEK_DOM_DEBUG_KEY = "gemini_bridge_debug_deepseek_dom";
+let previousDeepSeekMessageNodes: HTMLElement[] = [];
+let deepSeekMutationObserver: MutationObserver | null = null;
+
+const isDeepSeekDomDebugEnabled = (): boolean => {
+  try {
+    return localStorage.getItem(DEEPSEEK_DOM_DEBUG_KEY) === "true";
+  } catch {
+    return false;
+  }
+};
+
+const deepSeekMessageKey = domMessageKey;
+
+const summarizeDeepSeekMessageNode = (node: HTMLElement, index: number) => {
+  const text = node.textContent ?? "";
+  return {
+    index,
+    key: deepSeekMessageKey(node),
+    textLength: text.length,
+    textHash: hashText(text),
+    connected: node.isConnected,
+  };
+};
+
+const recordDeepSeekDomSnapshot = (nodes: HTMLElement[]): void => {
+  if (!isDeepSeekDomDebugEnabled()) return;
+  const previous = previousDeepSeekMessageNodes;
+  const previousSet = new Set(previous);
+  const removed = previous.filter((node) => !node.isConnected);
+  const added = nodes.filter((node) => !previousSet.has(node));
+  recordDiagnostic("deepseek_dom_snapshot", {
+    provider: "deepseek",
+    href: typeof location === "undefined" ? "" : location.href,
+    previousNodeCount: previous.length,
+    nodeCount: nodes.length,
+    removedNodeCount: removed.length,
+    addedNodeCount: added.length,
+    nodes: nodes.slice(0, MAX_DOM_DIAGNOSTIC_NODES).map(summarizeDeepSeekMessageNode),
+    removedNodes: removed
+      .slice(0, MAX_DOM_DIAGNOSTIC_NODES)
+      .map((node) => summarizeDeepSeekMessageNode(node, previous.indexOf(node))),
+    truncated: nodes.length > MAX_DOM_DIAGNOSTIC_NODES || removed.length > MAX_DOM_DIAGNOSTIC_NODES,
+  });
+  previousDeepSeekMessageNodes = nodes;
+};
+
+const deepSeekMessageNodesIn = (node: Node): HTMLElement[] => {
+  if (!(node instanceof HTMLElement)) return [];
+  return [
+    ...(node.matches(".ds-message") ? [node] : []),
+    ...Array.from(node.querySelectorAll<HTMLElement>(".ds-message")),
+  ];
+};
+
+const recordDeepSeekDomMutations = (mutations: MutationRecord[]): void => {
+  if (!isDeepSeekDomDebugEnabled()) return;
+  const removed = new Set<HTMLElement>();
+  const added = new Set<HTMLElement>();
+  for (const mutation of mutations) {
+    for (const node of Array.from(mutation.removedNodes)) {
+      for (const message of deepSeekMessageNodesIn(node)) removed.add(message);
+    }
+    for (const node of Array.from(mutation.addedNodes)) {
+      for (const message of deepSeekMessageNodesIn(node)) added.add(message);
+    }
+  }
+  if (removed.size === 0 && added.size === 0) return;
+  recordDiagnostic("deepseek_dom_mutation", {
+    provider: "deepseek",
+    href: typeof location === "undefined" ? "" : location.href,
+    removedNodeCount: removed.size,
+    addedNodeCount: added.size,
+    removedNodes: Array.from(removed)
+      .slice(0, MAX_DOM_DIAGNOSTIC_NODES)
+      .map((node) => summarizeDeepSeekMessageNode(node, -1)),
+    addedNodes: Array.from(added)
+      .slice(0, MAX_DOM_DIAGNOSTIC_NODES)
+      .map((node) => summarizeDeepSeekMessageNode(node, -1)),
+  });
+};
+
+const ensureDeepSeekDomMutationObserver = (): void => {
+  if (
+    !isDeepSeekDomDebugEnabled() ||
+    deepSeekMutationObserver !== null ||
+    typeof MutationObserver === "undefined" ||
+    typeof document === "undefined" ||
+    !document.body
+  ) {
+    return;
+  }
+  deepSeekMutationObserver = new MutationObserver(recordDeepSeekDomMutations);
+  deepSeekMutationObserver.observe(document.body, { childList: true, subtree: true });
+};
+
 function extractDeepSeekDomTurns(): ExtractedTurn[] {
   const msgNodes = Array.from(document.querySelectorAll<HTMLElement>(".ds-message"));
+  ensureDeepSeekDomMutationObserver();
+  recordDeepSeekDomSnapshot(msgNodes);
   const turns: ExtractedTurn[] = [];
   for (let i = 0; i < msgNodes.length; i += 1) {
     const node = msgNodes[i];
@@ -118,7 +220,7 @@ function extractDeepSeekDomTurns(): ExtractedTurn[] {
       if (!extractedText) continue;
 
       turns.push({
-        id: `ds_dom_${i}`,
+        id: stableDomMessageId(node, "ds_dom"),
         type: "ai_chat",
         status: "completed",
         chatContent: extractedText,
@@ -142,7 +244,7 @@ function extractDeepSeekDomTurns(): ExtractedTurn[] {
       }
 
       turns.push({
-        id: `ds_dom_${i}`,
+        id: stableDomMessageId(node, "ds_dom"),
         type: "user",
         status: "completed",
         userContent: text,

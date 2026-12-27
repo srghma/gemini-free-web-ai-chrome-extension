@@ -131,12 +131,42 @@ def planAndLoopSpec : Spec :=
       let d2 := LoopAutodetectionPrevRunData.ofPlan (Plan.ofParseResult r2)
       check "different commands do not match" (d1 != d2)
 
+def turnIdentitySpec : Spec :=
+  describe "turn-identity" do
+    it "preserves incoming turns and assigns unique IDs" do
+      let first : ApiTypes.Common.Turn.ExtractedTurn := {
+        id := "ds_dom_0"
+        type := .user
+        status := .completed
+        userContent := some "first"
+      }
+      let duplicate : ApiTypes.Common.Turn.ExtractedTurn := {
+        first with
+        type := .aiChat
+        userContent := none
+        chatContent := some "duplicate"
+      }
+      let session : TabState := {
+        tabId := "tab"
+        cwd := "/tmp"
+        timeoutOverride := none
+      }
+      let merged := Server.mergeTabTurns session #[first, duplicate]
+      match merged.turns.toList with
+      | [firstTurn, duplicateTurn] =>
+        check "first ID retained" (firstTurn.id == "ds_dom_0")
+        check "collision gets unique ID" (duplicateTurn.id == "ds_dom_0_1")
+        check "first content retained" (firstTurn.userContent == some "first")
+        check "duplicate content retained" (duplicateTurn.chatContent == some "duplicate")
+      | _ => check "both turns preserved" false
+
 end ServerSpec
 
 def main (args : List String) : IO UInt32 :=
   Spec.runSpecAndReturnExitCode args Spec.defaultReporterBuilders do
     ServerSpec.queueSpec
     ServerSpec.planAndLoopSpec
+    ServerSpec.turnIdentitySpec
     ServerSpec.codecAndApiTypesSpec
     ServerSpec.commonExecSpec
     ServerSpec.phase2ModulesSpec

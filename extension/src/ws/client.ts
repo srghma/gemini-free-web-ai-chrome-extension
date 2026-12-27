@@ -4,6 +4,7 @@ import type { StatusRunningOut } from "../../../shared/extension/status_running/
 import type { SubmitPromptOut } from "../../../shared/extension/submit_prompt/out";
 import type { TriggerExportOut } from "../../../shared/extension/trigger_export/out";
 import { CONFIG } from "../config";
+import { recordTurnSnapshot } from "../diagnostics";
 import type { ExtractedTurn, PreferenceVoteData, PromptBoxStatus, ProviderId } from "../types";
 import type { StatusBadgeManager } from "../ui/statusBadge";
 
@@ -202,6 +203,12 @@ export class BridgeWebSocket {
 
   public send(payload: ExtensionWsIn): boolean {
     if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      if ("turns" in payload && Array.isArray(payload.turns)) {
+        recordTurnSnapshot(`ws_${payload.event}`, payload.turns, {
+          tabId: payload.tabId,
+          provider: "provider" in payload ? payload.provider : undefined,
+        });
+      }
       this.socket.send(JSON.stringify(payload));
       return true;
     }

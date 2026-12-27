@@ -1,7 +1,9 @@
+import { recordTurnSnapshot } from "../diagnostics";
 import type { detectProvider } from "../providers/registry";
 import type { ExtractedTurn, PreferenceVoteData } from "../types";
 import type { StatusBadgeManager } from "../ui/statusBadge";
 import type { BridgeWebSocket } from "../ws/client";
+import { ensureUniqueTurnIds } from "./turns";
 
 export type ProviderAdapter = ReturnType<typeof detectProvider>;
 
@@ -19,19 +21,14 @@ export interface BridgeSession {
   currentModel: string;
   lastNetworkReqPayload: unknown;
   turnsHistory: ExtractedTurn[];
+  domTurnIds: Set<string>;
   isNetworkStreaming: boolean;
   sendChatUpdate: (opts: ChatUpdateOptions) => void;
   detectPreferenceVote: () => PreferenceVoteData | null;
   hydrateTurnsIfEmpty: () => string | null;
 }
 
-export const recordDiagnostic = (type: string, detail: unknown): void => {
-  window.dispatchEvent(
-    new CustomEvent("bridge_diagnostic", {
-      detail: JSON.stringify({ source: "content-script", type, detail }),
-    })
-  );
-};
+export { recordDiagnostic } from "../diagnostics";
 
 export const createBridgeSession = (deps: {
   provider: ProviderAdapter;
@@ -49,6 +46,7 @@ export const createBridgeSession = (deps: {
     currentModel: provider.id,
     lastNetworkReqPayload: null,
     turnsHistory: [],
+    domTurnIds: new Set<string>(),
     isNetworkStreaming: false,
 
     sendChatUpdate: (opts) => {
@@ -75,7 +73,13 @@ export const createBridgeSession = (deps: {
       const extracted = provider.extractDomTurns();
       if (extracted.t === "error") return extracted.error;
       if (extracted.v.length > 0) {
-        session.turnsHistory = extracted.v;
+        recordTurnSnapshot("initial_dom_input", extracted.v, { provider: provider.id, tabId });
+        session.turnsHistory = ensureUniqueTurnIds(extracted.v);
+        session.domTurnIds = new Set(session.turnsHistory.map((turn) => turn.id));
+        recordTurnSnapshot("initial_dom_result", session.turnsHistory, {
+          provider: provider.id,
+          tabId,
+        });
       }
       return null;
     },

@@ -1,5 +1,5 @@
 import { type BridgeSession, recordDiagnostic } from "./session";
-import { mergeHydratedTurns } from "./turns";
+import { reconcileHydratedTurns } from "./turns";
 
 const HYDRATION_DEBOUNCE_MS = 250;
 const HYDRATION_TIMEOUT_MS = 20000;
@@ -75,7 +75,11 @@ export const createDomHydrator = (session: BridgeSession): DomHydrator => {
     const domTurns = extracted.v;
     if (domTurns.length === 0) return false;
 
-    session.turnsHistory = mergeHydratedTurns(domTurns, session.turnsHistory);
+    const merged = reconcileHydratedTurns(domTurns, session.turnsHistory, {
+      previousDomIds: session.domTurnIds,
+    });
+    session.turnsHistory = merged.turns;
+    session.domTurnIds = merged.domTurnIds;
     stopDomHydration();
     recordDiagnostic("history_hydration_complete", {
       provider: provider.id,
@@ -135,6 +139,7 @@ export const createDomHydrator = (session: BridgeSession): DomHydrator => {
       prevPath === "/" && (session.isNetworkStreaming || session.turnsHistory.length > 0);
     if (!isNewChatTransition && !session.isNetworkStreaming && prevPath !== nextPath) {
       session.turnsHistory = [];
+      session.domTurnIds.clear();
       session.sendChatUpdate({ isPrinting: false });
     }
     startDomHydration();

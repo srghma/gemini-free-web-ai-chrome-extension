@@ -142,7 +142,10 @@ export const registerGenerationListeners = (
     if (session.lastNetworkReqPayload) {
       const parsedTurns = provider.parseRequestTurns(session.lastNetworkReqPayload);
       if (provider.id === "aistudio") {
-        if (parsedTurns.length > 0) session.turnsHistory = parsedTurns;
+        if (parsedTurns.length > 0) {
+          session.turnsHistory = parsedTurns;
+          session.domTurnIds.clear();
+        }
       } else {
         for (const t of parsedTurns) {
           const prev = session.turnsHistory[session.turnsHistory.length - 1];
