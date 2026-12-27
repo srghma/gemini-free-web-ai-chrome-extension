@@ -23,7 +23,8 @@ partial def pXmlParam (openPfx closeTag : String.Slice) : CharP XmlToolParam := 
   discard <| stringCISlice closeTag
   return { name, value := val, attrsRaw }
 
-partial def pXmlInvoke (invokeOpen invokeClose paramOpen paramClose : String.Slice) : CharP XmlToolInvoke := do
+partial def pXmlInvoke (invokeOpen invokeClose paramOpen paramClose : String.Slice)
+    (rootClose? : Option String.Slice := none) : CharP XmlToolInvoke := do
   discard <| stringCISlice invokeOpen
   let attrsRaw ← pTagAttrsUntilGt
   let name := (findTagAttr (parseTagAttrsSlice attrsRaw) ["name"]).getD "".toSlice
@@ -32,6 +33,9 @@ partial def pXmlInvoke (invokeOpen invokeClose paramOpen paramClose : String.Sli
     ws
     if (← option? (stringCISlice invokeClose)).isSome then
       return { name, params }
+    if let some rootClose := rootClose? then
+      if !params.isEmpty && (← option? (lookAhead (stringCISlice rootClose))).isSome then
+        return { name, params }
     match ← option? (pXmlParam paramOpen paramClose) with
     | some p => params := params.push p
     | none => throwUnexpected
@@ -47,7 +51,7 @@ partial def pXmlToolCallsFor (dialect : XmlToolDialect)
       ws
       if (← option? (stringCISlice rootClose)).isSome then
         return invs
-      match ← option? (pXmlInvoke invokeOpen invokeClose paramOpen paramClose) with
+      match ← option? (pXmlInvoke invokeOpen invokeClose paramOpen paramClose (some rootClose)) with
       | some inv => invs := invs.push inv
       | none => throwUnexpected
     throwUnexpected

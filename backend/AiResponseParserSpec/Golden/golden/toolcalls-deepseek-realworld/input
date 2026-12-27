@@ -33,3 +33,13 @@
 <｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cd /home/srghma/projects/gemini-free-web-ai && cat extension/src/providers/types.ts && echo '---INJECTED---' && cat extension/src/injected.ts"}</｜｜DSML｜｜ parameter>
 </｜｜DSML｜｜ invoke>
 </｜｜DSML｜｜ calls>
+
+<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="bash">
+<｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cd /home/srghma/try-all-tts/anders && ./result/bin/anders check library/mathematics/homotopy/S1.anders > /tmp/anders_out.txt 2>&1; echo exit=$?; tail -25 /tmp/anders_out.txt"}</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ calls>
+
+<｜｜DSML｜｜ calls>
+<｜｜DSML｜｜ invoke name="bash">
+<｜｜DSML｜｜ parameter name="arguments" string="false">{"command": "cd /home/srghma/try-all-tts/anders && cat > /tmp/s1_standalone.anders <<'EOF'\nmodule s1test\nimport library/mathematics/homotopy/S1\n\ndef loop2 : Path S¹ baseS1 baseS1 := pcomp S¹ baseS1 baseS1 baseS1 loopS1 (λ (i : I), loopS1 @ i)\nEOF\n./result/bin/anders check /tmp/s1_standalone.anders 2>&1 | tail -20"}</｜｜DSML｜｜ parameter>
+</｜｜DSML｜｜ calls>
