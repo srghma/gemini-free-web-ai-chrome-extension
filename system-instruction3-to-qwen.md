@@ -45,18 +45,19 @@ $ lez . --only-files --recurse --color=never --icons=never --json --git-ignore -
     toNumber/: validInt-valibot.test.ts, validInt-valibot.ts, validNonNegativeInt-valibot.test.ts, validNonNegativeInt-valibot.ts, validNonNegativeNumber-valibot.test.ts, validNonNegativeNumber-valibot.ts, validNumber-valibot.test.ts, validNumber-valibot.ts, validPercent-valibot.test.ts, validPercent-valibot.ts
   extension/: vite.aistudio-defaults.config.ts, vite.config.ts
     aistudio-select-system-instruction-on-enter-chrome-extension-src/: chrome-env.d.ts, content.ts, popup.ts
-    src/: bridgeDiagnostics.ts, config.ts, content.ts, injected.ts, types.ts, vite-env.d.ts
+    src/: bridgeDiagnostics.ts, config.ts, content.ts, diagnostics.ts, injected.ts, types.ts, vite-env.d.ts
+      content/: commands.ts, generation.ts, hydration.ts, session.ts, turns.ts
       providers/: registry.ts, types.ts
         aistudio/: angular.ts, index.ts, jsonExporter.ts, networkParser.ts, promptBox.ts, variantDetector.ts
         {chatgpt,deepseek,qwen}/: index.ts, networkParser.ts, promptBox.ts
         kimi/
-        shared/: composer.ts, export.ts, markdown.ts, openaiSseTools.ts, sse.ts
+        shared/: composer.ts, domIdentity.ts, export.ts, markdown.ts, openaiSseTools.ts, sse.ts
       shared/: toolCallSchemas.ts
         toolCalls/: jsonScan.ts
       ui/: autoScroll.ts, statusBadge.ts
       utils/: dom.ts
       ws/: client.ts
-    tests/: chatgptParser.test.ts, deepseekParser.test.ts, networkParser.test.ts, qwenParser.test.ts, variantDetector.test.ts
+    tests/: chatgptParser.test.ts, deepseekParser.test.ts, diagnostics.test.ts, domIdentity.test.ts, networkParser.test.ts, qwenParser.test.ts, turns.test.ts, variantDetector.test.ts
   frontend/: vite.config.ts
     src/: app.d.ts
       lib/: index.ts
