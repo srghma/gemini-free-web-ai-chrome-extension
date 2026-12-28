@@ -157,8 +157,12 @@ function applyPatchItem(
   ).toLowerCase();
   const val = item.v;
 
-  // Fail loudly on `remove` (and any unknown op) so unhandled stream mutations are never silently mangled.
+  // Metadata mutations do not affect the displayable response. Other removes
+  // still fail loudly so unhandled stream mutations are never silently mangled.
   if (op === "remove") {
+    if (isKnownIgnoredPatchPath(currentPath)) {
+      return Except_ok({ ...state, currentPath, currentOp: op });
+    }
     return Except_error(
       `Unhandled ChatGPT SSE patch op "remove" at path "${currentPath || "(empty)"}": ${JSON.stringify(item)}`
     );

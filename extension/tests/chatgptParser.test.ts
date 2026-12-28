@@ -97,6 +97,16 @@ describe("ChatGPT SSE & Request Parser", () => {
     });
   });
 
+  it("ignores known metadata remove patches in batched deltas", () => {
+    const sse = [
+      'data: {"v":{"message":{"id":"a1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Hi"]}}}}',
+      'event: delta',
+      'data: {"v":[{"p":"/message/content/parts/0","o":"append","v":" there"},{"p":"/message/metadata/model_dil_v2/code","o":"replace","v":"DIL.render(__dil.js)"},{"p":"/message/metadata/model_dil_v2/recoveryDiagnostics","o":"remove"}]}',
+      "data: [DONE]",
+    ].join("\n");
+    expect(parseChatGptSse(sse)).toEqual({ t: "ok", v: "Hi there" });
+  });
+
   it("errors loudly on unhandled remove patch instead of silently ignoring", () => {
     const sse = [
       'data: {"v":{"message":{"id":"a1","author":{"role":"assistant"},"content":{"content_type":"text","parts":["Hi"]}}}}',
